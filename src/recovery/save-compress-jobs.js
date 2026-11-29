@@ -12,7 +12,7 @@ import { markMissing } from '../storage/gone-cache.js';
 import { deleteSavedSegments, listSaved, loadRecord, loadSaved, loadSavedNums, makeRoom, putRecord, recordToAudio } from '../storage/saved-audio.js';
 import { loadInit, renditionExt, saveDirs, saveLimited, urlFor } from './probe-resolver.js';
 import { jobOf, jobs, scheduleResult, sendResult } from './recovery-state.js';
-import { noteVodTotals } from './scan-scheduler.js';
+import { noteVodTotals, recheckSaved } from './scan-scheduler.js';
 
 // "Parts ahead of me" mode: removes the saved copies of the parts behind
 // the furthest position reached in this VOD, and of `watched` parts.
@@ -30,6 +30,9 @@ export async function dropBehind(job, watched) {
       if (x) x.removedAfterWatch = reason;
     }
   }
+  // Parts skipped over (not played) may have counted as unmuted only because
+  // of their saved copy: ask Twitch about them now.
+  for (const j of jobs) if (j.vodKey === job.vodKey) recheckSaved(j, drop.map((s) => (j.byNum && j.byNum.get(s.num)) || j.segs.find((x) => x.num === s.num)).filter(Boolean));
   log('info', `${jobName(job)}: removed the saved copies of ${drop.length} part(s) you watched or skipped (furthest position ${fmtTime(job.behind || 0)}; "Parts ahead of me")`);
   scheduleResult(job);
 }

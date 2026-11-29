@@ -195,7 +195,7 @@ export function sendResult(job, checking) {
       ranges: buildRanges(job.segs),
       save: {
         enabled: !!settings.saveAudio, mode: settings.saveMode, forced: !!job.forceSave, pinned: !!job.pinned,
-        saved, savable: restored, active: job.saving,
+        saved, savable: Math.max(restored, saved), active: job.saving,
         bytes: job.savedBytes, savedAt: job.savedAt, paused: job.noSave,
         quality: settings.saveQuality, aac: aacSupported, limitReached: !!job.limitReached, storageFull: !!job.storageFull, maxMB: Number(settings.maxStorageMB) || 0,
         compressing: job.compressing ? { done: job.compressDone, total: job.compressTotal } : null,

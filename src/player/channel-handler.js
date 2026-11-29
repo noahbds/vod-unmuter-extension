@@ -8,7 +8,7 @@ import { openDb } from '../storage/idb.js';
 import { deleteSavedVod, expireSaved, invalidateSavedTotal, loadSavedNums, storageFull, updateVodInfo } from '../storage/saved-audio.js';
 import { setResult } from '../recovery/probe-resolver.js';
 import { currentJob, isCurrent, jobs, reasonOf, scheduleResult, sendResult, sendState } from '../recovery/recovery-state.js';
-import { noteVodTotals } from '../recovery/scan-scheduler.js';
+import { noteVodTotals, recheckSaved } from '../recovery/scan-scheduler.js';
 import { compressJob, dropBehind, maybeSaveAll } from '../recovery/save-compress-jobs.js';
 
 // ------------------------------------------------------------ messages
@@ -58,12 +58,13 @@ if (channel) {
         job.saved.clear();
         job.savedBytes = 0;
         job.savedAt = null;
-        for (const s of job.segs) if (s.source === 'saved') { s.source = null; s.confirmed = false; }
       }
       if (IS_PAGE) {
         log('info', `deleting the saved sound of VOD ${m.vodKey} (asked from the menu)`);
         try { await deleteSavedVod(m.vodKey); } catch (e) { log('warn', `could not delete the saved sound of VOD ${m.vodKey}`, e); }
       }
+      // Parts unmuted from the saved copy: Twitch may still have them.
+      for (const job of jobs) if (job.vodKey === m.vodKey) recheckSaved(job, job.segs);
       for (const job of jobs) if (job.vodKey === m.vodKey && job.finished) sendResult(job);
     } else if (m.type === 'position' && m.tab === TAB && typeof m.t === 'number') {
       // Where the player is (sent every second, even paused).

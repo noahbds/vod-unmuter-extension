@@ -378,7 +378,7 @@ async function renderChannels() {
     else if (!ch.lastCheck) status = el('small', null, 'Not checked yet');
     else if (!latest) status = el('small', null, `No recent VOD · checked ${ago(ch.lastCheck)}`);
     else if (latest.running) status = el('small', { class: 'status-run' }, `Saving ${latest.live ? 'the live stream' : 'the latest VOD'}…`);
-    else if (latest.error && /subscriber-only/i.test(latest.error)) status = el('small', null, 'Latest VOD is subscriber-only: needs a subscription to save');
+    else if (latest.error && /subscriber-only/i.test(latest.error)) status = el('small', null, /TwitchNoSub is installed/.test(latest.error) ? 'Latest VOD is subscriber-only: TwitchNoSub could not open it' : 'Latest VOD is subscriber-only: needs a subscription (or TwitchNoSub) to save');
     else if (latest.error) status = el('small', { class: 'status-bad' }, latest.error);
     else if (latest.lastRun) {
       status = el('small', { class: latest.saved >= latest.restorable ? 'status-ok' : '' },
@@ -459,7 +459,7 @@ async function autoSaveReport() {
   for (const [id, v] of Object.entries(autoState.vods || {})) {
     if (!autoChannels.includes(v.channel)) continue; // channel removed since
     // Subscriber-only without a subscription is expected: a note, not a problem.
-    if (v.error && /subscriber-only/i.test(v.error)) notes.push(`${v.channel}'s latest VOD is subscriber-only: it can't be auto-saved without a subscription`);
+    if (v.error && /subscriber-only/i.test(v.error)) notes.push(`${v.channel}'s latest VOD is subscriber-only: it can't be auto-saved without a subscription or TwitchNoSub${/TwitchNoSub is installed/.test(v.error) ? ' (TwitchNoSub is installed but could not open it)' : ''}`);
     else if (v.error) problems.push(`auto-save VOD ${id} (${v.channel}): ${v.error}`);
     if (v.lastRun) lines.push(`  - VOD ${id} (${v.channel}): ${v.saved || 0}/${v.restorable || 0} saved of ${v.muted || 0} muted${v.error ? ', error: ' + v.error : ''}${v.limitReached ? ', limit reached' : ''}`);
   }

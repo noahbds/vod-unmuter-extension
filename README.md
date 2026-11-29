@@ -47,8 +47,8 @@ This creates, in `dist/`:
 |---|---|
 | `dist/chrome/` | Chrome, Edge, Brave, Opera: *Load unpacked* |
 | `dist/firefox/` | Firefox: *Load Temporary Add-on* |
-| `twitch-vod-unmuter-chrome-1.6.0.zip` | Upload to the Chrome Web Store |
-| `twitch-vod-unmuter-firefox-1.6.0.zip` | Upload to addons.mozilla.org (signing) |
+| `twitch-vod-unmuter-chrome-1.7.0.zip` | Upload to the Chrome Web Store |
+| `twitch-vod-unmuter-firefox-1.7.0.zip` | Upload to addons.mozilla.org (signing) |
 
 The two builds differ only in `manifest.json` (Chrome runs the background
 script as a service worker, Firefox as a background page).
@@ -282,6 +282,10 @@ they're still live; they're re-checked until they end.
   to only use tabs you already have open.
 - **Subscriber-only VODs:** saved if you're logged in to Twitch in this
   browser with a subscribed account, the same way the player gets access.
+  Without a subscription, they're saved if
+  [TwitchNoSub](https://github.com/besuper/TwitchNoSub) is installed: auto-save
+  asks TwitchNoSub for the VOD's playlist, the same way it opens the VOD in the
+  player.
 - **Suggestions:** channels whose VODs you saved but don't auto-save show as
   "+ channel" buttons. The counter's panel also offers to auto-save a channel
   when its VOD's originals are already gone.
@@ -411,7 +415,9 @@ and another browser extension saves recovered parts as files
   uses for the VOD's video files, and Twitch's API to list a channel's VODs.
 - For subscriber-only VODs, auto-save asks Twitch for access with your
   existing Twitch login, exactly as the player does. The login is read in the
-  Twitch page and only ever sent to Twitch.
+  Twitch page and only ever sent to Twitch. If TwitchNoSub is installed,
+  auto-save runs TwitchNoSub's own code for those VODs; it only talks to
+  Twitch too.
 - Saved audio stays on your computer, in twitch.tv's browser storage.
 - Settings are stored with your browser's extension storage (synced if you use
   browser sync).
@@ -441,7 +447,8 @@ The VOD doesn't fit in your limit. Raise *Storage limit*, choose a smaller
 
 **Auto-save shows "subscriber-only"**
 The VOD needs a subscription. Log in to Twitch in this browser with a
-subscribed account.
+subscribed account, or install TwitchNoSub. If it says TwitchNoSub could not
+open the VOD, check that the VOD plays with TwitchNoSub on twitch.tv.
 
 **Auto-save says "Waiting for a Twitch tab to be open"**
 *Open a Twitch tab if needed* is off and no Twitch tab is open. Open one, or

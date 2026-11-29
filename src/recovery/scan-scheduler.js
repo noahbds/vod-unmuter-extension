@@ -72,6 +72,25 @@ async function checkSegments(job, order, sample, report) {
   flushGone();
 }
 
+// Parts that counted as unmuted thanks to their saved copy lost it (deleted
+// from the menu, or "Parts ahead of me" dropped it): ask Twitch about them now.
+export async function recheckSaved(job, segs) {
+  const list = segs.filter((s) => s.source === 'saved' && !job.saved.has(s.num));
+  if (!list.length) return;
+  for (const s of list) { s.source = undefined; s.confirmed = false; }
+  // Every one of them was counted as checked; `found` counts parts that
+  // have a source. checkSegments counts them again.
+  job.done -= list.length;
+  job.found = job.segs.filter((s) => s.source).length;
+  const started = Date.now();
+  const report = [];
+  await checkSegments(job, list, null, report);
+  const restored = list.filter((s) => s.source).length;
+  logChecks(job, `${list.length} part(s) lost their saved copy: ${restored} can still be unmuted from Twitch` +
+    (restored < list.length ? ` · not: ${stretches(list.filter((s) => !s.source))}` : '') + ` · checked in ${seconds(started)}`, report);
+  if (job.finished) { sendResult(job); noteVodTotals(job); }
+}
+
 // New muted segments in a VOD that is still recording.
 export async function checkMore(job, segs) {
   const started = Date.now();
@@ -103,7 +122,14 @@ export async function checkAll(job) {
       if (info.pinned) job.pinned = true;
     }
   } catch (e) { /* none */ }
-  if (job.behind && saveMode() === 'unplayed' && !job.auto) dropBehind(job, []);
+  if (job.behind && saveMode() === 'unplayed' && !job.auto) await dropBehind(job, []);
+  // Parts saved on this computer can be unmuted whatever Twitch still has:
+  // count them at once and don't ask Twitch about them. (Playing one still
+  // tries Twitch's original file first, see segment-handler.js.)
+  const savedSegs = job.segs.filter((s) => job.saved.has(s.num));
+  for (const s of savedSegs) setResult(s, 'saved');
+  job.done += savedSegs.length;
+  job.found += savedSegs.filter((s) => s.source).length;
   const info = vodInfo(job.vodKey);
   const streamedAt = job.streamedAt || info.streamedAt;
   if (streamedAt) job.endedAt = streamedAt + job.total * 1000;
@@ -112,13 +138,14 @@ export async function checkAll(job) {
   // A sample spread over the whole VOD is checked first, for an early
   // verdict; then everything else in playback order. A small pool of
   // workers each finishes one segment before taking the next.
-  const n = job.segs.length;
+  const toCheck = job.segs.filter((s) => !job.saved.has(s.num));
+  const n = toCheck.length;
   const sample = new Set();
-  for (let i = 0; i < Math.min(SAMPLE_SIZE, n); i++) sample.add(job.segs[Math.floor(((i + 0.5) * n) / Math.min(SAMPLE_SIZE, n))]);
-  const order = [...sample].concat(job.segs.filter((s) => !sample.has(s)));
+  for (let i = 0; i < Math.min(SAMPLE_SIZE, n); i++) sample.add(toCheck[Math.floor(((i + 0.5) * n) / Math.min(SAMPLE_SIZE, n))]);
+  const order = [...sample].concat(toCheck.filter((s) => !sample.has(s)));
   job.sample = { size: sample.size, done: 0, found: 0 };
   log('info', `${jobName(job)}: checking ${n} muted parts (${fmtTime(job.segs.reduce((t, s) => t + s.duration, 0))} of a ${fmtTime(job.total)} VOD)` +
-    ` · ${job.saved.size} saved on this computer · ${job.cachedGone} files already known as deleted` +
+    ` · ${savedSegs.length} more saved on this computer (not checked: their saved copy is enough) · ${job.cachedGone} files already known as deleted` +
     ` · first a sample of ${sample.size} spread over the VOD, then the rest in playback order` +
     (job.mp4 ? ' · MP4 VOD (HEVC/AV1)' : '') +
     (job.paused ? ' · paused until the player plays this quality' : '') + (job.auto ? ' · for auto-save' : ''));

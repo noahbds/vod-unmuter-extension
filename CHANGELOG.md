@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.7.0
+
+Auto-save:
+- **Subscriber-only VODs with TwitchNoSub.** When TwitchNoSub is installed,
+  auto-save opens subscriber-only VODs through it (loading TwitchNoSub's own
+  playlist patch in a small worker) and saves their muted parts like any
+  other VOD. Without it, the error now mentions TwitchNoSub as an option.
+
 ## 1.6.0
 
 In the player:

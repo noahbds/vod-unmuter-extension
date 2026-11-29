@@ -171,14 +171,16 @@ export function setResult(seg, source) {
 // Every muted segment is checked on its own: Twitch deletes originals in a
 // scattered way (holes inside kept stretches and survivors inside deleted
 // ones), so guessing from a few segments was wrong on real VODs.
-// Order: same quality, saved copy, other qualities.
+// Order: saved copy, same quality, other qualities.
 // `report` (optional) gets what was found, to be logged with the check's
 // summary (see scan-scheduler.js); without it, it is logged at once.
 export async function resolveSegment(s, report) {
   const started = Date.now();
   const tried = [];
   s.unknown = false;
-  setResult(s, await findOwn(s, tried));
+  // A saved copy is enough: no need to ask Twitch (see checkAll).
+  if (s.job.saved.has(s.num) && !s.confirmed) setResult(s, 'saved');
+  else setResult(s, await findOwn(s, tried));
   if (!s.confirmed && !s.source) {
     if (s.job.saved.has(s.num)) setResult(s, 'saved');
     else setResult(s, await findDonor(s, undefined, tried));
