@@ -67,7 +67,8 @@ async function checkSegments(job, order, sample, report) {
   for (;;) {
     await Promise.all(Array.from({ length: MAX_PARALLEL }, worker));
     if ((!sampleQueue.length && !restQueue.length) || (sample && job.skipRest) || !job.paused) break;
-    await new Promise((resolve) => { job.onResume = resolve; });
+    // Several checks of one job can wait at once (the main one, and a re-check).
+    await new Promise((resolve) => { (job.onResume || (job.onResume = [])).push(resolve); });
   }
   flushGone();
 }

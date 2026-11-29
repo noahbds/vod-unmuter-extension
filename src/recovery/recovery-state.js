@@ -228,6 +228,6 @@ function makeCurrent(job) {
   for (const j of jobs) if (j !== job && !j.auto && j.vodBase === job.vodBase) j.paused = true;
   if (job.paused) {
     job.paused = false;
-    if (job.onResume) { const r = job.onResume; job.onResume = null; r(); }
+    if (job.onResume) { const waiting = job.onResume; job.onResume = null; for (const r of waiting) r(); }
   }
 }

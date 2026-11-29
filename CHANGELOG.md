@@ -8,6 +8,15 @@ Auto-save:
   playlist patch in a small worker) and saves their muted parts like any
   other VOD. Without it, the error now mentions TwitchNoSub as an option.
 
+In the player:
+- **Saved parts aren't re-checked.** Parts already saved on this computer
+  count as unmuted right away, without asking Twitch about them (playback
+  still tries Twitch's original first). A VOD saved in full opens with its
+  final counter instead of a check of every part, and the panel no longer
+  shows more saved than unmuted (e.g. "256 / 44"). Parts whose saved copy is
+  deleted (from the menu, or behind you in *Parts ahead of me*) are checked
+  with Twitch again.
+
 ## 1.6.0
 
 In the player:
