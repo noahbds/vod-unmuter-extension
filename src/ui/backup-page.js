@@ -29,7 +29,10 @@ export async function renderBackupPage() {
   `);
   const dayText = (t) => (t ? new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '?');
   const main = h('main');
-  document.documentElement.replaceChildren(h('head', null, h('meta', { name: 'viewport', content: 'width=device-width, initial-scale=1' }), css), h('body', null, main));
+  // Keep the extension's storage frame (bridge.js puts it under <html>):
+  // removing it would cut the page off from the saved audio.
+  const keep = [...document.documentElement.children].filter((el) => el.tagName === 'IFRAME');
+  document.documentElement.replaceChildren(h('head', null, h('meta', { name: 'viewport', content: 'width=device-width, initial-scale=1' }), css), h('body', null, main), ...keep);
   document.title = 'Back up saved audio · Twitch VOD Unmuter';
 
   main.append(h('h1', null, 'Back up saved audio'),
@@ -93,7 +96,6 @@ export async function renderBackupPage() {
           exportStatus.textContent = res.changed
             ? `Compressed ${res.changed} segment${res.changed === 1 ? '' : 's'}, freed ${mb(res.freed)}.`
             : 'Already compressed (nothing smaller to make).';
-          window.postMessage({ source: 'vod-unmuter-page', type: 'refreshSavedCache' }, location.origin);
           await drawExport();
         } catch (e) {
           exportStatus.textContent = 'Compression failed: ' + ((e && e.message) || e);
@@ -201,8 +203,7 @@ export async function renderBackupPage() {
       importStatus.textContent = `Imported ${out.added} segments (${mb(out.bytes)}) for ${out.vods} VOD${out.vods === 1 ? '' : 's'}` +
         (out.skipped ? `; ${out.skipped} were already here.` : '.') +
         (appliedCfg ? ' Restored settings.' : '') +
-        (out.storageFull ? ' Stopped early: browser storage for twitch.tv is full.' : ' Open VODs pick it up right away.');
-      window.postMessage({ source: 'vod-unmuter-page', type: 'refreshSavedCache' }, location.origin);
+        (out.storageFull ? ' Stopped early: the extension\'s storage is full.' : ' Open VODs pick it up right away.');
       drawExport();
     } catch (e) {
       importStatus.className = 'bad';

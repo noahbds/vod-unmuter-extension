@@ -9,19 +9,35 @@ export const STORE_API = ['list', 'remove', 'removeMany', 'expire', 'exportSaved
 export const DEBUG_API = ['jobs', 'renditions', 'scanTs', 'extractAudio', 'spliceAudio', 'listSaved', 'loadRecord', 'recordToAudio', 'muxAdts', 'splitAdts', 'packetsToAdts', 'encoderDelay'];
 // Functions that only exist in the page's modules (src/page/): the player
 // worker's copy must not contain them.
-const PAGE_ONLY_NAMES = ['exportSaved', 'autoSave', 'hookPlayerWorkers', 'startPageBridge'];
+const PAGE_ONLY_NAMES = ['autoSave', 'hookPlayerWorkers', 'startPageBridge', 'startStoreRelay', 'startMigration'];
 
 export function makeSandbox(kind, opts = {}) {
-  const rec = { console: [], posted: [], channels: [], workers: [], windowMessages: [], blobs: new Map() };
+  const rec = { console: [], posted: [], channels: [], workers: [], windowMessages: [], windowListeners: [], blobs: new Map() };
   let blobId = 0;
   class SandboxURL extends URL {
     static createObjectURL(obj) { const u = `blob:https://www.twitch.tv/${++blobId}`; rec.blobs.set(u, obj); return u; }
     static revokeObjectURL(u) { rec.blobs.delete(u); }
   }
+  // The storage channels ("vod-unmuter-store:<tab>") really deliver between
+  // the sandboxes that share `opts.bus` (page and its workers); the others
+  // only record what was posted (tests deliver those by hand).
   class FakeChannel {
-    constructor(name) { this.name = name; this.listeners = []; rec.channels.push(this); }
+    constructor(name) {
+      this.name = name; this.listeners = []; rec.channels.push(this);
+      if (opts.bus && name.startsWith('vod-unmuter-store:')) (opts.bus[name] = opts.bus[name] || []).push(this);
+    }
     addEventListener(type, fn) { if (type === 'message') this.listeners.push(fn); }
-    postMessage(data) { rec.posted.push(structuredClone(data)); }
+    postMessage(data) {
+      if (opts.bus && this.name.startsWith('vod-unmuter-store:')) {
+        for (const other of opts.bus[this.name] || []) {
+          if (other === this) continue;
+          const copy = structuredClone(data);
+          setImmediate(() => { for (const fn of other.listeners) fn({ data: copy }); });
+        }
+        return;
+      }
+      rec.posted.push(structuredClone(data));
+    }
     close() {}
   }
   const say = (level) => (...args) => rec.console.push({ level, text: args.map(String).join(' ') });
@@ -41,10 +57,26 @@ export function makeSandbox(kind, opts = {}) {
       navigator: {},
       Worker: class { constructor(url, options) { this.url = String(url); this.options = options; rec.workers.push(this); } },
       XMLHttpRequest: class { open() { throw new Error('sync XHR in the sandbox'); } },
-      addEventListener() {},
-      postMessage(data) { rec.windowMessages.push(data); },
+      addEventListener(type, fn) { if (type === 'message') rec.windowListeners.push(fn); },
+      postMessage(data) {
+        rec.windowMessages.push(data);
+        // bridge.js: the hook asks for a port to the storage host.
+        if (data && data.source === 'vod-unmuter-page' && data.type === 'getStorePort') setImmediate(() => giveStorePort());
+      },
     });
   }
+  // What bridge.js does: one end of a MessageChannel to the storage host
+  // (`opts.storeHost(port)`, e.g. src/store/serve.js on a fake IndexedDB),
+  // the other to the page; no host = no port (storage unavailable).
+  const giveStorePort = () => {
+    let ch = null;
+    if (opts.storeHost) {
+      ch = new MessageChannel();
+      opts.storeHost(ch.port1);
+    }
+    for (const fn of rec.windowListeners) fn({ source: global, data: { source: 'vod-unmuter-bridge', type: 'storePort' }, ports: ch ? [ch.port2] : [] });
+    if (ch) { ch.port1.unref(); ch.port2.unref(); } // (after the listeners) don't keep Node alive
+  };
   const ctx = vm.createContext(g);
   const global = vm.runInContext('globalThis', ctx);
   global[kind === 'page' ? 'window' : 'self'] = global;
@@ -55,6 +87,7 @@ export function makeSandbox(kind, opts = {}) {
 // made from a Blob. Throws if anything is off.
 export async function sandboxCheck(code, opts = {}) {
   const fail = (msg) => { throw new Error('sandbox: ' + msg); };
+  opts = Object.assign({ bus: {} }, opts); // the page and its worker share the storage channels
   const page = makeSandbox('page', opts);
   page.run(code, 'dist/src/hook.js');
   const w = page.global;

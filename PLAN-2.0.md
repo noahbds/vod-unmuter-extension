@@ -226,7 +226,15 @@ Saved-audio/backup format readers are **not** candidates (see non-negotiables).
 ## Phase 5 — Backend changes
 
 **Status (branch `v2-esbuild`):**
-- **5.1 prototype: GO** for Chrome and Firefox desktop (results under 5.1). Firefox Android is not tested yet. Implementation not started.
+- **5.1 implemented.** What was built:
+  - `src/store/` (the host, in `host.html`, a hidden web-accessible frame that `bridge.js` puts under `<html>` on www.twitch.tv): `db.js`, `saved-db.js`, `gone-db.js`, `backup-db.js`, `api.js` (the function table), `serve.js` (answers `{ id, fn, args }` on a MessagePort), `host-entry.js`.
+  - `src/storage/client.js` (the hook's side). The page uses the port it gets from `bridge.js` (`getStorePort` / `storePort`). Player workers go through the page on a per-tab `BroadcastChannel("vod-unmuter-store:<tab>")`, answered by `page/store-relay.js`. Requests answer `undefined` when unavailable (no host after 6 s, or no answer in 20 s, except backup import/export).
+  - `storage/saved-audio.js` and `storage/gone-cache.js` keep their names and signatures for the rest of the hook; the database calls became host requests. `storage/idb.js` is gone (`records.js` keeps `recBytes`/`vodInfo`).
+  - `page/migrate.js`: top frame of www.twitch.tv, 3 s after load, one tab at a time (Web Locks). Copies 1.x's `vod-unmuter` (vods via `mergeVods`, audio in batches of 40 via `addRecords`, which skips keys already there) and `vod-unmuter-gone`, then deletes both. Safe to interrupt.
+  - Popup: reads and changes saved audio directly (`storeApi`), then tells open tabs (`savedChanged` → `bridge.js` → `page-bridge.js` → `deleteSaved` / `pinState` on the channel). Compression and the diagnostic report still go through a tab. `savedCache`, `cacheList` and `refreshSavedCache` are gone.
+  - The build fails if the page or worker bundle imports `src/store/`.
+  - Found in testing and fixed: the backup page replaced all of `<html>`, removing the storage frame. It now keeps it.
+  - Not done: Firefox Android not tested; the backup page still lives on `twitch.tv/robots.txt` (it could move to an extension page now); if the frame is removed by something else, the page doesn't reconnect (requests time out as "unavailable").
 - **5.4 done.** `makeLimiter` has `slowDown()` / `calm()`. Probes and saves halve their concurrency on 429/503 and honour `Retry-After` (max 30 s), with one "Twitch answered 429" info line per 10 s. Unit-tested.
 - **5.3 blocked:** `test/` is gitignored, so GitHub Actions has no `test/twitch-check.cjs` to run. The existing CI also fails on every push since 1.6: the old build's dead-code check read `test/unit`, which isn't on GitHub. The new build drops that check, but CI's `npm run test:unit` step still needs `test/unit` tracked. Needs a decision: track `test/unit`, `test/lib/twitch.cjs` and `test/twitch-check.cjs` (no live VOD fixtures), or drop those CI steps.
 - **5.2 not started** (needs a stutter measurement on real hardware, not headless Chrome).

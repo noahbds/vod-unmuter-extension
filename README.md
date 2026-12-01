@@ -228,14 +228,15 @@ saving resumes by itself when it can.
 originals, usually within about a day of the stream. The extension can't save
 a VOD you never opened in time.
 
-**Where it's saved:** in your browser's storage for `twitch.tv` (IndexedDB),
-on this computer only.
+**Where it's saved:** in the extension's own storage (IndexedDB), on this
+computer only. Twitch pages reach it through a small hidden page of the
+extension.
 
-- Clearing your browser data / cookies for twitch.tv **also deletes saved
-  audio**.
+- Clearing your browser data / cookies for twitch.tv **doesn't** delete it
+  (it did before 2.0). Uninstalling the extension does.
 - Private / incognito windows don't keep it.
-- It's separate per site: `www.twitch.tv` and `m.twitch.tv` each have their
-  own.
+- Saved audio from 1.x (kept in twitch.tv's storage) moves over by itself the
+  first time you open a www.twitch.tv page after updating.
 
 **Managing it:**
 - In the **player**: hover the counter → *Saved on this computer* → *Delete
@@ -244,9 +245,9 @@ on this computer only.
   channel**). Each one says how much is saved and why the rest isn't (e.g.
   "94 / 108 parts saved · 14 deleted by Twitch before saving"), with buttons
   to **📌 pin** it (never deleted automatically), **⤓ export** it, or **✕**
-  delete it. **Delete all** and **Back up…** are at the top. With no Twitch
-  tab open, the list still shows (read-only). The popup needs an open Twitch tab,
-  because the audio lives in twitch.tv's storage.
+  delete it. **Delete all** and **Back up…** are at the top. It works with
+  no Twitch tab open; changing the *Saved quality* compresses saved audio in
+  an open Twitch tab.
 - Saves older than your **Delete saved audio after** setting are removed
   automatically.
 
@@ -276,8 +277,9 @@ ended less than 36 hours ago**, and saves their muted parts without you
 playing them. Live streams are included because Twitch mutes them while
 they're still live; they're re-checked until they end.
 
-- **Where it runs:** in an open Twitch tab, because saved audio lives in
-  twitch.tv's storage and subscriber-only VODs need your Twitch login. If no
+- **Where it runs:** in an open Twitch tab, because Twitch only gives the
+  original files to www.twitch.tv pages and subscriber-only VODs need your
+  Twitch login. If no
   Twitch tab is open, it opens `twitch.tv/robots.txt` (a tiny text page) in the
   background and closes it when done. Turn off *Open a Twitch tab if needed*
   to only use tabs you already have open.
@@ -419,7 +421,7 @@ and another browser extension saves recovered parts as files
   Twitch page and only ever sent to Twitch. If TwitchNoSub is installed,
   auto-save runs TwitchNoSub's own code for those VODs; it only talks to
   Twitch too.
-- Saved audio stays on your computer, in twitch.tv's browser storage.
+- Saved audio stays on your computer, in the extension's own browser storage.
 - Settings are stored with your browser's extension storage (synced if you use
   browser sync).
 
@@ -438,10 +440,6 @@ every quality. Only a copy saved earlier can help then.
 - The VOD has no muted parts: the counter only appears when there are some.
 - Reload the extension (↻ in `chrome://extensions`) and then the Twitch tab.
 
-**The popup says "Open any Twitch page"**
-Saved audio lives in twitch.tv's storage, so the popup needs a Twitch tab to
-read it.
-
 **"Storage limit reached" in the counter's panel**
 The VOD doesn't fit in your limit. Raise *Storage limit*, choose a smaller
 *Saved quality*, or delete older saves in the popup.
@@ -456,9 +454,10 @@ open the VOD, check that the VOD plays with TwitchNoSub on twitch.tv.
 turn that setting on.
 
 **Saved audio disappeared**
-It's deleted along with twitch.tv's site data (clearing cookies / browsing
-data, some privacy extensions or cleaners), and after the *Delete saved audio
-after* delay. Use **Back up…** in the popup to keep a copy in a file.
+It's deleted after the *Delete saved audio after* delay, when the storage
+limit is reached, and when the extension is uninstalled (before 2.0, also
+with twitch.tv's site data). Use **Back up…** in the popup to keep a copy in a
+file.
 
 **Checking takes a long time**
 The first visit checks every muted segment in every quality: about a minute
@@ -557,7 +556,11 @@ src/hook/              Bundle entries of src/hook.js, which runs in the page
   shared/              constants, shared state, logging, scope (window/self)
   media/               MPEG-TS (find, extract, splice audio), ADTS <-> TS,
                        compression (deflate, AAC re-encoding with WebCodecs)
-  storage/             IndexedDB: saved audio, deleted-files cache
+  storage/             the hook's side of saved audio and the deleted-files
+                       cache (asks src/store/)
+src/store/             The storage host: host.html, a hidden extension page in
+                       www.twitch.tv tabs, owns the IndexedDB (saved audio,
+                       deleted files, backups); the popup uses it directly
   recovery/            checking muted parts, what the UI is told, saving
   player/              playlist and segment requests, channel messages
   page/                page only, never in the worker: backups, auto-save,

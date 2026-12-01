@@ -10,7 +10,7 @@ import { log } from '../shared/logger.js';
 import { extractAudio } from '../media/transport-stream.js';
 import { packetsToAdts, splitAdts } from '../media/adts-muxer.js';
 import { KBPS } from '../media/aac-compression.js';
-import { recBytes } from '../storage/idb.js';
+import { recBytes } from '../storage/records.js';
 import { listSaved, loadRecord, loadSaved, loadSavedNums, putRecord, recordToAudio } from '../storage/saved-audio.js';
 import { renditionExt, saveDirs } from './probe-resolver.js';
 import { jobs } from './recovery-state.js';

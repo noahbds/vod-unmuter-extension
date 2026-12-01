@@ -1,11 +1,10 @@
 // Hook module (page and player worker): see src/hook/core.js.
 
-import { scope } from '../shared/scope.js';
 import { AHEAD_MIN_PLAY, jobName } from '../shared/constants.js';
 import { channel, IS_PAGE, mp4Dirs, ORIGIN, post, renditions, RESTRICTED, saveMode, settings, TAB, updateSettings, vodIdsByBase, WHERE } from '../shared/state.js';
 import { log, logLines } from '../shared/logger.js';
 import { aacSupported } from '../media/aac-compression.js';
-import { openDb } from '../storage/idb.js';
+import { callStore, storeStatus } from '../storage/client.js';
 import { deleteSavedVod, expireSaved, invalidateSavedTotal, loadSavedNums, storageFull, updateVodInfo } from '../storage/saved-audio.js';
 import { setResult } from '../recovery/probe-resolver.js';
 import { currentJob, isCurrent, jobs } from '../recovery/recovery-state.js';
@@ -117,11 +116,11 @@ if (channel) {
     } else if (m.type === 'diag-request' && m.id) {
       // Diagnostic report (ui.js): this instance's log and self-check.
       let idbOk = null;
-      try { idbOk = !!(await openDb()); } catch (e) { idbOk = false; }
+      try { idbOk = !!(await callStore('available')); } catch (e) { idbOk = false; }
       post({
         type: 'diag-reply', id: m.id, where: WHERE, origin: ORIGIN, logs: logLines.slice(-60),
         info: {
-          idb: idbOk, aac: aacSupported, restricted: RESTRICTED, storageFull,
+          idb: idbOk, store: storeStatus(), aac: aacSupported, restricted: RESTRICTED, storageFull,
           jobs: jobs.map((j) => ({
             name: jobName(j), auto: !!j.auto, current: isCurrent(j), paused: !!j.paused, finished: j.finished, live: !!j.live,
             muted: j.segs.length, saved: j.saved.size, limitReached: !!j.limitReached,
@@ -156,7 +155,6 @@ if (channel) {
       for (const job of jobs) if (job.vodKey === m.vodKey) job.pinned = pinned;
       if (m.type === 'pinSaved' && IS_PAGE) {
         await updateVodInfo(m.vodKey, { pinned });
-        try { scope.postMessage({ source: 'vod-unmuter-page', type: 'refreshSavedCache' }, ORIGIN || '*'); } catch (e) { /* ignore */ }
       }
       for (const job of jobs) if (job.vodKey === m.vodKey && job.finished) sendResult(job);
     }

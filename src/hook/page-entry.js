@@ -19,8 +19,8 @@
 //     (ui.js) can show how many were unmuted, via a BroadcastChannel.
 //  4. Twitch deletes the originals about a day after a stream ends. While they
 //     still exist, the hook saves just their sound (about 200 KB per 10 s) in
-//     the browser's storage for twitch.tv (IndexedDB), so the VOD stays
-//     unmuted after Twitch deletes them.
+//     the extension's own storage (src/store/, through a hidden extension
+//     frame), so the VOD stays unmuted after Twitch deletes them.
 //
 // The page runs the same core as the player worker (in case the player ever
 // runs without a worker), plus the page-only modules in src/page/.
@@ -30,8 +30,12 @@ import '../page/backup.js';
 import '../page/auto-save.js';
 import { hookPlayerWorkers } from '../page/worker-injection.js';
 import { startPageBridge } from '../page/page-bridge.js';
+import { startStoreRelay } from '../page/store-relay.js';
+import { startMigration } from '../page/migrate.js';
 
 // The player worker's copy (worker-entry.js, built by build.mjs), with this
 // tab's id in front.
 hookPlayerWorkers('self.__vodUnmuterTab = ' + JSON.stringify(globalThis.__vodUnmuterTab) + ';\n' + __VU_WORKER_HOOK__);
+startStoreRelay();
 startPageBridge();
+startMigration();

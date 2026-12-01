@@ -26,7 +26,8 @@
   "permissions": [
     "notifications",
     "storage",
-    "alarms"
+    "alarms",
+    "unlimitedStorage"
   ],
   "host_permissions": [
     "https://www.twitch.tv/*",
@@ -60,6 +61,17 @@
       ],
       "run_at": "document_start",
       "all_frames": true
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "src/store/host.html",
+        "src/store/host.js"
+      ],
+      "matches": [
+        "https://www.twitch.tv/*"
+      ]
     }
   ],
   "browser_specific_settings": {

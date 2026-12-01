@@ -226,7 +226,7 @@ function savedSection() {
   } else if (sv.limitReached && sv.saved < sv.savable) {
     body = [h('div', null, `${sv.saved} / ${sv.savable} segments saved`, sv.bytes ? h('span', { class: 'vu-sub' }, ` · ${mb(sv.bytes)}`) : null),
       h('div', { class: 'vu-no-c', style: 'font-size:12px' }, sv.storageFull
-        ? 'Your browser\'s storage for twitch.tv is full (the disk is nearly full, or the browser\'s own limit). Free some disk space or delete saved VODs in the extension menu.'
+        ? 'The extension\'s storage is full (the disk is nearly full, or the browser\'s own limit). Free some disk space or delete saved VODs in the extension menu.'
         : `Storage limit reached (${sv.maxMB >= 1000 ? sv.maxMB / 1000 + ' GB' : sv.maxMB + ' MB'}). Raise it or pick a smaller saved quality in the extension menu.`),
       sv.saved ? link('Delete saved audio for this VOD', 'deleteSaved') : null];
   } else if (!sv.saved && !sv.savable) {

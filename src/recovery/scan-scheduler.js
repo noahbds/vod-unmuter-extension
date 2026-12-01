@@ -3,7 +3,7 @@
 import { fmtTime, jobName, MAX_PARALLEL, partName, SAMPLE_SIZE, SKIP_REST_AFTER_H, stretches } from '../shared/constants.js';
 import { saveMode, settings } from '../shared/state.js';
 import { log, logGroup } from '../shared/logger.js';
-import { vodInfo } from '../storage/idb.js';
+import { vodInfo } from '../storage/records.js';
 import { flushGone, loadGone } from '../storage/gone-cache.js';
 import { listSaved, loadSavedNums, updateVodInfo } from '../storage/saved-audio.js';
 import { describeChecks, resolveSegment, setResult } from './probe-resolver.js';

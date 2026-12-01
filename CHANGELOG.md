@@ -4,6 +4,14 @@
 
 In progress (see PLAN-2.0.md).
 
+- **Saved audio moved to the extension's own storage.** It used to live in
+  twitch.tv's site storage, so clearing twitch.tv's cookies / site data
+  deleted every save. Now it lives in the extension's storage (with the
+  `unlimitedStorage` permission), and 1.x's saves move over by themselves on
+  the first www.twitch.tv page after the update.
+- **The menu works without a Twitch tab.** The saved list is read directly,
+  so delete, pin and channel suggestions work with no Twitch tab open.
+
 Under the hood:
 - **Real modules, built with esbuild.** The hook, the in-player UI and the
   extension scripts are now bundled by esbuild from ES modules, replacing the

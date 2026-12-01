@@ -1,5 +1,6 @@
 // Popup: the Auto-save tab.
 import { h as el } from '../src/common/dom.js';
+import { storeApi } from '../src/store/api.js';
 import { $, api } from './shared.js';
 import { bindChannelForm } from './channel-form.js';
 
@@ -47,9 +48,9 @@ export async function renderChannels() {
       }, '✕')));
   }
   // Channels whose VODs you saved, but that aren't auto-saved: one click to add.
-  const { savedCache } = await api.storage.local.get({ savedCache: null });
+  const saved = await storeApi.listSaved().catch(() => []);
   const counts = new Map();
-  for (const v of (savedCache && savedCache.vods) || []) if (v.channel) counts.set(v.channel, (counts.get(v.channel) || 0) + 1);
+  for (const v of saved) if (v.channel) counts.set(v.channel, (counts.get(v.channel) || 0) + 1);
   const suggestions = [...counts].filter(([c]) => !autoChannels.includes(c)).sort((a, b) => b[1] - a[1]).slice(0, 4);
   const sug = $('suggest');
   sug.replaceChildren();

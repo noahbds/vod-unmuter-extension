@@ -15,7 +15,7 @@ import { extractAudio, scanTs, spliceAudio } from '../media/transport-stream.js'
 import { muxAdts, packetsToAdts, splitAdts } from '../media/adts-muxer.js';
 import { encoderDelay } from '../media/aac-compression.js';
 import { adtsToMp4Audio, extractMp4Audio, mp4AudioToAdts, readMp4Init, spliceMp4Audio } from '../media/fragmented-mp4.js';
-import '../storage/idb.js';
+import '../storage/client.js';
 import '../storage/gone-cache.js';
 import { listSaved, loadRecord, recordToAudio, recordToFrames } from '../storage/saved-audio.js';
 import '../recovery/probe-resolver.js';

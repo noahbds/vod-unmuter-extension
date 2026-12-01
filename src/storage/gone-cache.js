@@ -2,9 +2,7 @@
 
 import { known } from '../shared/state.js';
 import { log } from '../shared/logger.js';
-import { goneTx } from './idb.js';
-
-const GONE_KEEP_DAYS = 90;
+import { callStore } from './client.js';
 
 const GONE_RE = /^([^/?]+)\/(\d+)(\.ts|-unmuted\.ts|\.mp4|-unmuted\.mp4)(?:\?.*)?$/;
 const goneQueue = new Map(); // vod folder -> { "<quality>/<suffix>" -> Set(numbers) }
@@ -31,34 +29,14 @@ export async function flushGone() {
   const batch = [...goneQueue];
   goneQueue.clear();
   if (!batch.length) return;
-  try {
-    await goneTx('readwrite', (store) => {
-      for (const [vod, files] of batch) {
-        const r = store.get(vod);
-        r.onsuccess = () => {
-          const rec = r.result || { vod, files: {} };
-          for (const [k, nums] of files) {
-            const all = new Set(rec.files[k] || []);
-            for (const n of nums) all.add(n);
-            rec.files[k] = [...all].sort((a, b) => a - b);
-          }
-          rec.updated = Date.now();
-          store.put(rec);
-        };
-      }
-    });
-  } catch (e) { log('debug', 'could not remember deleted files (only a speed-up)', e); }
+  // [[vod, [["<quality>/<suffix>", [numbers]], ...]], ...] (see store/gone-db.js)
+  await callStore('goneAdd', [batch.map(([vod, files]) => [vod, [...files].map(([k, nums]) => [k, [...nums]])])])
+    .catch((e) => log('debug', 'could not remember deleted files (only a speed-up)', e));
 }
 
 // Marks this job's known-deleted files before checking starts.
 export async function loadGone(job) {
-  let rec = null;
-  try {
-    rec = await goneTx('readonly', (store, out) => {
-      const r = store.get(job.vodKey);
-      r.onsuccess = () => { out.value = r.result; };
-    });
-  } catch (e) { return 0; }
+  const rec = await callStore('goneGet', [job.vodKey]).catch(() => null);
   if (!rec || !rec.files) return 0;
   let count = 0;
   for (const [k, nums] of Object.entries(rec.files)) {
@@ -74,23 +52,4 @@ export async function loadGone(job) {
   return count;
 }
 
-export async function clearGone(vod) {
-  try {
-    await goneTx('readwrite', (store) => { if (vod) store.delete(vod); else store.clear(); });
-  } catch (e) { /* ignore */ }
-}
-
-export async function expireGone() {
-  const limit = Date.now() - GONE_KEEP_DAYS * 864e5;
-  try {
-    await goneTx('readwrite', (store) => {
-      const r = store.openCursor();
-      r.onsuccess = () => {
-        const c = r.result;
-        if (!c) return;
-        if (!(c.value.updated > limit)) c.delete();
-        c.continue();
-      };
-    });
-  } catch (e) { /* ignore */ }
-}
+export const clearGone = (vod) => callStore('clearGone', [vod]).catch(() => {});

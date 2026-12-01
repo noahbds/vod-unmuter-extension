@@ -1,8 +1,10 @@
-// Popup: the Saved audio tab. Saved audio lives in twitch.tv's own storage,
-// so the list comes from an open Twitch tab (or the copy bridge.js keeps).
+// Popup: the Saved audio tab. Saved audio lives in the extension's own
+// storage (src/store/): read and changed here directly. Open Twitch tabs are
+// told what changed, so their players stop using deleted copies.
 import { gql } from '../src/common/twitch.js';
 import { h as el, mb } from '../src/common/dom.js';
-import { $, api, ask, BACKUP_URL } from './shared.js';
+import { storeApi } from '../src/store/api.js';
+import { $, api, BACKUP_URL } from './shared.js';
 
 const sessionStore = api.storage.session || api.storage.local;
 let lastReply = null;
@@ -64,17 +66,9 @@ export function render(reply) {
   deadBox.hidden = true;
   $('deleteAll').hidden = true;
   $('savedCount').textContent = '';
-  const readOnly = !!reply.cached;
-
-  if (reply.noTab && !reply.cached) {
-    $('savedFilter').hidden = true;
-    box.append(el('p', { class: 'muted' }, 'Open www.twitch.tv in a tab to see and manage saved audio. '),
-      el('button', { type: 'button', onclick: () => { api.tabs.create({ url: BACKUP_URL }); window.close(); } }, 'Open manager on Twitch ↗'));
-    return;
-  }
   if (reply.error) {
     $('savedFilter').hidden = true;
-    box.append(el('p', { class: 'muted' }, 'Could not reach the Twitch tab. Reload it and try again.'));
+    box.append(el('p', { class: 'muted' }, 'The extension\'s storage can\'t be opened (a private window, or storage blocked in the browser\'s settings).'));
     return;
   }
   const allVods = (reply.vods || []).sort((a, b) => b.savedAt - a.savedAt);
@@ -100,11 +94,6 @@ export function render(reply) {
       ? el('small', { class: 'note' }, `Browser storage quota here is ${mb(quotaBytes)}.`) : null,
   ].filter(Boolean);
   storage.append(...storageNodes);
-  if (readOnly) {
-    box.append(el('p', { class: 'cached' },
-      `As of ${new Date(reply.at).toLocaleString()}. Open a www.twitch.tv tab to delete, pin or export. `,
-      el('button', { type: 'button', class: 'link', style: 'color:var(--saved)', onclick: () => { api.tabs.create({ url: BACKUP_URL }); window.close(); } }, 'Manage ↗')));
-  }
 
   if (!allVods.length) {
     box.append(el('p', { class: 'muted' }, $('saveAudio').checked
@@ -113,7 +102,7 @@ export function render(reply) {
     return;
   }
 
-  if (!readOnly) {
+  {
     const deadUnpinned = allVods.filter((v) => !v.pinned && v.vodId && deletedVodIds.has(String(v.vodId)));
     if (deadUnpinned.length) {
       const deadBytes = deadUnpinned.reduce((n, v) => n + v.bytes, 0);
@@ -122,7 +111,7 @@ export function render(reply) {
         el('small', { class: 'muted' }, `${deadUnpinned.length} VOD${deadUnpinned.length > 1 ? 's' : ''} deleted on Twitch (${mb(deadBytes)})`),
         el('button', {
           type: 'button', onclick: async () => {
-            render(await ask('deleteBatch', null, { vodKeys: deadUnpinned.map((v) => v.vod) }));
+            render(await change('delete', deadUnpinned.map((v) => v.vod)));
           },
         }, 'Clean up'));
     }
@@ -134,7 +123,7 @@ export function render(reply) {
     : allVods;
   if (!vods.length) {
     box.append(el('p', { class: 'muted' }, `No saved VOD matching "${$('savedFilter').value}".`));
-    $('deleteAll').hidden = readOnly;
+    $('deleteAll').hidden = false;
     return;
   }
 
@@ -162,11 +151,11 @@ export function render(reply) {
           titleNode,
           el('div', null, main, v.pinned ? ' · 📌' : '', link),
           why ? el('small', null, why) : null),
-        readOnly ? null : el('span', { class: 'buttons' },
+        el('span', { class: 'buttons' },
           el('button', {
             type: 'button', class: 'icon', title: v.pinned ? 'Unpin: allow automatic deletion again' : 'Pin: never delete it automatically',
             'aria-label': v.pinned ? `Unpin ${channel}'s VOD` : `Pin ${channel}'s VOD`, 'aria-pressed': String(!!v.pinned),
-            onclick: async () => render(await ask('pin', v.vod, { pinned: !v.pinned })),
+            onclick: async () => render(await change('pin', [v.vod], !v.pinned)),
           }, v.pinned ? '📌' : '📍'),
           el('button', {
             type: 'button', class: 'icon', title: 'Export this VOD to a file', 'aria-label': `Export ${channel}'s VOD`,
@@ -174,15 +163,15 @@ export function render(reply) {
           }, '⤓'),
           el('button', {
             type: 'button', class: 'icon', title: 'Delete this saved audio', 'aria-label': `Delete saved audio for ${channel}`,
-            onclick: async () => render(await ask('delete', v.vod)),
+            onclick: async () => render(await change('delete', [v.vod])),
           }, '✕'))));
     }
-    if (!readOnly && channel !== 'Unknown channel' && list.length > 1) {
+    if (channel !== 'Unknown channel' && list.length > 1) {
       body.append(el('div', { class: 'group-actions' }, el('button', {
         type: 'button', class: 'link', title: `Delete all saved audio of ${channel} (pinned VODs are kept)`,
         onclick: async () => {
           if (!confirm(`Delete all saved audio of ${channel}? Pinned VODs are kept.`)) return;
-          render(await ask('deleteChannel', null, { channel }));
+          render(await change('delete', allVods.filter((v) => v.channel === channel && !v.pinned).map((v) => v.vod)));
         },
       }, `Delete all ${channel}`)));
     }
@@ -193,23 +182,39 @@ export function render(reply) {
     if (gi === 0 || ordered.length <= 2) details.open = true;
     box.append(details);
   });
-  $('deleteAll').hidden = readOnly;
+  $('deleteAll').hidden = false;
 }
 
 $('savedFilter').addEventListener('input', () => { if (lastReply) render(lastReply); });
 
-export async function loadSaved() {
-  const reply = await ask('list');
-  if (reply.noTab) {
-    const { savedCache } = await api.storage.local.get({ savedCache: null });
-    if (savedCache) {
-      const cached = Object.assign({ cached: true }, savedCache);
-      render(cached);
-      await checkDeletedVods(cached.vods);
-      if (deletedVodIds.size) render(cached);
-      return;
-    }
+// The saved VODs and the storage quota, as render() wants them.
+async function readList() {
+  try {
+    if (!(await storeApi.available())) return { error: true };
+    let usage = null;
+    try { usage = await navigator.storage.estimate(); } catch (e) { /* ignore */ }
+    return { vods: await storeApi.listSaved(), quota: usage && usage.quota };
+  } catch (e) { return { error: true }; }
+}
+
+// Deletes or pins saved VODs, tells the open Twitch tabs (their hook forgets
+// deleted copies, see channel-handler.js), and gives the new list.
+async function change(what, vodKeys, pinned) {
+  let messages = [];
+  if (what === 'delete' && vodKeys.length) {
+    await storeApi.deleteSavedVods(vodKeys);
+    messages = vodKeys.map((vodKey) => ({ type: 'deleteSaved', vodKey }));
+  } else if (what === 'pin') {
+    for (const vod of vodKeys) await storeApi.updateVodInfo(vod, { pinned: !!pinned });
+    messages = vodKeys.map((vodKey) => ({ type: 'pinState', vodKey, pinned: !!pinned }));
   }
+  const tabs = await api.tabs.query({ url: ['https://www.twitch.tv/*'] }).catch(() => []);
+  for (const tab of tabs) api.tabs.sendMessage(tab.id, { vu: 'savedChanged', messages }, { frameId: 0 }).catch(() => {});
+  return readList();
+}
+
+export async function loadSaved() {
+  const reply = await readList();
   render(reply);
   if (reply && Array.isArray(reply.vods) && reply.vods.length) {
     await checkDeletedVods(reply.vods);
@@ -219,7 +224,7 @@ export async function loadSaved() {
 
 $('deleteAll').addEventListener('click', async () => {
   if (!confirm('Delete all saved audio? VODs whose originals Twitch already deleted will be muted again.')) return;
-  render(await ask('deleteAll'));
+  render(await change('delete', ((await readList()).vods || []).map((v) => v.vod)));
 });
 
 // Export / import happen on a twitch.tv page, where the saved audio lives.

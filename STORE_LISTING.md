@@ -90,6 +90,12 @@ Restore the audio of muted segments in Twitch VODs. The extension plays Twitch's
 Stores the user's settings (on/off switches, saved audio quality, storage limit, how long saved audio is kept), the list of channels the user added to auto-save, and the auto-save status shown in the extension's menu. Nothing is sent anywhere.
 ```
 
+### Justification de l'autorisation unlimitedStorage
+
+```
+Keeps the saved audio of muted VOD parts (the reason the extension exists: Twitch deletes the original audio about a day after a stream) in the extension's own IndexedDB. It can take a few GB for users who save many VODs; the user sets the limit (1 GB by default, up to 5 GB or no limit) and how long saves are kept. Without this permission the browser may evict it under storage pressure. The audio never leaves the user's computer.
+```
+
 ### Justification de l'autorisation notifications
 
 ```
@@ -105,7 +111,7 @@ Runs the auto-save check every 20 minutes, only when the user has added channels
 ### Justification de l'autorisation d'accès à l'hôte
 
 ```
-www.twitch.tv, m.twitch.tv and player.twitch.tv: the content scripts run on Twitch's VOD player to replace muted video segments with the original audio, to show the unmute counter and seek bar colors, and to store saved audio in twitch.tv's local browser storage (and export or import it on a twitch.tv page, since that's where it is stored). gql.twitch.tv: the background script asks Twitch's API for the recent VODs of the channels the user added to auto-save. The extension runs on no other website and contacts no server other than Twitch.
+www.twitch.tv, m.twitch.tv and player.twitch.tv: the content scripts run on Twitch's VOD player to replace muted video segments with the original audio, to show the unmute counter and seek bar colors, and to reach the extension's own storage of saved audio through a hidden extension page (src/store/host.html) in www.twitch.tv tabs. gql.twitch.tv: the background script asks Twitch's API for the recent VODs of the channels the user added to auto-save. The extension runs on no other website and contacts no server other than Twitch.
 ```
 
 ### Consommation des données (what to tick)
@@ -197,7 +203,8 @@ Why some code looks unusual:
 - src/hook.js runs in the page (content script, world MAIN) and must also run inside Twitch's video player, which is a Web Worker created from a Blob. It wraps window.Worker and window.Blob to prepend its own code to the player worker: a second bundle (src/hook/worker-entry.js, without the page-only modules of src/page/) that src/hook.js carries as a string. Nothing else is changed in Twitch's code.
 - It fetches Twitch's own files (playlists and 10-second video segments from Twitch's CDN) to find the original, unmuted audio, and splices that audio into the muted segments (MPEG-TS packets, in JavaScript).
 - gql.twitch.tv is called with Twitch's public web client id (the one twitch.tv itself uses) to list recent VODs of the channels the user adds to auto-save. For subscriber-only VODs, the user's Twitch "auth-token" cookie is read in the twitch.tv page and sent only to gql.twitch.tv to get a playback token, exactly like Twitch's player.
-- Auto-save may open https://www.twitch.tv/robots.txt in a background tab (and close it) when no Twitch tab is open, because saved audio lives in twitch.tv's IndexedDB.
+- Auto-save may open https://www.twitch.tv/robots.txt in a background tab (and close it) when no Twitch tab is open, because Twitch only serves the original files to www.twitch.tv pages.
+- Saved audio lives in the extension's own IndexedDB. Twitch pages reach it through src/store/host.html (web-accessible, www.twitch.tv only), loaded in a hidden iframe by the content script, which hands the page a MessagePort to it. unlimitedStorage: saved audio can take a few GB (1 GB limit by default, set by the user), and must not be evicted with twitch.tv's site data.
 - No remote code, no eval, no analytics. Data stays in the browser (see the privacy policy).
 ```
 

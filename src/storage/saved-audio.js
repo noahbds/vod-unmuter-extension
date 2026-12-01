@@ -1,20 +1,17 @@
 // Hook module (page and player worker): see src/hook/core.js.
+//
+// Saved audio, as the rest of the hook sees it. The records themselves live
+// in the extension's storage (src/store/saved-db.js), asked through
+// storage/client.js; turning a record back into sound happens here.
 
 import { settings } from '../shared/state.js';
 import { log } from '../shared/logger.js';
 import { adtsInfo, muxAdts, packetsToAdts, splitAdts } from '../media/adts-muxer.js';
 import { inflate } from '../media/aac-compression.js';
-import { audioRange, idb, recBytes, vodInfo } from './idb.js';
-import { expireGone } from './gone-cache.js';
+import { callStore } from './client.js';
 
 export async function loadSavedNums(vod) {
-  try {
-    const keys = await idb('audio', 'readonly', (audio, out) => {
-      const r = audio.getAllKeys(audioRange(vod));
-      r.onsuccess = () => { out.value = r.result; };
-    });
-    return new Set((keys || []).map((k) => Number(String(k).split('|')[1])));
-  } catch (e) { return new Set(); }
+  return (await callStore('loadSavedNums', [vod])) || new Set();
 }
 
 // What spliceAudio needs, from a saved record.
@@ -49,166 +46,64 @@ export async function recordToFrames(rec) {
 }
 
 export async function loadRecord(vod, num) {
-  try {
-    return await idb('audio', 'readonly', (audio, out) => {
-      const r = audio.get(vod + '|' + num);
-      r.onsuccess = () => { out.value = r.result; };
-    });
-  } catch (e) { return null; }
+  return (await callStore('loadRecord', [vod, num])) || null;
 }
 export const loadSaved = async (vod, num) => recordToAudio(await loadRecord(vod, num));
 
-let cachedTotalBytes = null;
-let cachedTotalAt = 0;
-export function invalidateSavedTotal() { cachedTotalBytes = null; cachedTotalAt = 0; }
+export let storageFull = false;
+// The extension's storage is full: said once, not on every write.
+export function noteStorageFull(e) {
+  if (!storageFull) log('warn', 'the extension\'s storage is full: saving stopped', e || '');
+  storageFull = true;
+}
 
 // Adds a segment (or replaces it, for compression) and keeps the VOD's
 // totals up to date. `onQuotaExceeded(vod)` is called if storage is full.
 export async function putRecord(vod, num, rec, replace, onQuotaExceeded) {
-  const bytes = recBytes(rec);
-  try {
-    let delta = 0;
-    const res = await idb(['audio', 'vods'], 'readwrite', (store, vods, out) => {
-      const key = vod + '|' + num;
-      const old = store.get(key);
-      old.onsuccess = () => {
-        if (old.result !== undefined && !replace) return;
-        const before = old.result ? recBytes(old.result) : 0;
-        delta = bytes - before;
-        store.put(rec, key);
-        const v = vods.get(vod);
-        v.onsuccess = () => {
-          const info = v.result || Object.assign({ vod, savedAt: Date.now(), segments: 0, bytes: 0 }, vodInfo(vod));
-          if (!old.result) info.segments++;
-          info.bytes += delta;
-          vods.put(info);
-          out.value = info;
-        };
-      };
-    });
-    if (res && cachedTotalBytes !== null) cachedTotalBytes = Math.max(0, cachedTotalBytes + delta);
-    return res;
-  } catch (e) {
-    if (e && e.name === 'QuotaExceededError') {
-      // The browser's storage for twitch.tv is full (disk nearly full, or
-      // the browser's own limit): stop saving instead of failing on every
-      // segment, and say so in the panel.
-      noteStorageFull(e);
-      if (onQuotaExceeded) onQuotaExceeded(vod);
-    } else log('warn', `could not save the sound of part ${num} of VOD ${vod}`, e);
+  const res = await callStore('putRecord', [vod, num, rec, !!replace]).catch((e) => { log('warn', `could not save the sound of part ${num} of VOD ${vod}`, e); return null; });
+  if (res && res.quotaExceeded) {
+    // Disk nearly full, or the browser's own limit: stop saving instead of
+    // failing on every segment, and say so in the panel.
+    noteStorageFull();
+    if (onQuotaExceeded) onQuotaExceeded(vod);
     return null;
   }
-}
-export let storageFull = false;
-// The browser's storage for twitch.tv is full: said once, not on every write.
-export function noteStorageFull(e) {
-  if (!storageFull) log('warn', 'browser storage for twitch.tv is full: saving stopped', e);
-  storageFull = true;
+  return res; // undefined: it was already saved (or storage is unavailable)
 }
 
-// Removes saved copies in one transaction and keeps the VOD's totals right.
-export async function deleteSavedSegments(vod, nums) {
-  if (!nums || !nums.length) return;
-  try {
-    let removedBytes = 0;
-    await idb(['audio', 'vods'], 'readwrite', (audio, vods) => {
-      let remaining = nums.length;
-      let removedCount = 0;
-      const done = () => {
-        if (!removedCount) return;
-        const v = vods.get(vod);
-        v.onsuccess = () => {
-          if (!v.result) return;
-          v.result.segments = Math.max(0, v.result.segments - removedCount);
-          v.result.bytes = Math.max(0, v.result.bytes - removedBytes);
-          vods.put(v.result); // kept even when empty: it remembers the position ("Parts ahead of me")
-        };
-      };
-      for (const num of nums) {
-        const key = vod + '|' + num;
-        const old = audio.get(key);
-        old.onsuccess = () => {
-          if (old.result) {
-            audio.delete(key);
-            removedCount++;
-            removedBytes += recBytes(old.result);
-          }
-          if (--remaining === 0) done();
-        };
-      }
-    });
-    if (cachedTotalBytes !== null) cachedTotalBytes = Math.max(0, cachedTotalBytes - removedBytes);
-  } catch (e) { log('warn', `could not remove saved copies (${nums.length} part(s)) of VOD ${vod}`, e); }
-}
-
-export async function deleteSavedVods(vodList) {
-  if (!vodList || !vodList.length) return;
-  invalidateSavedTotal();
-  await idb(['audio', 'vods'], 'readwrite', (audio, vods) => {
-    for (const vod of vodList) {
-      audio.delete(audioRange(vod));
-      vods.delete(vod);
-    }
-  });
-}
-
+// Removes saved copies and keeps the VOD's totals right.
+export const deleteSavedSegments = (vod, nums) => (nums && nums.length ? callStore('deleteSavedSegments', [vod, nums]) : Promise.resolve());
+export const deleteSavedVods = (vodList) => (vodList && vodList.length ? callStore('deleteSavedVods', [vodList]) : Promise.resolve());
 export const deleteSavedVod = (vod) => deleteSavedVods([vod]);
 
 // Changes fields of a saved VOD's record (not its audio). Returns false
 // when the VOD has nothing saved.
 export async function updateVodInfo(vod, fields) {
-  try {
-    return await idb('vods', 'readwrite', (vods, out) => {
-      const r = vods.get(vod);
-      r.onsuccess = () => {
-        if (!r.result) { out.value = false; return; }
-        vods.put(Object.assign(r.result, fields));
-        out.value = true;
-      };
-    });
-  } catch (e) {
-    if (e && e.name === 'QuotaExceededError') noteStorageFull(e); // e.g. the position, every second: said once
-    else log('warn', `could not update ${Object.keys(fields).join(', ')} of saved VOD ${vod}`, e);
-    return false;
-  }
+  const res = await callStore('updateVodInfo', [vod, fields]).catch(() => false);
+  if (res && res.quotaExceeded) { noteStorageFull(); return false; } // e.g. the position, every second: said once
+  return !!res;
 }
 
 // Saved VODs (records left with no part, which only remember a position,
 // are left out unless `all`).
 export async function listSaved(all) {
-  const list = (await idb('vods', 'readonly', (vods, out) => {
-    const r = vods.getAll();
-    r.onsuccess = () => { out.value = r.result; };
-  })) || [];
-  return all ? list : list.filter((v) => v.segments > 0);
+  return (await callStore('listSaved', [!!all])) || [];
 }
 
-export async function expireSaved(keepDays) {
-  expireGone();
-  if (!keepDays) return; // 0 = keep forever
-  const limit = Date.now() - keepDays * 864e5;
-  const expired = (await listSaved(true)).filter((v) => v.savedAt < limit && !v.pinned).map((v) => v.vod);
-  if (expired.length) await deleteSavedVods(expired);
-}
+// Another tab or the popup changed what is saved: the host recounts.
+export const invalidateSavedTotal = () => { callStore('invalidateSavedTotal'); };
+
+export const expireSaved = (keepDays) => callStore('expireSaved', [keepDays]);
 
 // Storage limit: delete the oldest other saves first; if this VOD alone
 // doesn't fit, stop saving it.
 export async function makeRoom(job, incoming) {
   const maxMB = Number(settings.maxStorageMB) || 0;
   if (!maxMB) return true;
-  const limit = maxMB * 1e6;
-  if (cachedTotalBytes !== null && Date.now() - cachedTotalAt < 30000 && cachedTotalBytes + incoming <= limit) return true;
-  const all = await listSaved();
-  const baseTotal = all.reduce((n, v) => n + v.bytes, 0);
-  cachedTotalBytes = baseTotal;
-  cachedTotalAt = Date.now();
-  let total = baseTotal + incoming;
-  if (total <= limit) return true;
-  for (const v of all.filter((x) => x.vod !== job.vodKey && !x.pinned).sort((a, b) => a.savedAt - b.savedAt)) {
-    if (total <= limit) break;
-    await deleteSavedVod(v.vod);
-    total -= v.bytes;
+  const res = await callStore('makeRoom', [job.vodKey, incoming, maxMB]);
+  if (!res) return true; // storage unavailable: the save itself fails
+  for (const v of res.deleted) {
     log('info', `storage limit (${maxMB} MB) reached: deleted the oldest saved VOD to make room: ${v.channel || v.vod}${v.streamedAt ? ' ' + new Date(v.streamedAt).toISOString().slice(0, 10) : ''}, ${v.segments} parts, ${(v.bytes / 1e6).toFixed(1)} MB`);
   }
-  return total <= limit;
+  return res.ok;
 }

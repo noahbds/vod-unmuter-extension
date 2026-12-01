@@ -1,11 +1,12 @@
-// Hook module (page and player worker): see src/hook/core.js.
+// Storage host (src/store/): runs in the extension's own page (host.html,
+// a hidden frame in twitch.tv pages), so saved audio lives in the
+// extension's storage, not twitch.tv's. See host-entry.js.
 
 import { scope } from '../shared/scope.js';
-import { parseVodKey } from '../shared/constants.js';
-import { log } from '../shared/logger.js';
+import { log } from './log.js';
 
 // ------------------------------------------------------------ saved audio
-// IndexedDB for twitch.tv, shared by the page and the player worker.
+// The extension's IndexedDB (same names and layout as 1.x used in twitch.tv's).
 //   audio: "<vod folder>|<segment number>" -> { type, pts, packets }
 //   vods:  { vod, channel, streamedAt, savedAt, segments, bytes }
 let dbPromise = null;
@@ -38,8 +39,6 @@ export async function idb(stores, mode, work) {
 
 export const audioRange = (vod) => IDBKeyRange.bound(vod + '|', vod + '|\uffff');
 
-export const vodInfo = parseVodKey;
-
 // ---- deleted originals ---------------------------------------------------
 // Once Twitch deletes an original file it never comes back, so every
 // "file not found" is remembered per VOD: opening the VOD again skips those
@@ -70,12 +69,3 @@ export async function goneTx(mode, work) {
     tx.onerror = tx.onabort = () => reject(tx.error);
   });
 }
-
-// ---- compression ------------------------------------------------------
-// A saved segment is one of:
-//   { fmt: 'adts', type, pts, data, packed }     ADTS frames (no TS/PES headers), lossless
-//   { fmt: 'deflate', type, pts, data, packed }  audio packets, lossless
-//   { fmt: 'aac', type, pts, kbps, data }        sound re-encoded to AAC
-//                                                (ADTS frames), smaller
-//   { type, pts, packets }                       older: uncompressed packets
-export const recBytes = (rec) => (rec.data || rec.packets).byteLength;

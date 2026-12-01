@@ -1,5 +1,5 @@
 // Popup: the Help tab. Self-check and diagnostic report: the page part comes
-// from an open Twitch tab (twitch.tv's storage, the player), the auto-save
+// from an open Twitch tab (the player, the page's storage frame), the auto-save
 // part from here.
 import { $, api, ask } from './shared.js';
 

@@ -9,7 +9,7 @@ import { known, realFetch, saveMode, savingOn, settings } from '../shared/state.
 import { log } from '../shared/logger.js';
 import { extractAudio } from '../media/transport-stream.js';
 import { aacSupported, KBPS } from '../media/aac-compression.js';
-import { recBytes } from '../storage/idb.js';
+import { recBytes } from '../storage/records.js';
 import { markMissing } from '../storage/gone-cache.js';
 import { deleteSavedSegments, makeRoom, putRecord } from '../storage/saved-audio.js';
 import { backOff, isBusy, renditionExt, saveDirs, saveLimited, urlFor } from './probe-resolver.js';
@@ -66,7 +66,7 @@ const serially = (task) => {
   return run;
 };
 
-// The browser's storage for twitch.tv is full (see putRecord): every
+// The extension's storage is full (see putRecord): every
 // quality of this VOD stops saving, and its panel says why.
 export function storageFullFor(vod) {
   for (const j of jobs) if (j.vodKey === vod) { j.limitReached = true; j.storageFull = true; scheduleResult(j); }

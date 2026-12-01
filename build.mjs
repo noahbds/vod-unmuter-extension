@@ -21,6 +21,7 @@
 //   src/ui.js     from src/ui/entry.js.
 //   src/background.js, src/bridge.js   from src/extension/.
 //   popup/popup.js, popup/welcome.js   (they import popup/channel-form.js).
+//   src/store/host.js   the storage host, loaded by src/store/host.html.
 // Shared code lives in src/common/ (settings, Twitch API, DOM helpers).
 // Each bundle is wrapped in a guard so it runs once per page or worker. The
 // build then boots them in a sandbox (scripts/verify-bundles.mjs) and stops
@@ -47,6 +48,7 @@ const SCRIPTS = {
   'src/bridge.js': 'src/extension/bridge.js',
   'popup/popup.js': 'popup/popup.js',
   'popup/welcome.js': 'popup/welcome.js',
+  'src/store/host.js': 'src/store/host-entry.js',
 };
 
 const readText = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -184,6 +186,9 @@ export async function buildBundles() {
   if (leaks.length) throw new Error(`the player worker's hook must not import page-only code: ${leaks.join(', ')}`);
   const workerCode = guard('__vodUnmuterHooked', worker.code);
   const page = await bundle('src/hook/page-entry.js', { __VU_WORKER_HOOK__: JSON.stringify(workerCode) });
+  // Saved audio is only ever touched by the storage host (the extension's page).
+  const dbInPage = page.inputs.filter((f) => f.startsWith('src/store/'));
+  if (dbInPage.length) throw new Error(`the page's hook must reach saved audio through storage/client.js, not import ${dbInPage.join(', ')}`);
   // The page's flag, and the core's own flag so a worker-less player isn't hooked twice.
   const hookCode = guard('__vodUnmuterLoaded', `  globalThis.__vodUnmuterHooked = true;\n${page.code}`);
   const ui = await bundle('src/ui/entry.js');

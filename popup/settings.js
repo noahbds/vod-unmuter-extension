@@ -2,7 +2,7 @@
 import { DEFAULTS, SETTING_KEYS } from '../src/common/settings.js';
 import { canEncodeAac } from '../src/media/aac-config.js';
 import { $, api, ask } from './shared.js';
-import { loadSaved, render } from './saved-list.js';
+import { loadSaved } from './saved-list.js';
 
 const NUMBERS = ['keepDays', 'maxStorageMB'];
 const QUALITY_HELP = {
@@ -30,7 +30,7 @@ export async function loadSettings() {
       if (el.hasAttribute('data-reload')) $('note').hidden = false;
       refreshDependents();
       if (NUMBERS.includes(key)) setTimeout(loadSaved, 300); // old saves may be removed
-      if (key === 'saveQuality' && value !== 'original') ask('compress', null, { quality: value }).then((r) => { if (r && r.vods) render(r); });
+      if (key === 'saveQuality' && value !== 'original') ask('compress', null, { quality: value }).then(loadSaved);
     });
   }
   // "Parts I play" was replaced by "Parts I haven't played".
