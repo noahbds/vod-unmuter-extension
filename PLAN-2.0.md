@@ -234,6 +234,7 @@ Saved-audio/backup format readers are **not** candidates (see non-negotiables).
   - Popup: reads and changes saved audio directly (`storeApi`), then tells open tabs (`savedChanged` → `bridge.js` → `page-bridge.js` → `deleteSaved` / `pinState` on the channel). Compression and the diagnostic report still go through a tab. `savedCache`, `cacheList` and `refreshSavedCache` are gone.
   - The build fails if the page or worker bundle imports `src/store/`.
   - Found in testing and fixed: the backup page replaced all of `<html>`, removing the storage frame. It now keeps it.
+  - Added after: migration on update (background tab) and conversion of 1.x's record formats; see "2.0.0 → 2.1.0" below.
   - Not done: Firefox Android not tested; the backup page still lives on `twitch.tv/robots.txt` (it could move to an extension page now); if the frame is removed by something else, the page doesn't reconnect (requests time out as "unavailable").
 - **5.4 done.** `makeLimiter` has `slowDown()` / `calm()`. Probes and saves halve their concurrency on 429/503 and honour `Retry-After` (max 30 s), with one "Twitch answered 429" info line per 10 s. Unit-tested.
 - **5.3 blocked:** `test/` is gitignored, so GitHub Actions has no `test/twitch-check.cjs` to run. The existing CI also fails on every push since 1.6: the old build's dead-code check read `test/unit`, which isn't on GitHub. The new build drops that check, but CI's `npm run test:unit` step still needs `test/unit` tracked. Needs a decision: track `test/unit`, `test/lib/twitch.cjs` and `test/twitch-check.cjs` (no live VOD fixtures), or drop those CI steps.
@@ -306,6 +307,23 @@ Candidates from the review, in suggested order:
 3. Recover from clips that overlap muted parts. First measure whether clips of muted moments keep their sound.
 4. Export restored audio as a standard audio file.
 5. Scheduled backups, or a "no backup in 30 days" reminder (easier once 5.1 is done).
+
+---
+
+## 2.0.0 → 2.1.0: what 2.0 guarantees, and what 2.1 removes
+
+**2.0.0 moves everyone off 1.x's storage**, two ways:
+- **On update** (`src/extension/migration.js`): updating from a version before 2.0 with 1.x saves (known from 1.x's `savedCache` copy of the saved list) opens `twitch.tv/robots.txt` in a background tab. The page there moves the data (`page/migrate.js`) and reports back through `bridge.js`. The background closes the tab and forgets `savedCache`. No report in 3 min: tab closed, tried again at the next browser start. State is kept in `storage.local.migration`.
+- **On any www.twitch.tv page**, as before, for whatever the first way missed.
+
+**Records are converted while moving.** `storage/records.js currentRecord()` turns 1.x's `deflate` and plain-packet records into `adts` (bit-exact). The host applies it in `addRecords`, which covers both the migration and backup import. After 2.0, the storage only holds `adts` and `aac` records (non-AAC audio, never seen on Twitch, is kept as it is).
+
+**2.1.0 can remove:**
+- `recordToAudio`'s branches for `!rec.fmt` and `fmt: 'deflate'` (saved-audio.js), and compress-jobs' "upgrade older TS-packet saves" path.
+- The `'watched'` → `'unplayed'` save-mode alias (popup/settings.js, shared/state.js comment) and the `deletedVodCache: null` cleanup (popup/saved-list.js).
+- The `savedCache` read in `extension/migration.js` (but see below).
+
+**2.1.0 should keep** `page/migrate.js`, `currentRecord()` and `extension/migration.js` (about 200 lines, isolated). A user who never starts their browser while 2.0 is installed goes straight from 1.x to 2.1, and their saves are still in twitch.tv's storage. `currentRecord()` also keeps 1.x backup files importable. Remove them in a later release, once 1.x users are gone.
 
 ---
 

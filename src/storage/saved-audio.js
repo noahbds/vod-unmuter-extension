@@ -7,7 +7,7 @@
 import { settings } from '../shared/state.js';
 import { log } from '../shared/logger.js';
 import { adtsInfo, muxAdts, packetsToAdts, splitAdts } from '../media/adts-muxer.js';
-import { inflate } from '../media/aac-compression.js';
+import { inflate } from '../media/deflate.js';
 import { callStore } from './client.js';
 
 export async function loadSavedNums(vod) {

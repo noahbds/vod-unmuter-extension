@@ -6,7 +6,7 @@
 import { log } from './log.js';
 import { audioRange, idb } from './db.js';
 import { expireGone } from './gone-db.js';
-import { recBytes, vodInfo } from '../storage/records.js';
+import { currentRecord, recBytes, vodInfo } from '../storage/records.js';
 
 // Total size of everything saved, cached for the storage limit (makeRoom).
 let cachedTotalBytes = null;
@@ -176,12 +176,20 @@ export async function makeRoom(vod, incoming, maxMB) {
 // Adds records (from a backup file, or from 1.x's twitch.tv storage) to
 // what is saved: keys already saved here are kept as they are. `vodMeta`
 // (vod -> its 1.x or backup record) fills in what a new VOD record lacks.
-// Returns { added, skipped, bytes, vods } (the VODs touched), or
+// Records in 1.x's older formats are converted (storage/records.js).
+// Returns { added, skipped, bytes, vods (the VODs touched), converted }, or
 // { quotaExceeded } when storage is full.
 export async function addRecords(batch, vodMeta) {
   const meta = vodMeta instanceof Map ? vodMeta : new Map(Object.entries(vodMeta || {}));
-  const out = { added: 0, skipped: 0, bytes: 0, vods: [] };
+  const out = { added: 0, skipped: 0, bytes: 0, vods: [], converted: 0 };
   if (!batch.length) return out;
+  // Older formats become current ones before they are stored (an IndexedDB
+  // transaction can't wait for the conversion).
+  batch = await Promise.all(batch.map(async (item) => {
+    const rec = await currentRecord(item.rec);
+    if (rec !== item.rec) out.converted++;
+    return Object.assign({}, item, { rec });
+  }));
   const touched = new Set();
   try {
     await idb(['audio', 'vods'], 'readwrite', (audio, vods) => {

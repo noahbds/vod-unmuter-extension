@@ -4,7 +4,8 @@
 
 import { concat, adtsInfo, packetsToAdts, splitAdts } from '../media/adts-muxer.js';
 import { extractMp4Audio, mp4AudioToAdts } from '../media/fragmented-mp4.js';
-import { decodeFrames, deflate, encoderDelay, reencode } from '../media/aac-compression.js';
+import { decodeFrames, encoderDelay, reencode } from '../media/aac-compression.js';
+import { deflate } from '../media/deflate.js';
 import { loadInit } from './probe-resolver.js';
 
 // Strips MPEG-TS and PES packet headers/stuffing when the audio is ADTS AAC

@@ -5,14 +5,6 @@ import { canEncodeAac, pickAacConfig } from './aac-config.js';
 import { log } from '../shared/logger.js';
 import { concat, wrapAdts } from './adts-muxer.js';
 
-async function pipeBytes(bytes, stream) {
-  return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer());
-}
-export async function deflate(bytes) {
-  try { return { data: await pipeBytes(bytes, new CompressionStream('deflate-raw')), packed: true }; }
-  catch (e) { return { data: bytes, packed: false }; }
-}
-export const inflate = (bytes) => pipeBytes(bytes, new DecompressionStream('deflate-raw'));
 
 // ---- re-encoding (saving step 2, "High" / "Small" quality) --------------
 // Uses WebCodecs. Each segment is encoded with the end of the previous

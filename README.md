@@ -235,8 +235,9 @@ extension.
 - Clearing your browser data / cookies for twitch.tv **doesn't** delete it
   (it did before 2.0). Uninstalling the extension does.
 - Private / incognito windows don't keep it.
-- Saved audio from 1.x (kept in twitch.tv's storage) moves over by itself the
-  first time you open a www.twitch.tv page after updating.
+- Saved audio from 1.x (kept in twitch.tv's storage) moves over by itself
+  right after the update: the extension opens twitch.tv/robots.txt in a
+  background tab for a few seconds (or does it on your next Twitch page).
 
 **Managing it:**
 - In the **player**: hover the counter → *Saved on this computer* → *Delete

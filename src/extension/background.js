@@ -11,13 +11,15 @@
 // Twitch login.
 //
 // Its parts: state.js (logging, saved state), twitch-vods.js (which VODs to
-// save), tabs.js (the Twitch tab), results.js (results, badge, notifications).
+// save), tabs.js (the Twitch tab), results.js (results, badge, notifications),
+// migration.js (moving 1.x's saved audio after the update).
 // Every event listener is registered here, when the worker starts.
 import { DEFAULTS } from '../common/settings.js';
 import { api, log, session, updateState } from './state.js';
 import { findWork } from './twitch-vods.js';
 import { isTabStillBusy, pickTab, send } from './tabs.js';
 import { recordResult, refreshBadge } from './results.js';
+import { migrationOnInstalled, migrationOnStartup, migrationReported, migrationTimedOut } from './migration.js';
 
 const ALARM = 'vu-autosave';
 const EVERY_MINUTES = 20;
@@ -32,9 +34,13 @@ api.runtime.onInstalled.addListener((details) => {
   // First install: explain what the extension can and can't do, before
   // anyone is disappointed by an old VOD that stays muted.
   if (details && details.reason === 'install') api.tabs.create({ url: api.runtime.getURL('popup/welcome.html') }).catch(() => {});
+  // Update from 1.x: move its saved audio now (see migration.js).
+  migrationOnInstalled(details).catch(() => {});
 });
 api.runtime.onStartup.addListener(schedule);
+api.runtime.onStartup.addListener(() => { migrationOnStartup().catch(() => {}); });
 api.alarms.onAlarm.addListener((alarm) => { if (alarm.name === ALARM) check(false); });
+api.alarms.onAlarm.addListener((alarm) => { migrationTimedOut(alarm).catch(() => {}); });
 
 // ------------------------------------------------------------------ check
 async function check(force) {
@@ -134,6 +140,7 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.vu === 'autosaveDone') { recordResult(msg.result); return undefined; }
   if (msg.vu === 'autosaveFinished') { finished(sender); return undefined; }
   if (msg.vu === 'autoCheckNow') { check(true).then(sendResponse); return true; }
+  if (msg.vu === 'migrated') { migrationReported(msg.result).catch(() => {}); return undefined; }
   return undefined;
 });
 

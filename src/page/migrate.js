@@ -7,6 +7,11 @@
 //     storage host keeps what it has), and the old databases are only
 //     deleted once everything is copied.
 //   - One tab at a time (Web Locks); the others skip it.
+//   - Records in 1.x's older formats are converted on the way (see
+//     storage/records.js currentRecord), so 2.1 only reads current formats.
+//   - The result goes to the background script (through bridge.js): after an
+//     update from 1.x it opens a background tab for this if the user has no
+//     Twitch tab open, and closes it when told it's done.
 import { scope } from '../shared/scope.js';
 import { log } from '../shared/logger.js';
 import { callStore } from '../storage/client.js';
@@ -36,7 +41,7 @@ async function copyAudio(db) {
   const vods = db.objectStoreNames.contains('vods') ? await read(db, 'vods', (s) => s.getAll()) : [];
   await callStore('mergeVods', [vods]);
   const meta = new Map(vods.map((v) => [v.vod, v]));
-  const total = { added: 0, skipped: 0, bytes: 0 };
+  const total = { added: 0, skipped: 0, bytes: 0, converted: 0 };
   if (!db.objectStoreNames.contains('audio')) return total;
   let after = null;
   for (;;) {
@@ -54,28 +59,34 @@ async function copyAudio(db) {
     total.added += r.added;
     total.skipped += r.skipped;
     total.bytes += r.bytes;
+    total.converted += r.converted || 0;
   }
 }
+
+// Tells the background script how it went (see extension/migration.js).
+const report = (result) => window.postMessage({ source: 'vod-unmuter-page', type: 'migrated', result }, location.origin);
 
 async function migrate() {
   if (!(await callStore('available'))) return; // no storage host here: try again on another page
   const db = await openOld(OLD_DB);
   const goneDb = await openOld(OLD_GONE_DB);
-  if (!db && !goneDb) return;
+  if (!db && !goneDb) { report({ ok: true, nothing: true }); return; }
   const started = Date.now();
   try {
-    const total = db ? await copyAudio(db) : { added: 0, skipped: 0, bytes: 0 };
+    const total = db ? await copyAudio(db) : { added: 0, skipped: 0, bytes: 0, converted: 0 };
     if (goneDb && goneDb.objectStoreNames.contains('gone')) await callStore('goneMerge', [await read(goneDb, 'gone', (s) => s.getAll())]);
     if (db) db.close();
     if (goneDb) goneDb.close();
     scope.indexedDB.deleteDatabase(OLD_DB);
     scope.indexedDB.deleteDatabase(OLD_GONE_DB);
     log('info', `moved the saved audio of 1.x from twitch.tv's storage to the extension's: ${total.added} part(s), ${(total.bytes / 1e6).toFixed(1)} MB` +
-      `${total.skipped ? ` (${total.skipped} already there)` : ''} in ${((Date.now() - started) / 1000).toFixed(1)} s`);
+      `${total.skipped ? ` (${total.skipped} already there)` : ''}${total.converted ? `, ${total.converted} converted from 1.x's older formats` : ''} in ${((Date.now() - started) / 1000).toFixed(1)} s`);
+    report(Object.assign({ ok: true }, total));
   } catch (e) {
     if (db) db.close();
     if (goneDb) goneDb.close();
     log('warn', 'could not move the saved audio of 1.x to the extension\'s storage yet (kept in twitch.tv\'s storage, tried again on the next page)', e);
+    report({ ok: false, error: String((e && e.message) || e) });
   }
 }
 

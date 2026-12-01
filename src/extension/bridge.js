@@ -49,6 +49,9 @@ window.addEventListener('message', (ev) => {
   if (ev.data.type === 'addAutoChannel' && typeof ev.data.login === 'string') addAutoChannel(ev.data.login.toLowerCase());
   if (ev.data.type === 'applyBackupSettings' && window === window.top) applyBackupSettings(ev.data.settings, ev.data.autoChannels);
   if (ev.data.type === 'getStorePort') giveStorePort();
+  // The move of 1.x's saved audio (page/migrate.js) finished: the background
+  // may be waiting for it (extension/migration.js).
+  if (ev.data.type === 'migrated' && window === window.top) api.runtime.sendMessage({ vu: 'migrated', result: ev.data.result }).catch(() => {});
 });
 api.storage.onChanged.addListener((changes, area) => { if (area === 'sync') send(); });
 send();
