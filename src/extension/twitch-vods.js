@@ -1,0 +1,71 @@
+// Background: which VODs of the auto-save channels may still have originals
+// to save (Twitch's API).
+import { gql as twitchGql } from '../common/twitch.js';
+import { hoursAgo, log } from './state.js';
+
+const WINDOW_HOURS = 36;      // after this, Twitch has deleted the originals
+const RETRY_MINUTES = 15;     // don't redo a VOD more often than this
+
+async function gql(query) {
+  const r = await twitchGql(query);
+  if (!r.ok) throw new Error('Twitch answered ' + r.status);
+  return r.json();
+}
+
+const GQL_BATCH = 15;
+
+// VODs of the auto-save channels that may still have originals to save.
+export async function findWork(channels, state, force) {
+  const now = Date.now();
+  const work = [];
+  for (let start = 0; start < channels.length; start += GQL_BATCH) {
+    const batch = channels.slice(start, start + GQL_BATCH);
+    let data = null, batchErr = null;
+    try {
+      const fields = batch.map((login, idx) =>
+        `c${idx}: user(login: ${JSON.stringify(login)}) { displayName videos(first: 5, type: ARCHIVE, sort: TIME) { edges { node { id title createdAt lengthSeconds status } } } }`
+      ).join('\n');
+      const r = await gql(`query {\n${fields}\n}`);
+      data = r && r.data;
+    } catch (e) {
+      batchErr = e.message || String(e);
+    }
+    batch.forEach((login, idx) => {
+      const ch = state.channels[login] || (state.channels[login] = {});
+      ch.lastCheck = now;
+      if (batchErr) {
+        ch.error = batchErr;
+        log('warn', `${login}: could not list the channel's VODs on Twitch: ${ch.error} (the menu shows it; tried again next run)`);
+        return;
+      }
+      const user = data && data['c' + idx];
+      if (!user) {
+        ch.error = 'channel not found';
+        log('warn', `${login}: could not list the channel's VODs on Twitch: ${ch.error} (the menu shows it; tried again next run)`);
+        return;
+      }
+      ch.name = user.displayName || login;
+      ch.error = null;
+      const notes = [];
+      for (const { node: v } of (user.videos && user.videos.edges) || []) {
+        const live = v.status === 'RECORDING';
+        const endedAt = new Date(v.createdAt).getTime() + v.lengthSeconds * 1000;
+        const what = `VOD ${v.id} (${live ? 'still live' : 'ended ' + hoursAgo(endedAt)})`;
+        if (!live && now - endedAt > WINDOW_HOURS * 36e5) continue;
+        const rec = state.vods[v.id] || (state.vods[v.id] = { channel: login, createdAt: v.createdAt });
+        Object.assign(rec, { channel: login, createdAt: v.createdAt, title: v.title, live, endedAt: live ? null : endedAt });
+        if (rec.done) { notes.push(`${what}: done (${rec.saved || 0}/${rec.restorable || 0} saved)`); continue; }
+        if (!force && rec.lastRun && now - rec.lastRun < RETRY_MINUTES * 6e4) { notes.push(`${what}: tried ${hoursAgo(rec.lastRun)}, again after ${RETRY_MINUTES} min`); continue; }
+        if (!force && rec.retryAfter && now < rec.retryAfter) { notes.push(`${what}: ${rec.error || 'failed'}, retried at ${new Date(rec.retryAfter).toLocaleTimeString()}`); continue; }
+        notes.push(`${what}: to save`);
+        work.push(v.id);
+      }
+      log('info', `${ch.name}: ${notes.length ? notes.join(' · ') : `no VOD ended in the last ${WINDOW_HOURS} h (Twitch deletes the originals within about a day)`}`);
+    });
+  }
+  // Forget VODs older than Twitch's 60-day limit.
+  for (const [id, v] of Object.entries(state.vods)) {
+    if (now - new Date(v.createdAt).getTime() > 61 * 864e5) delete state.vods[id];
+  }
+  return work;
+}

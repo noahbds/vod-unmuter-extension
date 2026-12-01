@@ -172,3 +172,10 @@ export const UI_CSS = `
   }
   .vu-toast .vu-link { margin-top: 0; font-weight: 600; }
 `;
+
+// Twitch's video player on this page (the one with a seek bar, if several).
+export function findPlayer() {
+  const players = document.querySelectorAll('[data-a-target="video-player"]');
+  for (const p of players) if (p.querySelector('.seekbar-bar')) return p;
+  return players[0] || null;
+}

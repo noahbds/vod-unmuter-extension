@@ -7,8 +7,10 @@ import { vodInfo } from '../storage/idb.js';
 import { flushGone, loadGone } from '../storage/gone-cache.js';
 import { listSaved, loadSavedNums, updateVodInfo } from '../storage/saved-audio.js';
 import { describeChecks, resolveSegment, setResult } from './probe-resolver.js';
-import { describe, isCurrent, jobs, sendResult, sendState, throttledProgress } from './recovery-state.js';
-import { dropBehind, maybeSaveAll, scheduleCompress } from './save-compress-jobs.js';
+import { isCurrent, jobs } from './recovery-state.js';
+import { describe, sendResult, sendState, throttledProgress } from './ui-report.js';
+import { dropBehind, maybeSaveAll } from './save-jobs.js';
+import { scheduleCompress } from './compress-jobs.js';
 
 // Once a VOD is checked, its saved record learns how much of it was muted
 // and could be restored (plus its Twitch id and title when known), so the menu

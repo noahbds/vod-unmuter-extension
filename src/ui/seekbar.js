@@ -1,76 +1,12 @@
 // UI module (page MAIN world): see src/ui/entry.js.
-// Seek bar recoloring, watched fill, hover details, and auto-skipping still-muted stretches.
+// Seek bar recoloring, watched fill and hover details (auto-skipping still-muted
+// stretches: skip-muted.js).
 
-import { cleanVodTitle, clock, currentVodId, h, span, UI_CSS } from './dom.js';
+import { cleanVodTitle, clock, currentVodId, findPlayer, h, span, UI_CSS } from './dom.js';
+import { dismissSkipToast, maybeSkipMuted } from './skip-muted.js';
 import { applyUiSettings, settings, ui, UNREACHABLE_AFTER_MS } from './state.js';
 import { explainSource, reasonText, savedCopyLine } from './explanations.js';
 import { highlightCurrentRange, placeBadge, renderBadge, seekToTime, setPanelPinned } from './panel.js';
-
-function findPlayer() {
-  const players = document.querySelectorAll('[data-a-target="video-player"]');
-  for (const p of players) if (p.querySelector('.seekbar-bar')) return p;
-  return players[0] || null;
-}
-
-// Pure helper: finds a confirmed still-muted range ('no', not 'pending' or 'wait')
-// covering `currentTime` that hasn't just been auto-skipped. If an immediately
-// adjacent range at `r.end` is still 'pending', wait so contiguous deleted
-// stretches skip in one jump instead of two.
-export function findMutedRangeToSkip(ranges, currentTime, lastSkippedStart) {
-  if (!Array.isArray(ranges) || !Number.isFinite(currentTime)) return null;
-  for (let i = 0; i < ranges.length; i++) {
-    const r = ranges[i];
-    if (r.restored || r.kind !== 'no') continue;
-    if (currentTime >= r.start && currentTime < r.end - 0.5 && r.start !== lastSkippedStart) {
-      const next = ranges[i + 1];
-      if (next && next.kind === 'pending' && Math.abs(next.start - r.end) < 0.5) return null;
-      return r;
-    }
-  }
-  return null;
-}
-
-function dismissSkipToast() {
-  clearTimeout(ui.toastTimer);
-  ui.toastTimer = 0;
-  if (ui.toast) { ui.toast.remove(); ui.toast = null; }
-}
-
-function showSkipToast(hit, fromTime) {
-  if (typeof document === 'undefined' || !document.querySelectorAll) return;
-  const player = findPlayer();
-  if (!player) return;
-  dismissSkipToast();
-  ui.toast = h('div', { class: 'vu-toast', role: 'status', 'aria-live': 'polite' },
-    h('span', null, `Skipped ${clock(hit.start)} – ${clock(hit.end)} (still muted)`),
-    h('button', {
-      class: 'vu-link', onclick: (e) => {
-        e.stopPropagation();
-        dismissSkipToast();
-        seekToTime(fromTime);
-      },
-    }, 'Undo'));
-  player.append(ui.toast);
-  ui.toastTimer = setTimeout(dismissSkipToast, 5000);
-}
-
-export function maybeSkipMuted(video) {
-  if (!settings.skipMuted || !video || video.paused) return false;
-  if (!ui.state || (ui.state.type !== 'result' && ui.state.type !== 'checking') || !Array.isArray(ui.state.ranges)) return false;
-  if (Date.now() < ui.manualSeekUntil) return false;
-  const t = video.currentTime;
-  if (ui.lastSkippedStart >= 0) {
-    const prev = ui.state.ranges.find((r) => r.start === ui.lastSkippedStart);
-    if (!prev || t < prev.start - 2 || t > prev.end + 2) ui.lastSkippedStart = -1;
-  }
-  const hit = findMutedRangeToSkip(ui.state.ranges, t, ui.lastSkippedStart);
-  if (!hit) return false;
-  ui.lastSkippedStart = hit.start;
-  video.currentTime = hit.end;
-  ui.currentTime = hit.end;
-  showSkipToast(hit, t);
-  return true;
-}
 
 function renderBars() {
   const state = ui.state;

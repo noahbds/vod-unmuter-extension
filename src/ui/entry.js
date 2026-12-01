@@ -12,6 +12,7 @@ import { isBackupPage, renderBackupPage } from './backup-page.js';
 import { buildDiag } from './diagnostics.js';
 import './explanations.js';
 import './panel.js';
+import './skip-muted.js';
 import { startUiLoop } from './seekbar.js';
 
 if (isBackupPage()) {

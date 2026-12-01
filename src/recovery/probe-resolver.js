@@ -5,7 +5,8 @@ import { FALLBACK_DIRS, fileLabel, fmtTime, isMiss, jobName, MAX_PARALLEL, partN
 import { dirExts, known, mp4Dirs, mp4Inits, pending, realFetch, renditions } from '../shared/state.js';
 import { log } from '../shared/logger.js';
 import { markMissing } from '../storage/gone-cache.js';
-import { jobOf, reasonOf } from './recovery-state.js';
+import { jobOf } from './recovery-state.js';
+import { reasonOf } from './ui-report.js';
 
 // ------------------------------------------------------------ probing
 export function makeLimiter(max) {

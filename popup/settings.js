@@ -1,0 +1,76 @@
+// Popup: the Settings tab.
+import { DEFAULTS, SETTING_KEYS } from '../src/common/settings.js';
+import { canEncodeAac } from '../src/media/aac-config.js';
+import { $, api, ask } from './shared.js';
+import { loadSaved, render } from './saved-list.js';
+
+const NUMBERS = ['keepDays', 'maxStorageMB'];
+const QUALITY_HELP = {
+  original: 'Lossless, 1.1–2.4 MB per muted minute',
+  high: '96 kbps, ≈ 0.75 MB per muted minute',
+  small: '64 kbps, ≈ 0.5 MB per muted minute',
+};
+const MODE_HELP = {
+  whole: 'Every muted part, in the background',
+  unplayed: 'Parts behind where you are are removed: rewinding may be muted',
+};
+
+let settingsReady;
+const settingsLoaded = new Promise((resolve) => { settingsReady = resolve; });
+export async function loadSettings() {
+  const settings = await api.storage.sync.get(DEFAULTS);
+  for (const key of SETTING_KEYS) {
+    const el = $(key);
+    if (el.type === 'checkbox') el.checked = !!settings[key];
+    else el.value = String(settings[key]);
+    el.addEventListener('change', async () => {
+      const value = el.type === 'checkbox' ? el.checked
+        : NUMBERS.includes(key) ? Number(el.value) : el.value;
+      await api.storage.sync.set({ [key]: value });
+      if (el.hasAttribute('data-reload')) $('note').hidden = false;
+      refreshDependents();
+      if (NUMBERS.includes(key)) setTimeout(loadSaved, 300); // old saves may be removed
+      if (key === 'saveQuality' && value !== 'original') ask('compress', null, { quality: value }).then((r) => { if (r && r.vods) render(r); });
+    });
+  }
+  // "Parts I play" was replaced by "Parts I haven't played".
+  if (settings.saveMode === 'watched') {
+    $('saveMode').value = 'unplayed';
+    await api.storage.sync.set({ saveMode: 'unplayed' });
+  }
+  refreshDependents();
+  settingsReady();
+}
+
+// Firefox has no AAC encoder: High and Small can't be made there.
+let aac = true;
+(async () => {
+  aac = await canEncodeAac();
+  await settingsLoaded;
+  if (!aac) {
+    // High and Small can't be made here: use Original, and say why.
+    for (const o of $('saveQuality').options) {
+      if (o.value === 'original') continue;
+      o.textContent += ' (not in this browser)';
+      o.disabled = true;
+    }
+    if ($('saveQuality').value !== 'original') {
+      $('saveQuality').value = 'original';
+      await api.storage.sync.set({ saveQuality: 'original' });
+    }
+  }
+  refreshDependents();
+})();
+
+function refreshDependents() {
+  const on = $('saveAudio').checked;
+  document.querySelectorAll('[data-needs="saveAudio"]').forEach((row) => {
+    row.classList.toggle('off', !on);
+    row.querySelectorAll('select, input, button').forEach((s) => { s.disabled = !on; });
+  });
+  document.querySelectorAll('[data-off="saveAudio"]').forEach((x) => { x.hidden = on; });
+  $('saveModeHelp').textContent = MODE_HELP[$('saveMode').value];
+  $('saveQualityHelp').textContent = !aac
+    ? 'Lossless (this browser can\'t compress), 1.1–2.4 MB per muted minute'
+    : QUALITY_HELP[$('saveQuality').value];
+}

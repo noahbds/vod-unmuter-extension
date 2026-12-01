@@ -6,7 +6,7 @@ import { log } from '../shared/logger.js';
 import { audioRange, idb, recBytes, vodInfo } from '../storage/idb.js';
 import { clearGone } from '../storage/gone-cache.js';
 import { deleteSavedVod, deleteSavedVods, expireSaved, invalidateSavedTotal, listSaved, noteStorageFull, updateVodInfo } from '../storage/saved-audio.js';
-import { compressSaved } from '../recovery/save-compress-jobs.js';
+import { compressSaved } from '../recovery/compress-jobs.js';
 
 // ---- backup files ------------------------------------------------------
 // One file holds any number of saved VODs:

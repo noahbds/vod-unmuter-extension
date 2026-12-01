@@ -4,7 +4,8 @@ import { scope } from '../shared/scope.js';
 import { HAS_MUTED_RE, jobName, MUTED_RE } from '../shared/constants.js';
 import { INSTANCE, IS_PAGE, mp4Dirs, ORIGIN, playlists, post, realFetch, renditions, RESTRICTED, segments, settings, vodIdsByBase } from '../shared/state.js';
 import { log, shortUrl } from '../shared/logger.js';
-import { currentJob, forgetCurrent, jobs, scheduleResult, sendState, switchVod } from '../recovery/recovery-state.js';
+import { currentJob, forgetCurrent, jobs, switchVod } from '../recovery/recovery-state.js';
+import { scheduleResult, sendState } from '../recovery/ui-report.js';
 import { checkAll, checkMore } from '../recovery/scan-scheduler.js';
 
 // ------------------------------------------------------------ playlists

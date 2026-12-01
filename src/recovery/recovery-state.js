@@ -1,76 +1,13 @@
 // Hook module (page and player worker): see src/hook/core.js.
+//
+// The jobs (one per VOD quality whose playlist was seen), which one the
+// player plays, and freeing the memory of old VODs. What the UI is told
+// about them: ui-report.js.
 
-import { ALL_GONE_AFTER_H, parseVodKey, PLAYING_MS, prettyQuality } from '../shared/constants.js';
-import { dirExts, INSTANCE, IS_PAGE, known, mp4Dirs, mp4Inits, playlists, post, renditions, segments, settings, vodIdsByBase } from '../shared/state.js';
-import { aacSupported } from '../media/aac-compression.js';
-import { allDirs } from './probe-resolver.js';
-import { maybeSaveAll } from './save-compress-jobs.js';
-
-// ------------------------------------------------------------ reporting
-// Where a segment's audio comes from, for the UI:
-//   kind: 'original'     the original file of the quality being watched
-//         'backup'       Twitch's "-unmuted" file of that quality
-//         'saved'        a copy saved on this computer earlier
-//         'other'        the original file of another quality (audio only)
-//         'other-backup' the "-unmuted" file of another quality (audio only)
-export function describe(seg) {
-  if (seg.source === 'saved') return { kind: 'saved', quality: '' };
-  const slash = seg.source.indexOf('/');
-  const file = slash < 0 ? seg.source : seg.source.slice(slash + 1);
-  const backup = file === '-unmuted.ts';
-  if (slash < 0) return { kind: backup ? 'backup' : 'original', quality: prettyQuality(seg.job.dir) };
-  return { kind: backup ? 'other-backup' : 'other', quality: prettyQuality(seg.source.slice(0, slash)) };
-}
-
-// Why a muted segment is (still) muted, for the UI and the logs:
-//   'restored'  it isn't: its sound was found
-//   'checking'  not checked yet
-//   'network'   couldn't be checked (timeouts, server errors): retried
-//   'skipped'   not checked one by one: old VOD, nothing left in a sample
-//   'splice'    sound found but it didn't fit (timing): kept muted
-//   'damaged'   the saved copy couldn't be used
-//   'gone'      Twitch deleted the original in every quality
-export function reasonOf(seg) {
-  if (seg.source) return 'restored';
-  if (seg.reason) return seg.reason;
-  if (seg.unknown) return 'network';
-  if (seg.skippedCheck) return 'skipped';
-  if (seg.source === undefined) return 'checking';
-  return 'gone';
-}
-
-export function buildRanges(segs) {
-  const ranges = [];
-  let cur = null;
-  for (const s of segs) {
-    const restored = !!s.source;
-    const reason = reasonOf(s);
-    // Ranges split where the color changes: restored / waiting / muted.
-    const kind = restored ? 'ok' : reason === 'checking' ? 'pending' : reason === 'network' ? 'wait' : 'no';
-    const contiguous = cur && Math.abs(cur.end - s.start) < 0.5 && cur.kind === kind;
-    if (!contiguous) {
-      cur = { start: s.start, end: s.start, segments: 0, restored, kind, sources: new Map(), reasons: {}, saved: 0, removedWatched: 0 };
-      ranges.push(cur);
-    }
-    cur.end = s.start + s.duration;
-    cur.segments++;
-    if (!restored) cur.reasons[reason] = (cur.reasons[reason] || 0) + 1;
-    if (s.job.saved.has(s.num)) cur.saved++;
-    if (s.removedAfterWatch === 'behind') cur.removedBehind = (cur.removedBehind || 0) + 1;
-    else if (s.removedAfterWatch) cur.removedWatched++;
-    if (s.source) {
-      const d = describe(s);
-      const k = d.kind + '|' + d.quality;
-      if (!cur.sources.has(k)) cur.sources.set(k, Object.assign(d, { segments: 0 }));
-      cur.sources.get(k).segments++;
-    }
-  }
-  return ranges.map((r) => ({
-    start: r.start, end: r.end, segments: r.segments, restored: r.restored, kind: r.kind,
-    sources: [...r.sources.values()].sort((a, b) => b.segments - a.segments),
-    reasons: r.reasons, saved: r.saved, removedWatched: r.removedWatched, removedBehind: r.removedBehind || 0,
-  }));
-}
+import { PLAYING_MS } from '../shared/constants.js';
+import { dirExts, INSTANCE, IS_PAGE, known, mp4Dirs, mp4Inits, playlists, post, renditions, segments, vodIdsByBase } from '../shared/state.js';
+import { maybeSaveAll } from './save-jobs.js';
+import { sendState } from './ui-report.js';
 
 // Twitch keeps a separate copy of the VOD per quality, so only report the
 // quality the player is actually downloading segments from.
@@ -164,59 +101,6 @@ export function noteActivity(url) {
       return;
     }
   }
-}
-
-// `checking`: sent while the check runs, with what is known so far (the
-// seek bar and the panel fill in live).
-export function sendResult(job, checking) {
-  let restored = 0, fromOther = 0, fromSaved = 0, mutedSeconds = 0, restoredSeconds = 0, saved = 0, unknown = 0;
-  for (const s of job.segs) {
-    mutedSeconds += s.duration;
-    if (job.saved.has(s.num)) saved++;
-    if (!s.source && s.unknown) unknown++;
-    if (!s.source) continue;
-    restored++;
-    restoredSeconds += s.duration;
-    if (s.source === 'saved') fromSaved++;
-    else if (s.source.includes('/')) fromOther++;
-  }
-  if (isCurrent(job)) {
-    post({
-      type: checking ? 'checking' : 'result', key: job.key, vod: job.vod, vodKey: job.vodKey, vodId: job.vodId || null,
-      instance: INSTANCE, playing: !!job.lastSegmentAt && Date.now() - job.lastSegmentAt < PLAYING_MS,
-      done: job.done, found: job.found, sample: job.sample || null, allGoneAfterH: ALL_GONE_AFTER_H,
-      quality: prettyQuality(job.dir), total: job.total,
-      muted: job.segs.length, restored, fromOther, fromSaved, mutedSeconds, restoredSeconds,
-      skipped: job.skipped || 0, unknown,
-      reasons: job.segs.reduce((m, x) => { const r = reasonOf(x); m[r] = (m[r] || 0) + 1; return m; }, {}),
-      mp4: !!job.mp4,
-      checkedQualities: allDirs(job).concat(allDirs(job).includes('audio_only') ? [] : ['audio_only']).map(prettyQuality),
-      channel: job.channel || parseVodKey(job.vodKey).channel, endedAt: job.endedAt || null, sampleSize: job.sample ? job.sample.size : 0,
-      ranges: buildRanges(job.segs),
-      save: {
-        enabled: !!settings.saveAudio, mode: settings.saveMode, forced: !!job.forceSave, pinned: !!job.pinned,
-        saved, savable: Math.max(restored, saved), active: job.saving,
-        bytes: job.savedBytes, savedAt: job.savedAt, paused: job.noSave,
-        quality: settings.saveQuality, aac: aacSupported, limitReached: !!job.limitReached, storageFull: !!job.storageFull, maxMB: Number(settings.maxStorageMB) || 0,
-        compressing: job.compressing ? { done: job.compressDone, total: job.compressTotal } : null,
-      },
-    });
-  }
-  return restored;
-}
-
-export function sendState(job) {
-  sendResult(job, !job.finished);
-}
-
-export function throttledProgress(job) {
-  if (job.progressTimer) return;
-  job.progressTimer = setTimeout(() => { job.progressTimer = null; if (!job.finished) sendState(job); }, 250);
-}
-
-export function scheduleResult(job) {
-  clearTimeout(job.resultTimer);
-  job.resultTimer = setTimeout(() => sendResult(job), 400);
 }
 
 // The player now plays `job`: pause the checks of this VOD's other

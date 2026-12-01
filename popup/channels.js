@@ -1,0 +1,92 @@
+// Popup: the Auto-save tab.
+import { h as el } from '../src/common/dom.js';
+import { $, api } from './shared.js';
+import { bindChannelForm } from './channel-form.js';
+
+const ago = (t) => {
+  const m = Math.round((Date.now() - t) / 6e4);
+  return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : `${Math.round(m / 60)} h ago`;
+};
+
+export async function renderChannels() {
+  const { autoChannels } = await api.storage.sync.get({ autoChannels: [] });
+  const { autoState } = await api.storage.local.get({ autoState: { vods: {}, channels: {} } });
+  const box = $('channels');
+  box.replaceChildren();
+  if (!autoChannels.length) {
+    box.append(el('p', { class: 'muted' }, 'No channels yet.'));
+  }
+  for (const login of autoChannels) {
+    const ch = autoState.channels[login] || {};
+    const vods = Object.entries(autoState.vods || {})
+      .filter(([, v]) => v.channel === login)
+      .sort((a, b) => new Date(b[1].createdAt) - new Date(a[1].createdAt));
+    const latest = vods[0] && vods[0][1];
+    let status;
+    if (ch.error) status = el('small', { class: 'status-bad' }, ch.error);
+    else if (!ch.lastCheck) status = el('small', null, 'Not checked yet');
+    else if (!latest) status = el('small', null, `No recent VOD · checked ${ago(ch.lastCheck)}`);
+    else if (latest.running) status = el('small', { class: 'status-run' }, `Saving ${latest.live ? 'the live stream' : 'the latest VOD'}…`);
+    else if (latest.error && /subscriber-only/i.test(latest.error)) status = el('small', null, /TwitchNoSub is installed/.test(latest.error) ? 'Latest VOD is subscriber-only: TwitchNoSub could not open it' : 'Latest VOD is subscriber-only: needs a subscription (or TwitchNoSub) to save');
+    else if (latest.error) status = el('small', { class: 'status-bad' }, latest.error);
+    else if (latest.lastRun) {
+      status = el('small', { class: latest.saved >= latest.restorable ? 'status-ok' : '' },
+        latest.muted ? `${latest.live ? 'Live' : 'Latest VOD'}: ${latest.saved}/${latest.restorable} saved` +
+          (latest.muted > latest.restorable ? ` (${latest.muted - latest.restorable} already deleted by Twitch)` : '')
+          : `${latest.live ? 'Live' : 'Latest VOD'}: nothing muted`,
+        ` · ${ago(latest.lastRun)}`);
+    } else status = el('small', null, `Waiting to save · checked ${ago(ch.lastCheck)}`);
+    box.append(el('div', { class: 'item' },
+      el('div', { class: 'grow' }, el('div', { class: 'title' }, ch.name || login), status),
+      el('button', {
+        type: 'button', class: 'icon', title: 'Stop auto-saving this channel', 'aria-label': `Remove ${login}`,
+        onclick: async () => {
+          const { autoChannels: list } = await api.storage.sync.get({ autoChannels: [] });
+          await api.storage.sync.set({ autoChannels: list.filter((c) => c !== login) });
+        },
+      }, '✕')));
+  }
+  // Channels whose VODs you saved, but that aren't auto-saved: one click to add.
+  const { savedCache } = await api.storage.local.get({ savedCache: null });
+  const counts = new Map();
+  for (const v of (savedCache && savedCache.vods) || []) if (v.channel) counts.set(v.channel, (counts.get(v.channel) || 0) + 1);
+  const suggestions = [...counts].filter(([c]) => !autoChannels.includes(c)).sort((a, b) => b[1] - a[1]).slice(0, 4);
+  const sug = $('suggest');
+  sug.replaceChildren();
+  sug.hidden = !suggestions.length;
+  if (suggestions.length) {
+    sug.append(el('small', null, 'You watched VODs of: '));
+    for (const [c] of suggestions) {
+      sug.append(el('button', {
+        type: 'button', class: 'chip', title: `Auto-save ${c}'s next VODs`,
+        onclick: async () => {
+          const { autoChannels: list } = await api.storage.sync.get({ autoChannels: [] });
+          if (!list.includes(c)) await api.storage.sync.set({ autoChannels: list.concat(c) });
+          api.runtime.sendMessage({ vu: 'autoCheckNow' }).catch(() => {});
+        },
+      }, `+ ${c}`));
+    }
+  }
+  $('autoNote').hidden = !autoState.note;
+  $('autoNote').textContent = autoState.note || '';
+}
+
+bindChannelForm({
+  api,
+  form: $('addChannel'),
+  input: $('channelInput'),
+  error: $('channelError'),
+});
+
+$('checkNow').addEventListener('click', async () => {
+  $('checkNow').disabled = true;
+  $('checkNow').textContent = 'Checking…';
+  try { await api.runtime.sendMessage({ vu: 'autoCheckNow' }); } catch (e) { /* ignore */ }
+  $('checkNow').disabled = false;
+  $('checkNow').textContent = 'Check now';
+  renderChannels();
+});
+
+api.storage.onChanged.addListener((changes) => {
+  if (changes.autoState || changes.autoChannels) renderChannels();
+});

@@ -168,6 +168,14 @@ Add `src/common/protocol.js` with the names as constants plus JSDoc `@typedef`s 
 
 One module per commit, tests after each. These are candidates from a structural read. Confirm each split when you open the file.
 
+**Status (branch `v2-esbuild`): done except the last row.**
+- `popup.js` (494 lines) → `shared.js`, `tabs.js`, `settings.js`, `saved-list.js`, `channels.js`, `status.js`, and an 11-line `popup.js` entry.
+- `save-compress-jobs.js` (381) → `packing.js` (57), `save-jobs.js` (174), `compress-jobs.js` (180). The AAC re-encode step was copied in `runCompress` and `compressSaved`; it's now `aacInput()` + `reencodeSaved()` in `packing.js`.
+- `background.js` (376) → `extension/state.js` (logging, saved state), `twitch-vods.js` (findWork), `tabs.js`, `results.js` (results, badge, notifications), and `background.js` (144: schedule, check, and every event listener, so the service worker registers them at start).
+- `seekbar.js` → `ui/skip-muted.js` (findMutedRangeToSkip, maybeSkipMuted, toast). `findPlayer()` moved to `ui/dom.js`.
+- `recovery-state.js` (233) → `recovery-state.js` (117: jobs, current job, eviction) + `ui-report.js` (128: describe, reasonOf, buildRanges, sendResult…).
+- **Not done:** grouping `shared/state.js`'s caches. `evictVodState` already clears each map, so this would be a behaviour-sensitive change for little gain. Revisit with 5.1.
+
 | File | Lines | Split idea |
 |---|---|---|
 | [popup/popup.js](popup/popup.js) | 503 | It already has section banners: `tabs`, `settings`, `saved audio`, `auto-save`, `troubleshooting`. One module each under `popup/` plus a small entry. |

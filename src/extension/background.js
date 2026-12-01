@@ -9,32 +9,19 @@
 // The saving itself happens in the page (hook.js), because saved audio lives
 // in twitch.tv's browser storage and subscriber-only VODs need the viewer's
 // Twitch login.
+//
+// Its parts: state.js (logging, saved state), twitch-vods.js (which VODs to
+// save), tabs.js (the Twitch tab), results.js (results, badge, notifications).
+// Every event listener is registered here, when the worker starts.
 import { DEFAULTS } from '../common/settings.js';
-import { gql as twitchGql } from '../common/twitch.js';
-import { BADGE_CSS, WHERE_CSS } from '../common/log-style.js';
-
-const api = globalThis.browser || globalThis.chrome;
+import { api, log, session, updateState } from './state.js';
+import { findWork } from './twitch-vods.js';
+import { isTabStillBusy, pickTab, send } from './tabs.js';
+import { recordResult, refreshBadge } from './results.js';
 
 const ALARM = 'vu-autosave';
 const EVERY_MINUTES = 20;
-const WINDOW_HOURS = 36;      // after this, Twitch has deleted the originals
-const RETRY_MINUTES = 15;     // don't redo a VOD more often than this
 const BUSY_MINUTES = 45;      // safety: forget a run that never reported back
-const MUTE_LATE_HOURS = 12;   // keep checking unmuted VODs this long after the stream
-const EMPTY_STATE = { vods: {}, channels: {}, lastRun: null, note: '' };
-
-// ------------------------------------------------------------------ logging
-// Same look as the page's lines: "[VOD Unmuter] background …", in the
-// background's own console (Chrome: chrome://extensions, "service worker";
-// Firefox: about:debugging, This Firefox, Inspect).
-function log(level, ...args) {
-  const words = args.filter((a) => typeof a !== 'object' || a === null).join(' ');
-  const objects = args.filter((a) => a && typeof a === 'object');
-  try {
-    (console[level === 'info' ? 'log' : level] || console.log)('%c[VOD Unmuter]%c %s%c %s', BADGE_CSS, WHERE_CSS, 'background', '', words, ...objects);
-  } catch (e) { /* no console */ }
-}
-const hoursAgo = (t) => `${((Date.now() - t) / 36e5).toFixed(1)} h ago`;
 
 // ------------------------------------------------------------------ schedule
 function schedule() {
@@ -48,144 +35,6 @@ api.runtime.onInstalled.addListener((details) => {
 });
 api.runtime.onStartup.addListener(schedule);
 api.alarms.onAlarm.addListener((alarm) => { if (alarm.name === ALARM) check(false); });
-
-// ------------------------------------------------------------------ state
-async function getState() {
-  const { autoState } = await api.storage.local.get({ autoState: EMPTY_STATE });
-  return Object.assign({}, EMPTY_STATE, autoState);
-}
-const setState = (autoState) => api.storage.local.set({ autoState });
-
-// Results arrive in quick succession: apply state changes one at a time, or
-// they overwrite each other.
-let stateQueue = Promise.resolve();
-function updateState(change) {
-  const run = stateQueue.then(async () => {
-    const state = await getState();
-    await change(state);
-    await setState(state);
-  });
-  stateQueue = run.catch(() => {});
-  return run;
-}
-const session = api.storage.session || api.storage.local; // survives the worker sleeping
-
-async function gql(query) {
-  const r = await twitchGql(query);
-  if (!r.ok) throw new Error('Twitch answered ' + r.status);
-  return r.json();
-}
-
-const GQL_BATCH = 15;
-
-// VODs of the auto-save channels that may still have originals to save.
-async function findWork(channels, state, force) {
-  const now = Date.now();
-  const work = [];
-  for (let start = 0; start < channels.length; start += GQL_BATCH) {
-    const batch = channels.slice(start, start + GQL_BATCH);
-    let data = null, batchErr = null;
-    try {
-      const fields = batch.map((login, idx) =>
-        `c${idx}: user(login: ${JSON.stringify(login)}) { displayName videos(first: 5, type: ARCHIVE, sort: TIME) { edges { node { id title createdAt lengthSeconds status } } } }`
-      ).join('\n');
-      const r = await gql(`query {\n${fields}\n}`);
-      data = r && r.data;
-    } catch (e) {
-      batchErr = e.message || String(e);
-    }
-    batch.forEach((login, idx) => {
-      const ch = state.channels[login] || (state.channels[login] = {});
-      ch.lastCheck = now;
-      if (batchErr) {
-        ch.error = batchErr;
-        log('warn', `${login}: could not list the channel's VODs on Twitch: ${ch.error} (the menu shows it; tried again next run)`);
-        return;
-      }
-      const user = data && data['c' + idx];
-      if (!user) {
-        ch.error = 'channel not found';
-        log('warn', `${login}: could not list the channel's VODs on Twitch: ${ch.error} (the menu shows it; tried again next run)`);
-        return;
-      }
-      ch.name = user.displayName || login;
-      ch.error = null;
-      const notes = [];
-      for (const { node: v } of (user.videos && user.videos.edges) || []) {
-        const live = v.status === 'RECORDING';
-        const endedAt = new Date(v.createdAt).getTime() + v.lengthSeconds * 1000;
-        const what = `VOD ${v.id} (${live ? 'still live' : 'ended ' + hoursAgo(endedAt)})`;
-        if (!live && now - endedAt > WINDOW_HOURS * 36e5) continue;
-        const rec = state.vods[v.id] || (state.vods[v.id] = { channel: login, createdAt: v.createdAt });
-        Object.assign(rec, { channel: login, createdAt: v.createdAt, title: v.title, live, endedAt: live ? null : endedAt });
-        if (rec.done) { notes.push(`${what}: done (${rec.saved || 0}/${rec.restorable || 0} saved)`); continue; }
-        if (!force && rec.lastRun && now - rec.lastRun < RETRY_MINUTES * 6e4) { notes.push(`${what}: tried ${hoursAgo(rec.lastRun)}, again after ${RETRY_MINUTES} min`); continue; }
-        if (!force && rec.retryAfter && now < rec.retryAfter) { notes.push(`${what}: ${rec.error || 'failed'}, retried at ${new Date(rec.retryAfter).toLocaleTimeString()}`); continue; }
-        notes.push(`${what}: to save`);
-        work.push(v.id);
-      }
-      log('info', `${ch.name}: ${notes.length ? notes.join(' · ') : `no VOD ended in the last ${WINDOW_HOURS} h (Twitch deletes the originals within about a day)`}`);
-    });
-  }
-  // Forget VODs older than Twitch's 60-day limit.
-  for (const [id, v] of Object.entries(state.vods)) {
-    if (now - new Date(v.createdAt).getTime() > 61 * 864e5) delete state.vods[id];
-  }
-  return work;
-}
-
-// ------------------------------------------------------------------ tabs
-const TWITCH_TABS = ['https://www.twitch.tv/*'];
-
-async function waitForLoad(tabId) {
-  for (let i = 0; i < 60; i++) {
-    const tab = await api.tabs.get(tabId).catch(() => null);
-    if (!tab) return false;
-    if (tab.status === 'complete') return true;
-    await new Promise((r) => setTimeout(r, 500));
-  }
-  return false;
-}
-
-// A Twitch tab to save in: an open one, or a small background one we open.
-async function pickTab(openIfNone) {
-  const { autoTab } = await session.get({ autoTab: null });
-  const tabs = await api.tabs.query({ url: TWITCH_TABS });
-  const ours = tabs.find((t) => t.id === autoTab);
-  if (ours) return { tab: ours, opened: true };
-  if (tabs.length) {
-    // Prefer a tab the user isn't looking at.
-    tabs.sort((a, b) => (a.active - b.active) || (a.audible - b.audible));
-    return { tab: tabs[0], opened: false };
-  }
-  if (!openIfNone) return null;
-  const tab = await api.tabs.create({ url: 'https://www.twitch.tv/robots.txt', active: false });
-  await session.set({ autoTab: tab.id });
-  await waitForLoad(tab.id);
-  return { tab, opened: true };
-}
-
-async function send(tabId, message) {
-  for (let i = 0; i < 10; i++) {
-    try {
-      return await api.tabs.sendMessage(tabId, message, { frameId: 0 });
-    } catch (e) {
-      await new Promise((r) => setTimeout(r, 1000)); // the page's scripts may still be loading
-    }
-  }
-  return null;
-}
-
-async function isTabStillBusy() {
-  const tabs = await api.tabs.query({ url: TWITCH_TABS }).catch(() => []);
-  for (const tab of tabs) {
-    try {
-      const r = await api.tabs.sendMessage(tab.id, { vu: 'autoPing' }, { frameId: 0 });
-      if (r && r.busy) return true;
-    } catch (e) { /* tab not reachable */ }
-  }
-  return false;
-}
 
 // ------------------------------------------------------------------ check
 async function check(force) {
@@ -248,31 +97,6 @@ async function check(force) {
   return { ok: true, work: work.length };
 }
 
-// ------------------------------------------------------------------ results
-// ------------------------------------------------------------------ badge
-// The toolbar icon shows "…" while auto-save runs and "!" when something
-// needs attention (an error on a channel or VOD).
-// A subscriber-only VOD without a subscription is expected, not a problem.
-const SUB_ONLY = /subscriber-only/i;
-const isProblem = (err) => !!err && !SUB_ONLY.test(err);
-
-async function refreshBadge() {
-  if (!api.action) return;
-  const { autoState } = await api.storage.local.get({ autoState: EMPTY_STATE });
-  const { autoChannels } = await api.storage.sync.get({ autoChannels: [] });
-  const { autoBusyUntil } = await session.get({ autoBusyUntil: 0 });
-  // Only channels still in the list count.
-  const vods = Object.values(autoState.vods || {}).filter((v) => autoChannels.includes(v.channel));
-  const problem = autoChannels.some((c) => isProblem((autoState.channels[c] || {}).error)) ||
-    vods.some((v) => isProblem(v.error) && v.lastRun && Date.now() - v.lastRun < 36 * 36e5) || !!autoState.note;
-  const running = autoBusyUntil > Date.now() || vods.some((v) => v.running);
-  const text = problem ? '!' : running ? '…' : '';
-  try {
-    await api.action.setBadgeText({ text });
-    await api.action.setBadgeBackgroundColor({ color: problem ? '#dc2626' : '#9146ff' });
-    await api.action.setTitle({ title: problem ? 'VOD Unmuter: auto-save needs attention (open the menu)' : running ? 'VOD Unmuter: auto-saving…' : 'VOD Unmuter' });
-  } catch (e) { /* ignore */ }
-}
 api.storage.onChanged.addListener((changes, area) => {
   if (changes.autoState) refreshBadge();
   // A channel was removed from auto-save: forget its VODs and their errors.
@@ -288,62 +112,6 @@ api.storage.onChanged.addListener((changes, area) => {
   }
 });
 api.runtime.onStartup.addListener(refreshBadge);
-
-// ------------------------------------------------------------------ notifications
-// Optional (off by default): one notification per auto-saved VOD.
-async function notify(rec, result, before) {
-  const { notify: on } = await api.storage.sync.get({ notify: false });
-  if (!on || !api.notifications) return;
-  const who = rec.channel || 'a channel';
-  let title, message;
-  if (!result.ok) {
-    title = `Auto-save failed for ${who}`;
-    message = result.error || 'Unknown error. Open the extension menu for details.';
-  } else if (result.limitReached) {
-    title = `Storage limit reached (${who})`;
-    message = `${result.saved} of ${result.restorable} muted parts saved. Raise the limit in the extension menu.`;
-  } else if ((result.saved || 0) > (before || 0)) {
-    title = `Saved ${who}'s VOD`;
-    message = `${result.saved} muted part${result.saved > 1 ? 's' : ''} saved` +
-      (result.muted > result.restorable ? ` (${result.muted - result.restorable} already deleted by Twitch)` : '') + '.';
-  } else return;
-  try {
-    await api.notifications.create('vu-' + result.vodId, { type: 'basic', iconUrl: api.runtime.getURL('icons/icon-128.png'), title, message });
-  } catch (e) { /* notifications blocked */ }
-}
-
-function recordResult(result) {
-  if (result.ok) {
-    log('info', `VOD ${result.vodId}: ${result.muted ? `${result.saved || 0} of ${result.restorable || 0} restorable muted parts saved` +
-      ` (${((result.bytes || 0) / 1e6).toFixed(1)} MB)` + (result.muted > result.restorable ? ` · ${result.muted - result.restorable} of ${result.muted} already deleted by Twitch` : '') +
-      (result.limitReached ? ' · stopped at the storage limit' : '') : 'nothing muted (yet)'}`);
-  } else log(SUB_ONLY.test(result.error || '') ? 'info' : 'warn', `VOD ${result.vodId}: not saved: ${result.error || 'failed'}`);
-  return updateState((state) => {
-    const rec = state.vods[result.vodId] || (state.vods[result.vodId] = { channel: '' });
-    const before = rec.saved || 0;
-    const wasError = rec.error;
-    Promise.resolve().then(() => { if (result.ok ? (result.saved || 0) > before || result.limitReached : result.error !== wasError) notify(rec, result, before); });
-    Object.assign(rec, {
-      running: false,
-      lastRun: Date.now(),
-      muted: result.muted || 0,
-      restorable: result.restorable || 0,
-      saved: result.saved || 0,
-      bytes: result.bytes || 0,
-      error: result.ok ? null : result.error || 'failed',
-      limitReached: !!result.limitReached,
-    });
-    // Done once the stream is over and everything still on Twitch is saved
-    // (originals only ever disappear, so there's nothing more to get later).
-    // Nothing muted yet: Twitch may still mute parts in the hours after the
-    // stream, so keep looking for a while (one small playlist request).
-    const justEnded = rec.endedAt && Date.now() - rec.endedAt < MUTE_LATE_HOURS * 36e5;
-    if (result.ok && !rec.live && rec.saved >= rec.restorable && !(rec.muted === 0 && justEnded)) rec.done = true;
-    // Subscriber-only without a subscription: retrying every 15 minutes won't
-    // change that. Try again only every 3 hours (in case you subscribe).
-    rec.retryAfter = !result.ok && SUB_ONLY.test(result.error || '') ? Date.now() + 3 * 36e5 : 0;
-  });
-}
 
 async function finished(sender) {
   const { autoQueued } = await session.get({ autoQueued: false });

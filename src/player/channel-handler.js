@@ -8,9 +8,11 @@ import { aacSupported } from '../media/aac-compression.js';
 import { openDb } from '../storage/idb.js';
 import { deleteSavedVod, expireSaved, invalidateSavedTotal, loadSavedNums, storageFull, updateVodInfo } from '../storage/saved-audio.js';
 import { setResult } from '../recovery/probe-resolver.js';
-import { currentJob, isCurrent, jobs, reasonOf, scheduleResult, sendResult, sendState } from '../recovery/recovery-state.js';
+import { currentJob, isCurrent, jobs } from '../recovery/recovery-state.js';
+import { reasonOf, scheduleResult, sendResult, sendState } from '../recovery/ui-report.js';
 import { noteVodTotals, recheckSaved } from '../recovery/scan-scheduler.js';
-import { compressJob, dropBehind, maybeSaveAll } from '../recovery/save-compress-jobs.js';
+import { dropBehind, maybeSaveAll } from '../recovery/save-jobs.js';
+import { compressJob } from '../recovery/compress-jobs.js';
 
 // ------------------------------------------------------------ messages
 if (channel) {
