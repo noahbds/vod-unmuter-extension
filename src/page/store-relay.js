@@ -1,17 +1,31 @@
 // Page only (src/page/): never part of the player worker's copy of the hook.
 //
-// Connects the hook to the storage host: asks bridge.js (isolated world) for
-// a port to the host's frame, and answers the player workers' storage
-// requests (storage/client.js) on this tab's own BroadcastChannel.
+// Starts the storage worker (src/store/worker-entry.js, carried as a string:
+// __VU_STORE_WORKER__) on the page's own origin, connects the hook to it,
+// and answers the player workers' storage requests (storage/client.js) on
+// this tab's own BroadcastChannel.
 import { callStore, connectStore, STORE_CHANNEL } from '../storage/client.js';
+import { log } from '../shared/logger.js';
+
+function startStoreWorker() {
+  try {
+    // "__vodUnmuterHooked": page/worker-injection.js leaves it alone (it
+    // isn't Twitch's player, it must not get the hook).
+    const code = '/* __vodUnmuterHooked */\n' + __VU_STORE_WORKER__;
+    const url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
+    const worker = new Worker(url);
+    worker.addEventListener('error', (e) => log('warn', 'the saved-audio worker failed to start', e.message || ''));
+    const ch = new MessageChannel();
+    worker.postMessage({ type: 'vod-unmuter-store' }, [ch.port1]);
+    connectStore(ch.port2);
+  } catch (e) {
+    log('info', 'saved audio is unavailable here: the page can\'t start a worker', e);
+    connectStore(null);
+  }
+}
 
 export function startStoreRelay() {
-  window.addEventListener('message', (ev) => {
-    if (ev.source !== window || !ev.data || ev.data.source !== 'vod-unmuter-bridge' || ev.data.type !== 'storePort') return;
-    connectStore(ev.ports && ev.ports[0] ? ev.ports[0] : null);
-  });
-  window.postMessage({ source: 'vod-unmuter-page', type: 'getStorePort' }, location.origin);
-
+  startStoreWorker();
   let ch = null;
   try { ch = new BroadcastChannel(STORE_CHANNEL); } catch (e) { return; }
   ch.addEventListener('message', async (ev) => {

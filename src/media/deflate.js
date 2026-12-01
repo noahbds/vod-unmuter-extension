@@ -1,4 +1,4 @@
-// Shared by the hook and the storage host. Pure: no state.
+// Shared by the hook and the storage worker. Pure: no state.
 //
 // Lossless packing of saved audio (deflate-raw, CompressionStream).
 async function pipeBytes(bytes, stream) {

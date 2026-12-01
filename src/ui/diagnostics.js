@@ -35,7 +35,7 @@ export async function buildDiag() {
   const notes = [];
   if (!settings.enabled) problems.push('"Restore muted audio" is turned off');
   if (all.some((i) => i.idb === false)) problems.push('browser storage (IndexedDB) is blocked here, e.g. a private window: nothing can be saved');
-  if (all.some((i) => i.storageFull)) problems.push('the extension\'s storage is full: saving stopped');
+  if (all.some((i) => i.storageFull)) problems.push('browser storage for twitch.tv is full: saving stopped');
   if (ui.state && ui.state.type === 'unreachable') problems.push('couldn\'t reach Twitch\'s player on this page');
   if (ui.vodId && !player.length && !(ui.state && ui.state.type === 'restricted')) problems.push('the extension isn\'t running inside Twitch\'s player on this page');
   if (all.some((i) => i.restricted)) notes.push('embedded player or mobile site: Twitch only gives the original sound to www.twitch.tv');

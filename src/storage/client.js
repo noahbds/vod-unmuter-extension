@@ -1,14 +1,13 @@
 // Hook module (page and player worker): see src/hook/core.js.
 //
-// Saved audio lives in the extension's own storage, behind the storage host
-// (src/store/, a hidden extension frame in the page). This asks it:
-//   - the page: through the port bridge.js hands it (page/store-relay.js
-//     calls connectStore);
+// Saved audio lives in twitch.tv's own storage, behind the storage worker
+// (src/store/, a worker the page starts: page/store-relay.js). This asks it:
+//   - the page: through the port it opened to it (connectStore);
 //   - a player worker: through the page, on a BroadcastChannel of its own tab
 //     ("vod-unmuter-store:<tab>"), which page/store-relay.js answers.
-// When the host can't be reached (not www.twitch.tv, frame blocked, a worker
-// with no page) storage counts as unavailable, like a private window: calls
-// answer `undefined` and callers fall back as if nothing were saved.
+// When it can't be reached (the worker didn't start, a worker with no page)
+// storage counts as unavailable, like a private window: calls answer
+// `undefined` and callers fall back as if nothing were saved.
 import { IS_PAGE, TAB, INSTANCE } from '../shared/state.js';
 import { log } from '../shared/logger.js';
 
@@ -47,12 +46,13 @@ function giveUp(reason) {
   queue = [];
 }
 
-// Page: the host's port (from bridge.js), or null when there is none.
+// Page: the storage worker's port (page/store-relay.js), or null when it
+// couldn't start.
 let connected = false;
 export function connectStore(port) {
   if (connected) return;
   connected = true;
-  if (!port) { giveUp('no storage host on this page'); return; }
+  if (!port) { giveUp('no storage worker on this page'); return; }
   unavailable = false;
   port.onmessage = (ev) => answer(ev.data);
   if (port.start) port.start();
@@ -70,7 +70,7 @@ if (!IS_PAGE) {
     send = (msg) => ch.postMessage(Object.assign({ from: INSTANCE }, msg));
   } else unavailable = true;
 } else {
-  const t = setTimeout(() => giveUp(`the extension's storage frame didn't answer in ${WAIT_MS / 1000} s`), WAIT_MS);
+  const t = setTimeout(() => giveUp(`the storage worker didn't answer in ${WAIT_MS / 1000} s`), WAIT_MS);
   if (t && t.unref) t.unref(); // (Node, in the unit tests)
 }
 
@@ -82,7 +82,7 @@ function dispatch(q) {
   if (!LONG.has(q.fn)) {
     w.timer = setTimeout(() => {
       waiting.delete(id);
-      log('info', `the extension's storage didn't answer "${q.fn}" in ${TIMEOUT_MS / 1000} s`);
+      log('info', `the storage worker didn't answer "${q.fn}" in ${TIMEOUT_MS / 1000} s`);
       q.resolve(undefined);
     }, TIMEOUT_MS);
     if (w.timer && w.timer.unref) w.timer.unref();

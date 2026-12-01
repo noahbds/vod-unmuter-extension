@@ -1,34 +1,17 @@
-// The backup page (popup/backup.html, an extension page): export saved
-// audio to a file, import one, compress lossless saves. It reads and writes
-// the extension's storage directly (src/store/), and compresses right here
-// (extension pages have the AAC encoder, where the browser has one).
-import { DEFAULTS, SETTING_KEYS } from '../src/common/settings.js';
-import { h, mb } from '../src/common/dom.js';
-import { canEncodeAac, KBPS } from '../src/media/aac-config.js';
-import { storeApi } from '../src/store/api.js';
-import { api, tellTabs } from './shared.js';
+// UI module (page MAIN world): see src/ui/entry.js.
+// Full-page backup & restore UI at https://www.twitch.tv/robots.txt#vod-unmuter-backup.
 
-let aac = false;
+import { h, mb } from './dom.js';
+import { settings } from './state.js';
 
-// Settings and auto-save channels from a backup file: only known settings,
-// only valid channel names, channels added to the ones already there.
-async function applyBackupSettings(incoming, channels) {
-  const patch = {};
-  if (incoming && typeof incoming === 'object') {
-    for (const k of SETTING_KEYS) if (k in incoming) patch[k] = incoming[k];
-  }
-  if (Array.isArray(channels) && channels.length) {
-    const valid = channels.map((c) => String(c || '').toLowerCase()).filter((c) => /^[a-z0-9_]{2,25}$/.test(c));
-    if (valid.length) {
-      const { autoChannels } = await api.storage.sync.get({ autoChannels: [] });
-      patch.autoChannels = [...new Set(autoChannels.concat(valid))];
-    }
-  }
-  if (Object.keys(patch).length) await api.storage.sync.set(patch);
+export function isBackupPage(loc) {
+  const l = loc || (typeof location !== 'undefined' ? location : null);
+  return !!(l && l.hostname === 'www.twitch.tv' && l.pathname === '/robots.txt' &&
+    String(l.hash || '').startsWith('#vod-unmuter-backup') && typeof window !== 'undefined' && window === window.top);
 }
 
-async function render() {
-  const settings = await api.storage.sync.get(DEFAULTS);
+export async function renderBackupPage() {
+  const store = window.__vodUnmuterStore;
   document.title = 'Back up saved audio · Twitch VOD Unmuter';
   const css = h('style', null, `
     html, body { margin: 0; background: #0e0e10; color: #efeff1; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
@@ -46,15 +29,14 @@ async function render() {
   `);
   const dayText = (t) => (t ? new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '?');
   const main = h('main');
-  document.head.append(css);
-  document.body.replaceChildren(main);
+  document.documentElement.replaceChildren(h('head', null, h('meta', { name: 'viewport', content: 'width=device-width, initial-scale=1' }), css), h('body', null, main));
   document.title = 'Back up saved audio · Twitch VOD Unmuter';
 
   main.append(h('h1', null, 'Back up saved audio'),
     h('p', { class: 'muted' }, 'Saved audio is kept only in this browser. Download a backup file to keep it safe, ' +
       'or to move it to another browser or computer and import it there.'));
-  if (!(await storeApi.available())) {
-    main.append(h('p', { class: 'bad' }, 'The extension\'s storage can\'t be opened (a private window, or storage blocked in the browser\'s settings).'));
+  if (!store || !store.exportSaved) {
+    main.append(h('p', { class: 'bad' }, 'The extension is not running on this page. Reload it and try again.'));
     return;
   }
 
@@ -64,8 +46,8 @@ async function render() {
   const exportStatus = h('span', { class: 'muted' });
   async function drawExport() {
     exportBox.replaceChildren();
-    const vods = (await storeApi.listSaved()).sort((a, b) => b.savedAt - a.savedAt);
-    const only = (location.hash.match(/[#&?]vod=([^&]+)/) || [])[1];
+    const vods = (await store.list()).sort((a, b) => b.savedAt - a.savedAt);
+    const only = (location.hash.match(/[&?]vod=([^&]+)/) || [])[1];
     let includeCfg = !only;
     const cfgBtn = h('button', {
       type: 'button', class: 'quiet', 'aria-pressed': String(includeCfg),
@@ -88,7 +70,7 @@ async function render() {
     }
     for (const v of vods) {
       const cb = h('input', { type: 'checkbox', 'data-vod': v.vod });
-      // "#vod=<folder>": opened from one VOD's export button: only that one.
+      // "&vod=<folder>": opened from one VOD's export button: only that one.
       cb.checked = !only || decodeURIComponent(only) === v.vod;
       boxes.push(cb);
       exportBox.append(h('label', { class: 'vod' }, cb, h('span', null,
@@ -98,14 +80,14 @@ async function render() {
         h('small', null, `${v.segments} segments · ${mb(v.bytes)}`))));
     }
     if (vods.length <= 1) exportBox.append(h('div', { class: 'pick-bar', style: 'margin-top:8px;margin-bottom:0' }, cfgBtn));
-    const compressBtn = vods.length && aac ? h('button', {
+    const compressBtn = vods.length && store.compressSaved && typeof AudioEncoder === 'function' ? h('button', {
       type: 'button', class: 'quiet', onclick: async () => {
         const picked = boxes.filter((b) => b.checked).map((b) => b.getAttribute('data-vod'));
         const targetQuality = settings.saveQuality === 'original' ? 'high' : settings.saveQuality;
         compressBtn.disabled = true;
         exportStatus.textContent = 'Compressing lossless saves…';
         try {
-          const res = await storeApi.compressVods(picked.length ? picked : null, KBPS[targetQuality], (done, total) => {
+          const res = await store.compressSaved(picked.length ? picked : null, targetQuality, (done, total) => {
             exportStatus.textContent = `Compressing… ${done} / ${total}`;
           });
           exportStatus.textContent = res.changed
@@ -133,7 +115,7 @@ async function render() {
             delete copy.version;
             extra = { settings: copy, autoChannels };
           }
-          const out = await storeApi.exportSaved(picked, extra);
+          const out = await store.exportSaved(picked, extra);
           const a = h('a', { href: URL.createObjectURL(out.blob), download: `vod-unmuter-backup-${new Date().toISOString().slice(0, 10)}.vodunmuter` });
           document.body.append(a);
           a.click();
@@ -180,7 +162,7 @@ async function render() {
     const f = file.files && file.files[0];
     if (!f) return;
     try {
-      const { head } = await storeApi.readBackupHeader(f);
+      const { head } = await store.readBackupHeader(f);
       loadedHead = head;
       const names = [...new Set(head.vods.map((v) => v.channel || 'unknown'))].join(', ');
       const hasCfg = !!(head.settings || (Array.isArray(head.autoChannels) && head.autoChannels.length));
@@ -206,16 +188,19 @@ async function render() {
     importButton.disabled = true;
     file.disabled = true;
     try {
-      const out = await storeApi.importSaved(f, (done, total) => { importStatus.textContent = `Importing… ${done} / ${total}`; });
-      // Open VODs use it right away (their hook reloads what is saved).
-      tellTabs((out.vodKeys || []).map((vodKey) => ({ type: 'savedChanged', vodKey })));
+      const out = await store.importSaved(f, (done, total) => { importStatus.textContent = `Importing… ${done} / ${total}`; });
       const appliedCfg = !!(loadedHead && !restoreConfigBtn.hidden && restoreCfg);
-      if (appliedCfg) await applyBackupSettings(loadedHead.settings, loadedHead.autoChannels);
+      if (appliedCfg) {
+        window.postMessage({
+          source: 'vod-unmuter-page', type: 'applyBackupSettings',
+          settings: loadedHead.settings || null, autoChannels: loadedHead.autoChannels || null,
+        }, location.origin);
+      }
       importStatus.className = out.storageFull ? 'bad' : 'ok';
       importStatus.textContent = `Imported ${out.added} segments (${mb(out.bytes)}) for ${out.vods} VOD${out.vods === 1 ? '' : 's'}` +
         (out.skipped ? `; ${out.skipped} were already here.` : '.') +
         (appliedCfg ? ' Restored settings.' : '') +
-        (out.storageFull ? ' Stopped early: the extension\'s storage is full.' : ' Open VODs pick it up right away.');
+        (out.storageFull ? ' Stopped early: browser storage for twitch.tv is full.' : ' Open VODs pick it up right away.');
       drawExport();
     } catch (e) {
       importStatus.className = 'bad';
@@ -226,5 +211,3 @@ async function render() {
 
   await drawExport();
 }
-
-canEncodeAac().catch(() => false).then((ok) => { aac = ok; return render(); }).catch((e) => { document.body.textContent = String(e); });

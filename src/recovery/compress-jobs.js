@@ -1,7 +1,7 @@
 // Hook module (page and player worker): see src/hook/core.js.
 //
 // Saving step 2: make what was saved smaller (AAC at the chosen quality).
-// The work happens in the storage host (src/store/compress-db.js), not in
+// The work happens in the storage worker (src/store/compress-db.js), not in
 // Twitch's player worker: this asks for it, follows its progress for the
 // panel, and logs the result.
 
@@ -69,7 +69,7 @@ async function runCompress(job) {
 }
 
 // Compression of already-saved VODs (the popup's "Saved quality", the
-// backup page): no network, in the storage host.
+// backup page): no network, in the storage worker.
 export async function compressSaved(vodKeys, quality, onProgress) {
   const res = await callStore('compressVods', [vodKeys || null, KBPS[quality || settings.saveQuality] || 0], onProgress);
   if (!res) return { vods: 0, changed: 0, freed: 0 };

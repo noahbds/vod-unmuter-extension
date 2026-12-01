@@ -1,4 +1,4 @@
-// Storage host: backup files (export and import), run next to the database.
+// Storage worker: backup files (export and import), run next to the database.
 import { log } from './log.js';
 import { audioRange, idb } from './db.js';
 import { addRecords, listSaved } from './saved-db.js';

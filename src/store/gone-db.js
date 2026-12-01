@@ -1,4 +1,4 @@
-// Storage host: the files Twitch deleted, per VOD (the `gone` store, see
+// Storage worker: the files Twitch deleted, per VOD (the `gone` store, see
 // db.js; storage/gone-cache.js keeps the hook's side of it).
 //   gone: { vod, updated, files: { "<quality>/<suffix>": [segment numbers] } }
 import { log } from './log.js';

@@ -1,4 +1,4 @@
-// Shared by the hook and the storage host (src/store/). Pure: no state.
+// Shared by the hook and the storage worker (src/store/). Pure: no state.
 //
 // A saved segment is one of:
 //   { fmt: 'adts', type, pts, data, packed }     ADTS frames (no TS/PES headers), lossless

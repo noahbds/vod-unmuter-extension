@@ -1,10 +1,8 @@
-// Popup: the Saved audio tab. Saved audio lives in the extension's own
-// storage (src/store/): read and changed here directly. Open Twitch tabs are
-// told what changed, so their players stop using deleted copies.
+// Popup: the Saved audio tab. Saved audio lives in twitch.tv's own storage:
+// a Twitch tab reads and changes it (see shared.js ask).
 import { gql } from '../src/common/twitch.js';
 import { h as el, mb } from '../src/common/dom.js';
-import { storeApi } from '../src/store/api.js';
-import { $, api, BACKUP_URL, tellTabs } from './shared.js';
+import { $, api, ask, BACKUP_URL } from './shared.js';
 
 const sessionStore = api.storage.session || api.storage.local;
 let lastReply = null;
@@ -68,7 +66,7 @@ export function render(reply) {
   $('savedCount').textContent = '';
   if (reply.error) {
     $('savedFilter').hidden = true;
-    box.append(el('p', { class: 'muted' }, 'The extension\'s storage can\'t be opened (a private window, or storage blocked in the browser\'s settings).'));
+    box.append(el('p', { class: 'muted' }, 'Couldn\'t reach www.twitch.tv to read the saved audio. Try again in a moment.'));
     return;
   }
   const allVods = (reply.vods || []).sort((a, b) => b.savedAt - a.savedAt);
@@ -159,7 +157,7 @@ export function render(reply) {
           }, v.pinned ? '📌' : '📍'),
           el('button', {
             type: 'button', class: 'icon', title: 'Export this VOD to a file', 'aria-label': `Export ${channel}'s VOD`,
-            onclick: () => { api.tabs.create({ url: `${BACKUP_URL}#vod=${encodeURIComponent(v.vod)}` }); window.close(); },
+            onclick: () => { api.tabs.create({ url: `${BACKUP_URL}&vod=${encodeURIComponent(v.vod)}` }); window.close(); },
           }, '⤓'),
           el('button', {
             type: 'button', class: 'icon', title: 'Delete this saved audio', 'aria-label': `Delete saved audio for ${channel}`,
@@ -188,29 +186,11 @@ export function render(reply) {
 $('savedFilter').addEventListener('input', () => { if (lastReply) render(lastReply); });
 
 // The saved VODs and the storage quota, as render() wants them.
-async function readList() {
-  try {
-    if (!(await storeApi.available())) return { error: true };
-    let usage = null;
-    try { usage = await navigator.storage.estimate(); } catch (e) { /* ignore */ }
-    return { vods: await storeApi.listSaved(), quota: usage && usage.quota };
-  } catch (e) { return { error: true }; }
-}
+const readList = () => ask('list');
 
-// Deletes or pins saved VODs, tells the open Twitch tabs (their hook forgets
-// deleted copies, see channel-handler.js), and gives the new list.
-async function change(what, vodKeys, pinned) {
-  let messages = [];
-  if (what === 'delete' && vodKeys.length) {
-    await storeApi.deleteSavedVods(vodKeys);
-    messages = vodKeys.map((vodKey) => ({ type: 'deleteSaved', vodKey }));
-  } else if (what === 'pin') {
-    for (const vod of vodKeys) await storeApi.updateVodInfo(vod, { pinned: !!pinned });
-    messages = vodKeys.map((vodKey) => ({ type: 'pinState', vodKey, pinned: !!pinned }));
-  }
-  await tellTabs(messages);
-  return readList();
-}
+// Deletes or pins saved VODs (open Twitch tabs are told by the page that
+// does it), and gives the new list.
+const change = (what, vodKeys, pinned) => (vodKeys.length ? ask(what, { vodKeys, pinned: !!pinned }) : readList());
 
 export async function loadSaved() {
   const reply = await readList();
@@ -231,3 +211,12 @@ $('backup').addEventListener('click', () => {
   api.tabs.create({ url: BACKUP_URL });
   window.close();
 });
+
+// Saved audio is read when its tab is shown (with no Twitch tab open, that
+// opens one in the background: only when it's really wanted).
+let loaded = false;
+document.addEventListener('vu-tab', (e) => { if (e.detail === 'saved' && !loaded) { loaded = true; loadSaved(); } });
+// (tabs.js ran first: the Saved tab may already be the one shown.)
+if ($('panel-saved') && !$('panel-saved').hidden) { loaded = true; loadSaved(); }
+// After a settings change: only if it's already loaded.
+export const reloadSaved = () => (loaded ? loadSaved() : Promise.resolve());

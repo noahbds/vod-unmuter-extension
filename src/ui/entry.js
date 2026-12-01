@@ -8,11 +8,17 @@
 // per page.
 import './dom.js';
 import './state.js';
+import { isBackupPage, renderBackupPage } from './backup-page.js';
 import { buildDiag } from './diagnostics.js';
 import './explanations.js';
 import './panel.js';
 import './skip-muted.js';
 import { startUiLoop } from './seekbar.js';
 
-window.__vodUnmuterDiag = buildDiag;
-startUiLoop();
+if (isBackupPage()) {
+  const start = () => renderBackupPage().catch((e) => { document.body.textContent = String(e); });
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+} else {
+  window.__vodUnmuterDiag = buildDiag;
+  startUiLoop();
+}

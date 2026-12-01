@@ -1,6 +1,6 @@
-// Storage host: making saved audio smaller ("High" / "Small" saved quality),
+// Storage worker: making saved audio smaller ("High" / "Small" saved quality),
 // right next to the database. It used to run in Twitch's player worker,
-// competing with the video player; here it is an extension page of its own.
+// competing with the video player; here it has a worker of its own.
 // No network: the end of the part before a muted stretch, needed for a
 // seamless join, was saved with its first part (`lead`, see
 // recovery/save-jobs.js).

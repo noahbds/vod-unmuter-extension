@@ -10,6 +10,7 @@ function showTab(name) {
     $('panel-' + b.dataset.tab).hidden = !on;
   }
   try { localStorage.setItem('vu-tab', name); } catch (e) { /* storage blocked */ }
+  document.dispatchEvent(new CustomEvent('vu-tab', { detail: name }));
 }
 document.querySelectorAll('nav [role=tab]').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
 document.querySelector('nav').addEventListener('keydown', (e) => {

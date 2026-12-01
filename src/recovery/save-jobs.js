@@ -68,7 +68,7 @@ const serially = (task) => {
   return run;
 };
 
-// The extension's storage is full (see putRecord): every
+// The browser's storage for twitch.tv is full (see putRecord): every
 // quality of this VOD stops saving, and its panel says why.
 export function storageFullFor(vod) {
   for (const j of jobs) if (j.vodKey === vod) { j.limitReached = true; j.storageFull = true; scheduleResult(j); }

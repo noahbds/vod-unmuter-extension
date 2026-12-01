@@ -1,5 +1,5 @@
 // Popup: the Help tab. Self-check and diagnostic report: the page part comes
-// from an open Twitch tab (the player, the page's storage frame), the auto-save
+// from an open Twitch tab (the player, saved audio), the auto-save
 // part from here.
 import { $, api, ask } from './shared.js';
 
@@ -26,7 +26,7 @@ async function autoSaveReport() {
 }
 
 async function selfCheck() {
-  const [page, auto] = await Promise.all([ask('diag'), autoSaveReport()]);
+  const [page, auto] = await Promise.all([ask('diag', null, false), autoSaveReport()]);
   const problems = [...((page && page.problems) || []), ...auto.problems];
   let text = page && page.text ? page.text : `### VOD Unmuter diagnostic report\n- ${page && page.noTab ? 'No Twitch tab open' : 'Couldn\'t reach the Twitch tab'}`;
   text = text.replace('\n\n```', '\n' + auto.lines.join('\n') + '\n\n```');

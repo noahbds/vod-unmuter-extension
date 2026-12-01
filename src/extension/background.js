@@ -12,14 +12,14 @@
 //
 // Its parts: state.js (logging, saved state), twitch-vods.js (which VODs to
 // save), tabs.js (the Twitch tab), results.js (results, badge, notifications),
-// migration.js (moving 1.x's saved audio after the update).
+// menu-relay.js (the popup's saved-audio requests, sent to a Twitch tab).
 // Every event listener is registered here, when the worker starts.
 import { DEFAULTS } from '../common/settings.js';
 import { api, log, session, updateState } from './state.js';
 import { findWork } from './twitch-vods.js';
 import { isTabStillBusy, pickTab, send } from './tabs.js';
 import { recordResult, refreshBadge } from './results.js';
-import { migrationOnInstalled, migrationOnStartup, migrationReported, migrationTimedOut } from './migration.js';
+import { askTwitchTab, closeMenuTab, menuTabRemoved } from './menu-relay.js';
 
 const ALARM = 'vu-autosave';
 const EVERY_MINUTES = 20;
@@ -34,13 +34,10 @@ api.runtime.onInstalled.addListener((details) => {
   // First install: explain what the extension can and can't do, before
   // anyone is disappointed by an old VOD that stays muted.
   if (details && details.reason === 'install') api.tabs.create({ url: api.runtime.getURL('popup/welcome.html') }).catch(() => {});
-  // Update from 1.x: move its saved audio now (see migration.js).
-  migrationOnInstalled(details).catch(() => {});
 });
 api.runtime.onStartup.addListener(schedule);
-api.runtime.onStartup.addListener(() => { migrationOnStartup().catch(() => {}); });
 api.alarms.onAlarm.addListener((alarm) => { if (alarm.name === ALARM) check(false); });
-api.alarms.onAlarm.addListener((alarm) => { migrationTimedOut(alarm).catch(() => {}); });
+api.alarms.onAlarm.addListener((alarm) => { closeMenuTab(alarm).catch(() => {}); });
 
 // ------------------------------------------------------------------ check
 async function check(force) {
@@ -140,9 +137,8 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.vu === 'autosaveDone') { recordResult(msg.result); return undefined; }
   if (msg.vu === 'autosaveFinished') { finished(sender); return undefined; }
   if (msg.vu === 'autoCheckNow') { check(true).then(sendResponse); return true; }
-  // The in-player panel's "Export to a file": the backup page, with that VOD picked.
-  if (msg.vu === 'openBackup') { api.tabs.create({ url: api.runtime.getURL('popup/backup.html') + (msg.vod ? '#vod=' + encodeURIComponent(msg.vod) : '') }).catch(() => {}); return undefined; }
-  if (msg.vu === 'migrated') { migrationReported(msg.result).catch(() => {}); return undefined; }
+  // The popup: saved audio (it lives in twitch.tv's storage: a Twitch tab answers).
+  if (msg.vu === 'menu' && msg.request) { askTwitchTab(msg.request, msg.open !== false).then(sendResponse); return true; }
   return undefined;
 });
 
@@ -150,4 +146,5 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 api.tabs.onRemoved.addListener(async (tabId) => {
   const { autoTab } = await session.get({ autoTab: null });
   if (tabId === autoTab) await session.set({ autoTab: null, autoBusyUntil: 0 });
+  await menuTabRemoved(tabId);
 });

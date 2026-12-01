@@ -2,7 +2,7 @@
 import { DEFAULTS, SETTING_KEYS } from '../src/common/settings.js';
 import { canEncodeAac } from '../src/media/aac-config.js';
 import { $, api, ask } from './shared.js';
-import { loadSaved } from './saved-list.js';
+import { reloadSaved } from './saved-list.js';
 
 const NUMBERS = ['keepDays', 'maxStorageMB'];
 const QUALITY_HELP = {
@@ -29,8 +29,8 @@ export async function loadSettings() {
       await api.storage.sync.set({ [key]: value });
       if (el.hasAttribute('data-reload')) $('note').hidden = false;
       refreshDependents();
-      if (NUMBERS.includes(key)) setTimeout(loadSaved, 300); // old saves may be removed
-      if (key === 'saveQuality' && value !== 'original') ask('compress', null, { quality: value }).then(loadSaved);
+      if (NUMBERS.includes(key)) setTimeout(reloadSaved, 300); // old saves may be removed
+      if (key === 'saveQuality' && value !== 'original') ask('compress', { quality: value }).then(reloadSaved);
     });
   }
   // "Parts I play" was replaced by "Parts I haven't played".

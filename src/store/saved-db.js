@@ -1,5 +1,5 @@
-// Storage host: saved audio. Every function here is called by the hook
-// through the host's port (see api.js), so arguments and results are plain
+// Storage worker: saved audio. Every function here is called by the hook
+// through the worker's port (see api.js), so arguments and results are plain
 // data: no callbacks, no job objects. Layout: see db.js.
 //
 // A VOD's `segments` and `bytes` are added up from `parts` when read, never

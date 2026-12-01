@@ -1,4 +1,4 @@
-// Used by the storage host (src/store/compress-db.js), which compresses
+// Used by the storage worker (src/store/compress-db.js), which compresses
 // saved audio. No state but a cache of measured encoder delays.
 
 import { scope } from '../shared/scope.js';

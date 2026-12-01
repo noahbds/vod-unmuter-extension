@@ -1,4 +1,4 @@
-// Storage host: answers requests that arrive on a MessagePort.
+// Storage worker: answers requests that arrive on a MessagePort.
 //   request: { id, fn, args }
 //   answer:  { id, result } or { id, error, name }, and for long tasks
 //            { id, progress: [done, total] } meanwhile.

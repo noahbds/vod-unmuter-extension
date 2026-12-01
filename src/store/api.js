@@ -1,5 +1,5 @@
-// Storage host: everything the hook (through the host's port) and the
-// popup (directly: it is the extension's own page) can ask of the storage.
+// Storage worker: everything the hook can ask of the storage, through the
+// worker's port (serve.js).
 import { addRecords, invalidateSavedTotal, deleteSavedSegments, deleteSavedVods, expireSaved, listSaved, loadRecord, loadSavedNums, makeRoom, mergeVods, putRecord, updateVodInfo } from './saved-db.js';
 import { clearGone, goneAdd, goneGet, goneMerge } from './gone-db.js';
 import { exportSaved, importSaved, readBackupHeader } from './backup-db.js';

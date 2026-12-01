@@ -14,14 +14,14 @@
 // gets its add-on settings (id, minimum version).
 //
 // esbuild bundles the page scripts from their ES modules, unminified:
-//   src/hook.js   from src/hook/page-entry.js. It carries, as a string, the
+//   src/hook.js   from src/hook/page-entry.js. It carries, as strings, the
 //                 player worker's copy of the hook (src/hook/worker-entry.js,
-//                 bundled first), which must not contain anything from
-//                 src/page/ or src/ui/: checked from esbuild's metafile.
+//                 which must not contain anything from src/page/ or src/ui/:
+//                 checked from esbuild's metafile), and the storage worker
+//                 (src/store/worker-entry.js), which the page starts.
 //   src/ui.js     from src/ui/entry.js.
 //   src/background.js, src/bridge.js   from src/extension/.
 //   popup/popup.js, popup/welcome.js   (they import popup/channel-form.js).
-//   src/store/host.js   the storage host, loaded by src/store/host.html.
 // Shared code lives in src/common/ (settings, Twitch API, DOM helpers).
 // Each bundle is wrapped in a guard so it runs once per page or worker. The
 // build then boots them in a sandbox (scripts/verify-bundles.mjs) and stops
@@ -48,8 +48,6 @@ const SCRIPTS = {
   'src/bridge.js': 'src/extension/bridge.js',
   'popup/popup.js': 'popup/popup.js',
   'popup/welcome.js': 'popup/welcome.js',
-  'popup/backup.js': 'popup/backup.js',
-  'src/store/host.js': 'src/store/host-entry.js',
 };
 
 const readText = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -186,8 +184,10 @@ export async function buildBundles() {
   const leaks = worker.inputs.filter((f) => f.startsWith('src/page/') || f.startsWith('src/ui/'));
   if (leaks.length) throw new Error(`the player worker's hook must not import page-only code: ${leaks.join(', ')}`);
   const workerCode = guard('__vodUnmuterHooked', worker.code);
-  const page = await bundle('src/hook/page-entry.js', { __VU_WORKER_HOOK__: JSON.stringify(workerCode) });
-  // Saved audio is only ever touched by the storage host (the extension's page).
+  // The storage worker, started by the page on its own origin (twitch.tv).
+  const store = await bundle('src/store/worker-entry.js');
+  const page = await bundle('src/hook/page-entry.js', { __VU_WORKER_HOOK__: JSON.stringify(workerCode), __VU_STORE_WORKER__: JSON.stringify(store.code) });
+  // Saved audio is only ever touched by the storage worker (its own bundle).
   const dbInPage = page.inputs.filter((f) => f.startsWith('src/store/'));
   if (dbInPage.length) throw new Error(`the page's hook must reach saved audio through storage/client.js, not import ${dbInPage.join(', ')}`);
   // The page's flag, and the core's own flag so a worker-less player isn't hooked twice.
@@ -195,7 +195,7 @@ export async function buildBundles() {
   const ui = await bundle('src/ui/entry.js');
   const uiCode = guard('__vodUnmuterUI', ui.code);
   const out = { [HOOK]: hookCode, [UI]: uiCode };
-  const inputs = { worker: worker.inputs, page: page.inputs, ui: ui.inputs };
+  const inputs = { worker: worker.inputs, page: page.inputs, ui: ui.inputs, store: store.inputs };
   for (const [rel, entry] of Object.entries(SCRIPTS)) {
     const b = await bundle(entry);
     out[rel] = b.code;

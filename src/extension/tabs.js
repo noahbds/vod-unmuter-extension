@@ -3,7 +3,7 @@ import { api, session } from './state.js';
 
 const TWITCH_TABS = ['https://www.twitch.tv/*'];
 
-async function waitForLoad(tabId) {
+export async function waitForLoad(tabId) {
   for (let i = 0; i < 60; i++) {
     const tab = await api.tabs.get(tabId).catch(() => null);
     if (!tab) return false;

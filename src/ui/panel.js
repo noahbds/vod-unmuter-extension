@@ -226,7 +226,7 @@ function savedSection() {
   } else if (sv.limitReached && sv.saved < sv.savable) {
     body = [h('div', null, `${sv.saved} / ${sv.savable} segments saved`, sv.bytes ? h('span', { class: 'vu-sub' }, ` · ${mb(sv.bytes)}`) : null),
       h('div', { class: 'vu-no-c', style: 'font-size:12px' }, sv.storageFull
-        ? 'The extension\'s storage is full (the disk is nearly full, or the browser\'s own limit). Free some disk space or delete saved VODs in the extension menu.'
+        ? 'Your browser\'s storage for twitch.tv is full (the disk is nearly full, or the browser\'s own limit). Free some disk space or delete saved VODs in the extension menu.'
         : `Storage limit reached (${sv.maxMB >= 1000 ? sv.maxMB / 1000 + ' GB' : sv.maxMB + ' MB'}). Raise it or pick a smaller saved quality in the extension menu.`),
       sv.saved ? link('Delete saved audio for this VOD', 'deleteSaved') : null];
   } else if (!sv.saved && !sv.savable) {
@@ -259,8 +259,7 @@ function savedSection() {
         link('Delete saved audio for this VOD', 'deleteSaved'),
         h('button', { class: 'vu-link', onclick: (e) => {
           e.stopPropagation();
-          // The backup page is the extension's own (popup/backup.html): bridge.js asks the background to open it.
-          window.postMessage({ source: 'vod-unmuter-page', type: 'openBackup', vod: state.vodKey }, location.origin);
+          window.open(`https://www.twitch.tv/robots.txt#vod-unmuter-backup&vod=${encodeURIComponent(state.vodKey)}`, '_blank', 'noopener');
         } }, 'Export to a file')) : null,
     ];
   }

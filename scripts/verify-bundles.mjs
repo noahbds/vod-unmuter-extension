@@ -5,7 +5,7 @@
 import vm from 'node:vm';
 
 // What the page exposes, used by ui.js, bridge.js (through the page) and the tests.
-export const STORE_API = ['list', 'remove', 'removeMany', 'expire', 'clearGone', 'compressSaved', 'pin'];
+export const STORE_API = ['list', 'remove', 'removeMany', 'expire', 'exportSaved', 'importSaved', 'readBackupHeader', 'clearGone', 'compressSaved', 'pin'];
 export const DEBUG_API = ['jobs', 'renditions', 'scanTs', 'extractAudio', 'spliceAudio', 'listSaved', 'loadRecord', 'recordToAudio', 'muxAdts', 'splitAdts', 'packetsToAdts'];
 // Functions that only exist in the page's modules (src/page/): the player
 // worker's copy must not contain them.
@@ -55,28 +55,31 @@ export function makeSandbox(kind, opts = {}) {
       document: { cookie: '' },
       location: { origin: 'https://www.twitch.tv', href: 'https://www.twitch.tv/videos/1' },
       navigator: {},
-      Worker: class { constructor(url, options) { this.url = String(url); this.options = options; rec.workers.push(this); } },
+      // Workers are only recorded, except the storage worker (the page's
+      // "vod-unmuter-store" message): its port goes to `opts.storeHost`
+      // (src/store/serve.js on a fake IndexedDB), or nowhere.
+      Worker: class {
+        constructor(url, options) { this.url = String(url); this.options = options; rec.workers.push(this); }
+        addEventListener() {}
+        postMessage(msg, transfer) {
+          if (!msg || msg.type !== 'vod-unmuter-store' || !transfer || !transfer[0]) return;
+          rec.storeWorker = this;
+          if (opts.storeHost) opts.storeHost(transfer[0]);
+        }
+      },
+      // Node's, with both ports unref'd once listened to (or Node never exits).
+      MessageChannel: class {
+        constructor() {
+          const c = new MessageChannel();
+          this.port1 = c.port1; this.port2 = c.port2;
+          setImmediate(() => { try { c.port1.unref(); c.port2.unref(); } catch (e) { /* ignore */ } });
+        }
+      },
       XMLHttpRequest: class { open() { throw new Error('sync XHR in the sandbox'); } },
       addEventListener(type, fn) { if (type === 'message') rec.windowListeners.push(fn); },
-      postMessage(data) {
-        rec.windowMessages.push(data);
-        // bridge.js: the hook asks for a port to the storage host.
-        if (data && data.source === 'vod-unmuter-page' && data.type === 'getStorePort') setImmediate(() => giveStorePort());
-      },
+      postMessage(data) { rec.windowMessages.push(data); },
     });
   }
-  // What bridge.js does: one end of a MessageChannel to the storage host
-  // (`opts.storeHost(port)`, e.g. src/store/serve.js on a fake IndexedDB),
-  // the other to the page; no host = no port (storage unavailable).
-  const giveStorePort = () => {
-    let ch = null;
-    if (opts.storeHost) {
-      ch = new MessageChannel();
-      opts.storeHost(ch.port1);
-    }
-    for (const fn of rec.windowListeners) fn({ source: global, data: { source: 'vod-unmuter-bridge', type: 'storePort' }, ports: ch ? [ch.port2] : [] });
-    if (ch) { ch.port1.unref(); ch.port2.unref(); } // (after the listeners) don't keep Node alive
-  };
   const ctx = vm.createContext(g);
   const global = vm.runInContext('globalThis', ctx);
   global[kind === 'page' ? 'window' : 'self'] = global;
@@ -110,13 +113,19 @@ export async function sandboxCheck(code, opts = {}) {
   if (!workerCode.endsWith('})();\n' + playerCode)) fail('the player\'s own code must follow the hook');
   const leaked = PAGE_ONLY_NAMES.filter((n) => workerCode.includes(n));
   if (leaked.length) fail(`the player worker's copy contains page-only code: ${leaked.join(', ')}`);
+  // The page started its storage worker, which isn't given the player's hook.
+  const store = page.rec.storeWorker;
+  if (!store) fail('the page did not start its storage worker');
+  const storeCode = await page.rec.blobs.get(store.url).text();
+  if (!storeCode.startsWith('/* __vodUnmuterHooked */') || storeCode.includes('installUnmuteHook') || storeCode.includes('self.__vodUnmuterTab')) fail('the storage worker must run only the storage code');
+  const others = () => page.rec.workers.filter((x) => x !== store);
   // b. A Worker made from a URL gets the hook too; one already hooked is left alone.
   page.run('new Worker("https://www.twitch.tv/player-worker.js")');
-  const wrapped = await page.rec.blobs.get(page.rec.workers[0].url).text();
+  const wrapped = await page.rec.blobs.get(others()[0].url).text();
   if (!wrapped.endsWith('importScripts("https://www.twitch.tv/player-worker.js");')) fail('a Worker from a URL was not wrapped');
   const hookedUrl = page.run('URL.createObjectURL')(blob);
   page.run(`new Worker(${JSON.stringify(hookedUrl)})`);
-  if (page.rec.workers[1].url !== hookedUrl) fail('an already hooked worker was hooked twice');
+  if (others()[1].url !== hookedUrl) fail('an already hooked worker was hooked twice');
 
   const worker = makeSandbox('worker', opts);
   const ownFetch = worker.global.fetch;

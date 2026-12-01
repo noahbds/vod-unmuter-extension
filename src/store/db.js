@@ -1,11 +1,10 @@
-// Storage host (src/store/): runs in the extension's own page (host.html,
-// a hidden frame in twitch.tv pages), so saved audio lives in the
-// extension's storage, not twitch.tv's. See host-entry.js.
+// Storage worker (src/store/): runs in a worker of the twitch.tv page, so
+// saved audio lives in twitch.tv's storage, as in 1.x. See worker-entry.js.
 
 import { scope } from '../shared/scope.js';
 import { log } from './log.js';
 
-// The extension's IndexedDB "vod-unmuter", version 2:
+// IndexedDB "vod-unmuter" (twitch.tv's), version 3:
 //   audio: "<vod folder>|<segment number>" -> record (storage/records.js)
 //   parts: "<vod folder>|<segment number>" -> { bytes }: what each saved part
 //          weighs, so a VOD's totals are added up from it (small, read in one
@@ -15,10 +14,12 @@ import { log } from './log.js';
 //   gone:  { vod, updated, files: { "<quality>/<suffix>": [segment numbers] } }
 //          files Twitch deleted (they never come back): opening the VOD
 //          again skips checking them
-const DB_VERSION = 2;
+//   meta:  "<name>" -> value: what maintenance.js already did
+const DB_VERSION = 3;
 
-// Version 1 (2.0 development builds): counters in `vods`, no `parts`, the
-// deleted files in a separate database.
+// Version 1 is what 1.x made: counters in `vods`, no `parts`, the deleted
+// files in a separate database (merged by maintenance.js, which also
+// converts 1.x's older record formats: neither can wait inside an upgrade).
 function upgrade(db, tx, oldVersion) {
   if (oldVersion < 1) {
     db.createObjectStore('audio');
@@ -42,9 +43,9 @@ function upgrade(db, tx, oldVersion) {
         c.update(meta);
         c.continue();
       };
-      try { scope.indexedDB.deleteDatabase('vod-unmuter-gone'); } catch (e) { /* ignore */ }
     }
   }
+  if (oldVersion < 3) db.createObjectStore('meta');
 }
 
 let dbPromise = null;
@@ -53,7 +54,14 @@ export function openDb() {
     dbPromise = new Promise((resolve, reject) => {
       const req = scope.indexedDB.open('vod-unmuter', DB_VERSION);
       req.onupgradeneeded = (ev) => upgrade(req.result, req.transaction, ev ? ev.oldVersion : 0);
-      req.onsuccess = () => resolve(req.result);
+      // A tab still running an older version holds the database open: the
+      // upgrade waits for it to close (or reload).
+      req.onblocked = () => log('info', 'the saved-audio database is being upgraded: waiting for other Twitch tabs running an older version to close or reload');
+      req.onsuccess = () => {
+        // A newer version wants to upgrade it (another tab): let it.
+        req.result.onversionchange = () => { req.result.close(); dbPromise = null; };
+        resolve(req.result);
+      };
       req.onerror = () => reject(req.error);
     }).catch((e) => { log('warn', 'saving is unavailable: browser storage (IndexedDB) is blocked here, e.g. in a private window', e); return null; });
   }

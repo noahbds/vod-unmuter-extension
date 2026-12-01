@@ -1,27 +1,16 @@
 // Popup: what every section uses.
 export const api = globalThis.browser || globalThis.chrome;
 export const $ = (id) => document.getElementById(id);
-export const BACKUP_URL = api.runtime.getURL('popup/backup.html');
+// The backup page is on twitch.tv, where saved audio is stored.
+export const BACKUP_URL = 'https://www.twitch.tv/robots.txt#vod-unmuter-backup';
 
-// Tells the open Twitch tabs what changed in saved audio (deleted, pinned,
-// imported): their hook updates its VODs (see player/channel-handler.js).
-export async function tellTabs(messages) {
-  if (!messages.length) return;
-  const tabs = await api.tabs.query({ url: ['https://www.twitch.tv/*'] }).catch(() => []);
-  for (const tab of tabs) api.tabs.sendMessage(tab.id, { vu: 'savedChanged', messages }, { frameId: 0 }).catch(() => {});
-}
-
-// What only a Twitch page can do (compress saved audio with its encoder,
-// the player's diagnostic report): ask an open www.twitch.tv tab.
-export async function ask(action, vodKey, extra) {
-  const tabs = await api.tabs.query({ url: ['https://www.twitch.tv/*'] });
-  if (!tabs.length) return { noTab: true };
-  tabs.sort((a, b) => b.active - a.active);
-  for (const tab of tabs) {
-    try {
-      const reply = await api.tabs.sendMessage(tab.id, Object.assign({ vu: 'storage', action, vodKey }, extra || {}), { frameId: 0 });
-      if (reply && !reply.error) return reply;
-    } catch (e) { /* tab not ready: try the next one */ }
-  }
-  return { error: true };
+// Saved audio lives in twitch.tv's own storage: the background passes these
+// requests to a Twitch tab. `open`: with none open, open a small one in the
+// background for it (see extension/menu-relay.js); otherwise answer
+// { noTab }. `action`: list, delete, pin, compress, diag.
+export async function ask(action, extra, open = true) {
+  try {
+    const reply = await api.runtime.sendMessage({ vu: 'menu', open, request: Object.assign({ action }, extra || {}) });
+    return reply || { error: true };
+  } catch (e) { return { error: true }; }
 }

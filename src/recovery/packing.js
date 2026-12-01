@@ -1,7 +1,7 @@
 // Hook module (page and player worker): see src/hook/core.js.
 //
 // How a muted part's sound is stored when saved: packed losslessly (the
-// storage host re-encodes it to AAC later, see store/compress-db.js).
+// storage worker re-encodes it to AAC later, see store/compress-db.js).
 
 import { concat, packetsToAdts, splitAdts } from '../media/adts-muxer.js';
 import { extractMp4Audio, mp4AudioToAdts } from '../media/fragmented-mp4.js';

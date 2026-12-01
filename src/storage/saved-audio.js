@@ -1,7 +1,7 @@
 // Hook module (page and player worker): see src/hook/core.js.
 //
 // Saved audio, as the rest of the hook sees it. The records themselves live
-// in the extension's storage (src/store/saved-db.js), asked through
+// in twitch.tv's storage (src/store/saved-db.js, in the storage worker), asked through
 // storage/client.js; turning a record back into sound happens here.
 
 import { settings } from '../shared/state.js';
@@ -51,9 +51,9 @@ export async function loadRecord(vod, num) {
 export const loadSaved = async (vod, num) => recordToAudio(await loadRecord(vod, num));
 
 export let storageFull = false;
-// The extension's storage is full: said once, not on every write.
+// The browser's storage for twitch.tv is full: said once, not on every write.
 export function noteStorageFull(e) {
-  if (!storageFull) log('warn', 'the extension\'s storage is full: saving stopped', e || '');
+  if (!storageFull) log('warn', 'browser storage for twitch.tv is full: saving stopped', e || '');
   storageFull = true;
 }
 

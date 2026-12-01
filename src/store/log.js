@@ -1,4 +1,4 @@
-// Storage host: its log lines, in the console of the twitch.tv page that
+// Storage worker: its log lines, in the console of the twitch.tv page that
 // holds the frame (Chrome shows them with the page's; Firefox under the
 // frame's own URL).
 import { BADGE_CSS, WHERE_CSS } from '../common/log-style.js';
