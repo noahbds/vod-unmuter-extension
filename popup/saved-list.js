@@ -4,7 +4,7 @@
 import { gql } from '../src/common/twitch.js';
 import { h as el, mb } from '../src/common/dom.js';
 import { storeApi } from '../src/store/api.js';
-import { $, api, BACKUP_URL } from './shared.js';
+import { $, api, BACKUP_URL, tellTabs } from './shared.js';
 
 const sessionStore = api.storage.session || api.storage.local;
 let lastReply = null;
@@ -159,7 +159,7 @@ export function render(reply) {
           }, v.pinned ? '📌' : '📍'),
           el('button', {
             type: 'button', class: 'icon', title: 'Export this VOD to a file', 'aria-label': `Export ${channel}'s VOD`,
-            onclick: () => { api.tabs.create({ url: `${BACKUP_URL}&vod=${encodeURIComponent(v.vod)}` }); window.close(); },
+            onclick: () => { api.tabs.create({ url: `${BACKUP_URL}#vod=${encodeURIComponent(v.vod)}` }); window.close(); },
           }, '⤓'),
           el('button', {
             type: 'button', class: 'icon', title: 'Delete this saved audio', 'aria-label': `Delete saved audio for ${channel}`,
@@ -208,8 +208,7 @@ async function change(what, vodKeys, pinned) {
     for (const vod of vodKeys) await storeApi.updateVodInfo(vod, { pinned: !!pinned });
     messages = vodKeys.map((vodKey) => ({ type: 'pinState', vodKey, pinned: !!pinned }));
   }
-  const tabs = await api.tabs.query({ url: ['https://www.twitch.tv/*'] }).catch(() => []);
-  for (const tab of tabs) api.tabs.sendMessage(tab.id, { vu: 'savedChanged', messages }, { frameId: 0 }).catch(() => {});
+  await tellTabs(messages);
   return readList();
 }
 

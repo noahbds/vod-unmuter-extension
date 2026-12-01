@@ -5,8 +5,8 @@
 import vm from 'node:vm';
 
 // What the page exposes, used by ui.js, bridge.js (through the page) and the tests.
-export const STORE_API = ['list', 'remove', 'removeMany', 'expire', 'exportSaved', 'importSaved', 'readBackupHeader', 'clearGone', 'compressSaved', 'pin'];
-export const DEBUG_API = ['jobs', 'renditions', 'scanTs', 'extractAudio', 'spliceAudio', 'listSaved', 'loadRecord', 'recordToAudio', 'muxAdts', 'splitAdts', 'packetsToAdts', 'encoderDelay'];
+export const STORE_API = ['list', 'remove', 'removeMany', 'expire', 'clearGone', 'compressSaved', 'pin'];
+export const DEBUG_API = ['jobs', 'renditions', 'scanTs', 'extractAudio', 'spliceAudio', 'listSaved', 'loadRecord', 'recordToAudio', 'muxAdts', 'splitAdts', 'packetsToAdts'];
 // Functions that only exist in the page's modules (src/page/): the player
 // worker's copy must not contain them.
 const PAGE_ONLY_NAMES = ['autoSave', 'hookPlayerWorkers', 'startPageBridge', 'startStoreRelay', 'startMigration'];

@@ -10,6 +10,12 @@ In progress (see PLAN-2.0.md).
   `unlimitedStorage` permission), and 1.x's saves move over by themselves
   right after the update (in a background Twitch tab that closes when done),
   converted to the current format on the way.
+- **Compression no longer runs in Twitch's video player.** Re-encoding saved
+  audio to AAC happens in the extension's own page, next to the storage, so
+  it doesn't compete with playback.
+- **The backup page is the extension's own page** instead of
+  `twitch.tv/robots.txt`: export, import and compression work without a
+  Twitch tab.
 - **The menu works without a Twitch tab.** The saved list is read directly,
   so delete, pin and channel suggestions work with no Twitch tab open.
 

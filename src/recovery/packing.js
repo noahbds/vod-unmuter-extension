@@ -1,10 +1,10 @@
 // Hook module (page and player worker): see src/hook/core.js.
 //
-// How a muted part's sound is stored: packed losslessly, or re-encoded to AAC.
+// How a muted part's sound is stored when saved: packed losslessly (the
+// storage host re-encodes it to AAC later, see store/compress-db.js).
 
-import { concat, adtsInfo, packetsToAdts, splitAdts } from '../media/adts-muxer.js';
+import { concat, packetsToAdts, splitAdts } from '../media/adts-muxer.js';
 import { extractMp4Audio, mp4AudioToAdts } from '../media/fragmented-mp4.js';
-import { decodeFrames, encoderDelay, reencode } from '../media/aac-compression.js';
 import { deflate } from '../media/deflate.js';
 import { loadInit } from './probe-resolver.js';
 
@@ -35,24 +35,4 @@ export async function mp4Frames(job, bytes, dir) {
   const audio = init && extractMp4Audio(bytes, init);
   const frames = audio && mp4AudioToAdts(audio);
   return frames ? { frames, pts: Math.round((audio.start * 90000) / audio.timescale) } : null;
-}
-
-// The AAC frames of a saved part's sound and what re-encoding them to `kbps`
-// needs, or null when this browser can't.
-export async function aacInput(audio, kbps) {
-  const frames = splitAdts(packetsToAdts(audio.packets));
-  const info = frames.length && adtsInfo(frames[0]);
-  const delay = info ? await encoderDelay(info, kbps) : null;
-  return delay === null ? null : { frames, info, delay };
-}
-
-// Re-encodes it, joined seamlessly to `lead` (the last frames of the part
-// before it): a saved record, or null.
-export async function reencodeSaved(audio, input, lead, kbps) {
-  const { frames, info, delay } = input;
-  const pcm = await decodeFrames(lead.concat(frames), info);
-  const skip = lead.length * 1024;
-  const data = await reencode(lead.length ? pcm.map((c) => c.subarray(0, skip)) : null,
-    pcm.map((c) => c.subarray(skip)), info, kbps, delay, frames.length);
-  return data ? { fmt: 'aac', type: 0x0f, pts: audio.pts, kbps, data } : null;
 }

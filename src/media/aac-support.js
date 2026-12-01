@@ -1,0 +1,11 @@
+// Hook module (page and player worker): see src/hook/core.js.
+//
+// Can this browser make AAC at all? (Firefox can't.) Told to the UI, so it
+// doesn't promise compressed saves that won't happen. (Compressing itself
+// happens in the storage host: src/store/compress-db.js.)
+import { canEncodeAac } from './aac-config.js';
+
+export let aacSupported = null;
+(async () => {
+  try { aacSupported = await canEncodeAac(); } catch (e) { aacSupported = false; }
+})();

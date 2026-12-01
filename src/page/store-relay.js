@@ -18,7 +18,8 @@ export function startStoreRelay() {
     const d = ev.data;
     if (!d || !d.from || typeof d.id !== 'number' || typeof d.fn !== 'string') return;
     let reply;
-    try { reply = { to: d.from, id: d.id, result: await callStore(d.fn, d.args) }; } catch (e) { reply = { to: d.from, id: d.id, error: String((e && e.message) || e), name: e && e.name }; }
+    const progress = (done, total) => { try { ch.postMessage({ to: d.from, id: d.id, progress: [done, total] }); } catch (e) { /* ignore */ } };
+    try { reply = { to: d.from, id: d.id, result: await callStore(d.fn, d.args, progress) }; } catch (e) { reply = { to: d.from, id: d.id, error: String((e && e.message) || e), name: e && e.name }; }
     try { ch.postMessage(reply); } catch (e) { ch.postMessage({ to: d.from, id: d.id, error: 'could not send the answer' }); }
   });
 }

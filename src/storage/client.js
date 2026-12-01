@@ -14,7 +14,7 @@ import { log } from '../shared/logger.js';
 
 const WAIT_MS = 6000;        // longest wait for the host to be connected
 const TIMEOUT_MS = 20000;    // a request nobody answered (frame removed, page gone)
-const LONG = new Set(['exportSaved', 'importSaved', 'readBackupHeader']); // big files: no time limit
+const LONG = new Set(['exportSaved', 'importSaved', 'readBackupHeader', 'compressVod', 'compressVods']); // big files, compression: no time limit
 
 export const STORE_CHANNEL = 'vod-unmuter-store:' + TAB;
 

@@ -259,7 +259,8 @@ function savedSection() {
         link('Delete saved audio for this VOD', 'deleteSaved'),
         h('button', { class: 'vu-link', onclick: (e) => {
           e.stopPropagation();
-          window.open(`https://www.twitch.tv/robots.txt#vod-unmuter-backup&vod=${encodeURIComponent(state.vodKey)}`, '_blank', 'noopener');
+          // The backup page is the extension's own (popup/backup.html): bridge.js asks the background to open it.
+          window.postMessage({ source: 'vod-unmuter-page', type: 'openBackup', vod: state.vodKey }, location.origin);
         } }, 'Export to a file')) : null,
     ];
   }

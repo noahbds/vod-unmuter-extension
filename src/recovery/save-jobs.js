@@ -8,7 +8,9 @@ import { fileLabel, fmtTime, isBehind, isMiss, jobName, notAhead, partName, POSI
 import { known, realFetch, saveMode, savingOn, settings } from '../shared/state.js';
 import { log } from '../shared/logger.js';
 import { extractAudio } from '../media/transport-stream.js';
-import { aacSupported, KBPS } from '../media/aac-compression.js';
+import { concat, packetsToAdts, splitAdts } from '../media/adts-muxer.js';
+import { KBPS } from '../media/aac-config.js';
+import { aacSupported } from '../media/aac-support.js';
 import { recBytes } from '../storage/records.js';
 import { markMissing } from '../storage/gone-cache.js';
 import { deleteSavedSegments, makeRoom, putRecord } from '../storage/saved-audio.js';
@@ -72,6 +74,32 @@ export function storageFullFor(vod) {
   for (const j of jobs) if (j.vodKey === vod) { j.limitReached = true; j.storageFull = true; scheduleResult(j); }
 }
 
+// The end (last 8 AAC frames, a few KB) of segment num-1, which plays
+// normally (it isn't muted), so it is still on Twitch: saved with the first
+// part of a muted stretch, so that compressing it later (in the storage
+// host, without network) joins seamlessly. null when no quality has it.
+async function fetchLead(job, num) {
+  for (const dir of saveDirs(job)) {
+    try {
+      const ext = await renditionExt(job, dir);
+      const r = await realFetch.call(scope, job.vodBase + dir + '/' + (num - 1) + ext);
+      if (!r.ok) continue;
+      const bytes = new Uint8Array(await r.arrayBuffer());
+      let frames = null;
+      if (ext === '.mp4') {
+        const got = await mp4Frames(job, bytes, dir);
+        frames = got && got.frames;
+      } else {
+        const audio = extractAudio(bytes);
+        frames = audio && splitAdts(packetsToAdts(audio.packets));
+      }
+      if (frames && frames.length) return concat(frames.slice(-8));
+    } catch (e) { /* try the next quality */ }
+  }
+  return null;
+}
+const startsStretch = (job, num) => !((job.byNum && job.byNum.has(num - 1)) || job.segs.some((s) => s.num === num - 1));
+
 // `dir`: the quality `bytes` were downloaded from (MP4 files need its init
 // file to find the sound).
 export async function saveFromBytes(seg, bytes, dir, isMp4) {
@@ -88,9 +116,11 @@ export async function saveFromBytes(seg, bytes, dir, isMp4) {
     if (!audio) return;
     pack = () => packLossless(audio);
   }
+  const lead = startsStretch(job, seg.num) ? await fetchLead(job, seg.num) : null;
   const info = await serially(async () => {
     if (job.limitReached || job.saved.has(seg.num)) return null;
     const rec = await pack();
+    if (lead) rec.lead = lead;
     if (!(await makeRoom(job, recBytes(rec)))) {
       job.limitReached = true;
       scheduleResult(job);

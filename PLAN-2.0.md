@@ -299,7 +299,36 @@ Every Twitch tab gets every message on the `vod-unmuter` channel and filters by 
 
 ---
 
-## Phase 6 — 2.0 features (after the refactor)
+## Phase 6 — Storage v2 (still 2.0.0: no released version uses the extension's storage yet)
+
+Owning the storage (5.1), and converting 1.x's data on the way in, means its layout can be redesigned now without any compatibility cost.
+
+**Status (branch `v2-esbuild`): 6.1–6.3 done.**
+- 6.1: `store/db.js` version 2 (`audio`, `parts`, `vods`, `gone`), with an upgrade from version 1 (checked once in Chrome: parts filled, counters dropped, pin kept). `saved-db.js` adds totals up in `listSaved` and `putRecord`; no write keeps counters any more.
+- 6.2: `media/aac-encode.js` (WebCodecs, no hook state) is used by `store/compress-db.js` (`compressVod`, `compressVods`, with progress through the port and the worker relay). `recovery/compress-jobs.js` is now about 80 lines of queueing, progress and logging. `recovery/save-jobs.js` `fetchLead()` stores `lead` (last 8 ADTS frames of the part before) with the first part of each stretch. `media/aac-support.js` keeps the hook's "AAC available?" flag; `KBPS` lives in `aac-config.js`. New browser suite `compress`: all parts AAC 96 kbps, stretch starts carry `lead`, totals follow.
+- 6.3: `popup/backup.html` + `backup.js` (applies backup settings itself; compresses in the page). The panel's "Export to a file" asks the background to open it (`openBackup`). Removed: `ui/backup-page.js`, the page's export/import API, bridge.js `applyBackupSettings`. The UI bundle went from 68 to 57 KB.
+
+### 6.1 One database, computed totals
+- One IndexedDB `vod-unmuter` (version 2) on the extension's origin:
+  - `audio`: `"<vod>|<num>"` → record (`adts` / `aac`)
+  - `parts`: `"<vod>|<num>"` → `{ bytes }`
+  - `vods`: VOD metadata only (channel, title, vodId, streamedAt, savedAt, pinned, behind, muted, restorable)
+  - `gone`: the deleted-files cache, which was a separate database
+- `segments` and `bytes` are no longer counters updated by every write, delete and import (`putRecord`, `deleteSavedSegments`, `addRecords` all did read-modify-write on them). `listSaved` adds them up from `parts`, which is small and read in one `getAll`.
+- Upgrade from version 1 (2.0 development builds only): fill `parts` from `audio`, strip the counters from `vods`, delete the separate `vod-unmuter-gone` database.
+
+### 6.2 Compression in the storage page
+- Re-encoding to AAC moves from the player worker (where it competed with Twitch's player; see 5.2) to the storage page. It's an extension page and has WebCodecs (Chrome; Firefox has no AAC encoder either way).
+- A seamless join needs the end of the part before each muted stretch. That part isn't muted, so it isn't saved, and the 1.x code downloaded it at compression time. Now it's downloaded once when saving (`lead`: the last 8 ADTS frames, a few KB, stored in the record), so compression needs no network and can run anywhere the storage is.
+- The hook asks `compressVod(vodKey, kbps)` with progress; the popup and backup page ask `compressVods(vodKeys, kbps)`.
+
+### 6.3 Backup page as an extension page
+- `popup/backup.html` replaces `twitch.tv/robots.txt#vod-unmuter-backup`. It reads and writes the storage directly, compresses there, applies backup settings straight to `storage.sync`, and needs no Twitch tab.
+- Removes `ui/backup-page.js` from the in-player UI bundle, the page's export/import API, and bridge.js's `applyBackupSettings`.
+
+---
+
+## Phase 7 — 2.0 features (after the refactor)
 
 Candidates from the review, in suggested order:
 1. Auto-save followed channels (read follows via GQL with the user's own Twitch login).

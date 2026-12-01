@@ -5,7 +5,7 @@
 
 import { ALL_GONE_AFTER_H, parseVodKey, PLAYING_MS, prettyQuality } from '../shared/constants.js';
 import { INSTANCE, post, settings } from '../shared/state.js';
-import { aacSupported } from '../media/aac-compression.js';
+import { aacSupported } from '../media/aac-support.js';
 import { allDirs } from './probe-resolver.js';
 import { isCurrent } from './recovery-state.js';
 

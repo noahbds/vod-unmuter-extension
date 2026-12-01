@@ -1,8 +1,9 @@
 // Storage host: saved audio. Every function here is called by the hook
 // through the host's port (see api.js), so arguments and results are plain
-// data: no callbacks, no job objects.
-//   audio: "<vod folder>|<segment number>" -> record (see storage/records.js)
-//   vods:  { vod, channel, streamedAt, savedAt, segments, bytes, ... }
+// data: no callbacks, no job objects. Layout: see db.js.
+//
+// A VOD's `segments` and `bytes` are added up from `parts` when read, never
+// stored: no write has to keep counters right.
 import { log } from './log.js';
 import { audioRange, idb } from './db.js';
 import { expireGone } from './gone-db.js';
@@ -14,11 +15,30 @@ let cachedTotalAt = 0;
 export function invalidateSavedTotal() { cachedTotalBytes = null; cachedTotalAt = 0; }
 
 const isQuota = (e) => !!e && e.name === 'QuotaExceededError';
+const vodOf = (key) => String(key).slice(0, String(key).lastIndexOf('|'));
+const sum = (parts) => parts.reduce((n, p) => n + ((p && p.bytes) || 0), 0);
+
+// A new VOD's record, from what is known about it (`m`: a 1.x or backup
+// record, or nothing).
+function newVod(vod, m = {}) {
+  const info = vodInfo(vod);
+  return mergeInfo({ vod, channel: m.channel || info.channel, streamedAt: m.streamedAt || info.streamedAt, savedAt: Date.now() }, m);
+}
+
+// What a VOD's record keeps from another copy of it (backup, 1.x storage).
+function mergeInfo(info, m) {
+  if (m.vodId && !info.vodId) info.vodId = m.vodId;
+  if (m.title && !info.title) info.title = m.title;
+  if (m.pinned) info.pinned = true;
+  if (m.muted && !info.muted) { info.muted = m.muted; info.restorable = m.restorable || 0; }
+  if (typeof m.behind === 'number' && !(info.behind >= m.behind)) info.behind = m.behind;
+  return info;
+}
 
 export async function loadSavedNums(vod) {
   try {
-    const keys = await idb('audio', 'readonly', (audio, out) => {
-      const r = audio.getAllKeys(audioRange(vod));
+    const keys = await idb('parts', 'readonly', (parts, out) => {
+      const r = parts.getAllKeys(audioRange(vod));
       r.onsuccess = () => { out.value = r.result; };
     });
     return new Set((keys || []).map((k) => Number(String(k).split('|')[1])));
@@ -34,28 +54,27 @@ export async function loadRecord(vod, num) {
   } catch (e) { return null; }
 }
 
-// Adds a segment (or replaces it, for compression) and keeps the VOD's
-// totals up to date. Returns the VOD's record, null, or { quotaExceeded }
-// when storage is full.
+// Adds a segment (or replaces it, for compression). Returns the VOD's
+// record with its totals, undefined when it was already saved (and not
+// `replace`), or { quotaExceeded } when storage is full.
 export async function putRecord(vod, num, rec, replace) {
   const bytes = recBytes(rec);
+  const key = vod + '|' + num;
   try {
     let delta = 0;
-    const res = await idb(['audio', 'vods'], 'readwrite', (store, vods, out) => {
-      const key = vod + '|' + num;
-      const old = store.get(key);
+    const res = await idb(['audio', 'parts', 'vods'], 'readwrite', (audio, parts, vods, out) => {
+      const old = parts.get(key);
       old.onsuccess = () => {
         if (old.result !== undefined && !replace) return;
-        const before = old.result ? recBytes(old.result) : 0;
-        delta = bytes - before;
-        store.put(rec, key);
+        delta = bytes - (old.result ? old.result.bytes : 0);
+        audio.put(rec, key);
+        parts.put({ bytes }, key);
         const v = vods.get(vod);
         v.onsuccess = () => {
-          const info = v.result || Object.assign({ vod, savedAt: Date.now(), segments: 0, bytes: 0 }, vodInfo(vod));
-          if (!old.result) info.segments++;
-          info.bytes += delta;
-          vods.put(info);
-          out.value = info;
+          const info = v.result || newVod(vod);
+          if (!v.result) vods.put(info);
+          const all = parts.getAll(audioRange(vod));
+          all.onsuccess = () => { out.value = Object.assign({}, info, { segments: all.result.length, bytes: sum(all.result) }); };
         };
       };
     });
@@ -68,54 +87,42 @@ export async function putRecord(vod, num, rec, replace) {
   }
 }
 
-// Removes saved copies in one transaction and keeps the VOD's totals right.
+// Removes saved copies. The VOD's record stays, even with no part left: it
+// remembers the position ("Parts ahead of me").
 export async function deleteSavedSegments(vod, nums) {
   if (!nums || !nums.length) return;
   try {
-    let removedBytes = 0;
-    await idb(['audio', 'vods'], 'readwrite', (audio, vods) => {
-      let remaining = nums.length;
-      let removedCount = 0;
-      const done = () => {
-        if (!removedCount) return;
-        const v = vods.get(vod);
-        v.onsuccess = () => {
-          if (!v.result) return;
-          v.result.segments = Math.max(0, v.result.segments - removedCount);
-          v.result.bytes = Math.max(0, v.result.bytes - removedBytes);
-          vods.put(v.result); // kept even when empty: it remembers the position ("Parts ahead of me")
-        };
-      };
+    let removed = 0;
+    await idb(['audio', 'parts'], 'readwrite', (audio, parts) => {
       for (const num of nums) {
         const key = vod + '|' + num;
-        const old = audio.get(key);
-        old.onsuccess = () => {
-          if (old.result) {
-            audio.delete(key);
-            removedCount++;
-            removedBytes += recBytes(old.result);
-          }
-          if (--remaining === 0) done();
+        const p = parts.get(key);
+        p.onsuccess = () => {
+          if (!p.result) return;
+          removed += p.result.bytes;
+          parts.delete(key);
+          audio.delete(key);
         };
       }
     });
-    if (cachedTotalBytes !== null) cachedTotalBytes = Math.max(0, cachedTotalBytes - removedBytes);
+    if (cachedTotalBytes !== null) cachedTotalBytes = Math.max(0, cachedTotalBytes - removed);
   } catch (e) { log('warn', `could not remove saved copies (${nums.length} part(s)) of VOD ${vod}`, e); }
 }
 
 export async function deleteSavedVods(vodList) {
   if (!vodList || !vodList.length) return;
   invalidateSavedTotal();
-  await idb(['audio', 'vods'], 'readwrite', (audio, vods) => {
+  await idb(['audio', 'parts', 'vods'], 'readwrite', (audio, parts, vods) => {
     for (const vod of vodList) {
       audio.delete(audioRange(vod));
+      parts.delete(audioRange(vod));
       vods.delete(vod);
     }
   });
 }
 
 // Changes fields of a saved VOD's record (not its audio). Returns false
-// when the VOD has nothing saved, { quotaExceeded } when storage is full.
+// when the VOD has no record, { quotaExceeded } when storage is full.
 export async function updateVodInfo(vod, fields) {
   try {
     return await idb('vods', 'readwrite', (vods, out) => {
@@ -133,12 +140,28 @@ export async function updateVodInfo(vod, fields) {
   }
 }
 
-// Saved VODs (records left with no part, which only remember a position,
-// are left out unless `all`).
+// Saved VODs, each with `segments` and `bytes` added up from its parts.
+// (Records with no part, which only remember a position, are left out
+// unless `all`.)
 export async function listSaved(all) {
-  const list = (await idb('vods', 'readonly', (vods, out) => {
-    const r = vods.getAll();
-    r.onsuccess = () => { out.value = r.result; };
+  const list = (await idb(['vods', 'parts'], 'readonly', (vods, parts, out) => {
+    const v = vods.getAll();
+    const k = parts.getAllKeys();
+    const p = parts.getAll();
+    p.onsuccess = () => {
+      const totals = new Map(); // vod -> { segments, bytes }
+      k.result.forEach((key, i) => {
+        const vod = vodOf(key);
+        const t = totals.get(vod) || { segments: 0, bytes: 0 };
+        t.segments++;
+        t.bytes += p.result[i].bytes;
+        totals.set(vod, t);
+      });
+      const known = new Set(v.result.map((x) => x.vod));
+      // Parts with no VOD record (shouldn't happen): listed, so they can be deleted.
+      const orphans = [...totals.keys()].filter((vod) => !known.has(vod)).map((vod) => Object.assign(vodInfo(vod), { vod, savedAt: 0 }));
+      out.value = v.result.concat(orphans).map((x) => Object.assign(x, totals.get(x.vod) || { segments: 0, bytes: 0 }));
+    };
   })) || [];
   return all ? list : list.filter((v) => v.segments > 0);
 }
@@ -192,36 +215,23 @@ export async function addRecords(batch, vodMeta) {
   }));
   const touched = new Set();
   try {
-    await idb(['audio', 'vods'], 'readwrite', (audio, vods) => {
-      const totals = new Map(); // vod -> { segments, bytes } added in this batch
+    await idb(['audio', 'parts', 'vods'], 'readwrite', (audio, parts, vods) => {
       let pendingChecks = batch.length;
       const finish = () => {
-        for (const [vod, add] of totals) {
+        for (const vod of touched) {
           const r = vods.get(vod);
-          r.onsuccess = () => {
-            const m = meta.get(vod) || {};
-            const info = r.result || Object.assign(vodInfo(vod), {
-              channel: m.channel || vodInfo(vod).channel, streamedAt: m.streamedAt || vodInfo(vod).streamedAt,
-              vod, savedAt: Date.now(), segments: 0, bytes: 0, // "saved" = imported now, so it isn't expired at once
-            });
-            mergeInfo(info, m);
-            info.segments += add.segments;
-            info.bytes += add.bytes;
-            vods.put(info);
-          };
+          r.onsuccess = () => vods.put(r.result ? mergeInfo(r.result, meta.get(vod) || {}) : newVod(vod, meta.get(vod)));
         }
       };
       for (const item of batch) {
-        const k = audio.getKey(item.key);
+        const k = parts.getKey(item.key);
         k.onsuccess = () => {
           if (k.result === undefined) {
+            const bytes = recBytes(item.rec);
             audio.put(item.rec, item.key);
-            if (!totals.has(item.vod)) totals.set(item.vod, { segments: 0, bytes: 0 });
-            const t = totals.get(item.vod);
-            t.segments++;
-            t.bytes += recBytes(item.rec);
+            parts.put({ bytes }, item.key);
             out.added++;
-            out.bytes += recBytes(item.rec);
+            out.bytes += bytes;
           } else out.skipped++;
           touched.add(item.vod);
           if (--pendingChecks === 0) finish();
@@ -237,18 +247,9 @@ export async function addRecords(batch, vodMeta) {
   return out;
 }
 
-// What a VOD's record keeps from another copy of it (backup, 1.x storage).
-function mergeInfo(info, m) {
-  if (m.vodId && !info.vodId) info.vodId = m.vodId;
-  if (m.title && !info.title) info.title = m.title;
-  if (m.pinned) info.pinned = true;
-  if (m.muted && !info.muted) { info.muted = m.muted; info.restorable = m.restorable || 0; }
-  if (typeof m.behind === 'number' && !(info.behind >= m.behind)) info.behind = m.behind;
-}
-
 // 1.x's VOD records, before their audio is added: creates the ones this
-// storage doesn't have yet (with no part counted, so addRecords counts them
-// right), and merges the others.
+// storage doesn't have yet (metadata only: totals come from the parts), and
+// merges the others.
 export async function mergeVods(list) {
   if (!list.length) return;
   await idb('vods', 'readwrite', (vods) => {
@@ -256,9 +257,9 @@ export async function mergeVods(list) {
       if (!m || typeof m.vod !== 'string') continue;
       const r = vods.get(m.vod);
       r.onsuccess = () => {
-        const info = r.result || Object.assign({}, m, { segments: 0, bytes: 0 });
-        if (r.result) mergeInfo(info, m);
-        vods.put(info);
+        if (r.result) { vods.put(mergeInfo(r.result, m)); return; }
+        const { segments, bytes, ...rest } = m; // eslint-disable-line no-unused-vars
+        vods.put(Object.assign(newVod(m.vod, m), rest));
       };
     }
   });

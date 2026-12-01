@@ -3,7 +3,7 @@
 import { AHEAD_MIN_PLAY, jobName } from '../shared/constants.js';
 import { channel, IS_PAGE, mp4Dirs, ORIGIN, post, renditions, RESTRICTED, saveMode, settings, TAB, updateSettings, vodIdsByBase, WHERE } from '../shared/state.js';
 import { log, logLines } from '../shared/logger.js';
-import { aacSupported } from '../media/aac-compression.js';
+import { aacSupported } from '../media/aac-support.js';
 import { callStore, storeStatus } from '../storage/client.js';
 import { deleteSavedVod, expireSaved, invalidateSavedTotal, loadSavedNums, storageFull, updateVodInfo } from '../storage/saved-audio.js';
 import { setResult } from '../recovery/probe-resolver.js';

@@ -255,8 +255,9 @@ extension.
 ### Backup and moving to another browser
 
 Saved audio exists only in this browser, and it's the only copy left once
-Twitch deletes the originals. **Back up…** in the popup opens a page on
-twitch.tv where you can:
+Twitch deletes the originals. **Back up…** in the popup (or *Export to a
+file* in the counter's panel) opens the extension's backup page, where you
+can:
 
 - **Export:** pick VODs and download them as one `.vodunmuter` file (same size
   as in storage, e.g. 31 MB for 253 segments).
@@ -264,9 +265,11 @@ twitch.tv where you can:
   (Chrome ↔ Firefox works). Segments already saved are kept as they are.
   Imported VODs count as saved on the import day for *Delete saved audio
   after*. VODs open in other tabs use the imported sound right away.
+- **Compress lossless saves:** re-encode them to your *Saved quality*
+  (Chrome; Firefox has no AAC encoder).
 
-The page is `https://www.twitch.tv/robots.txt#vod-unmuter-backup`: it has to be
-on twitch.tv because that's where the audio is stored.
+It works without a Twitch tab: it's the extension's own page, next to the
+saved audio.
 
 ---
 
@@ -561,21 +564,22 @@ src/hook/              Bundle entries of src/hook.js, which runs in the page
                        cache (asks src/store/)
 src/store/             The storage host: host.html, a hidden extension page in
                        www.twitch.tv tabs, owns the IndexedDB (saved audio,
-                       deleted files, backups); the popup uses it directly
+                       deleted files, backups, compression to AAC); the popup
+                       and the backup page use it directly
   recovery/            checking muted parts, what the UI is told, saving
   player/              playlist and segment requests, channel messages
   page/                page only, never in the worker: backups, auto-save,
                        getting the hook into the player's worker, the page's
                        side of bridge.js
   ui/                  src/ui.js (entry.js): counter, panel, seek bar colors,
-                       hover details, backup page
+                       hover details
 src/extension/         bridge.js: passes settings, popup and auto-save requests
                        to the page; background.js: auto-save timer, finds recent
                        VODs, picks a Twitch tab
 src/common/            Shared by every part: settings defaults, Twitch API,
                        DOM helpers, log style
-popup/                 Settings, saved-audio manager, first-run page, shared
-                       channel input helper (channel-form.js)
+popup/                 Settings, saved-audio manager, backup page (backup.html),
+                       first-run page, shared channel input helper
 icons/                 Extension icons (16, 32, 48, 128 px)
 art/                   Logo sources (SVG), 512 px logo, store images (1280x800,
                        440x280); original-*: alternative logo without Twitch's shape

@@ -1,8 +1,9 @@
-// Hook module (page and player worker): see src/hook/core.js.
+// Used by the storage host (src/store/compress-db.js), which compresses
+// saved audio. No state but a cache of measured encoder delays.
 
 import { scope } from '../shared/scope.js';
-import { canEncodeAac, pickAacConfig } from './aac-config.js';
-import { log } from '../shared/logger.js';
+import { pickAacConfig } from './aac-config.js';
+export { KBPS } from './aac-config.js';
 import { concat, wrapAdts } from './adts-muxer.js';
 
 
@@ -11,14 +12,7 @@ import { concat, wrapAdts } from './adts-muxer.js';
 // segment in front of it and then cut exactly at its own start: AAC
 // encoders add ~44 ms of silence at the start of every encode, which
 // would otherwise leave a gap every 10 seconds.
-export const KBPS = { high: 96, small: 64 };
 const delays = new Map(); // "rate|channels|kbps" -> encoder delay in samples, or null
-// Can this browser make AAC at all? (Firefox can't.) Told to the UI, so it
-// doesn't promise compressed saves that won't happen.
-export let aacSupported = null;
-(async () => {
-  try { aacSupported = await canEncodeAac(); } catch (e) { aacSupported = false; }
-})();
 
 export async function decodeFrames(frames, info) {
   const out = Array.from({ length: info.channels }, () => []);
@@ -77,6 +71,7 @@ async function encodePcm(chans, info, kbps) {
 
 // The encoder's start-up delay differs between systems (2112 samples on
 // macOS): measure it once by encoding noise and finding where it lands.
+// null: this browser has no AAC encoder (Firefox).
 export async function encoderDelay(info, kbps) {
   const key = info.sampleRate + '|' + info.channels + '|' + kbps;
   if (delays.has(key)) return delays.get(key);
@@ -108,7 +103,6 @@ export async function encoderDelay(info, kbps) {
     }
   } catch (e) { delay = null; }
   delays.set(key, delay);
-  if (delay === null) log('info', 'this browser has no AAC encoder: saved audio stays lossless (1.1 to 2.4 MB per muted minute)');
   return delay;
 }
 

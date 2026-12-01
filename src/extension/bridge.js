@@ -6,7 +6,7 @@
 //  - relay the popup's requests that need the page (compress saved audio,
 //    diagnostic report) and tell the page what the popup changed;
 //  - run auto-saves asked for by the background script (background.js).
-import { DEFAULTS, SETTING_KEYS } from '../common/settings.js';
+import { DEFAULTS } from '../common/settings.js';
 import { BADGE_CSS, WHERE_CSS } from '../common/log-style.js';
 
 const api = globalThis.browser || globalThis.chrome;
@@ -28,26 +28,12 @@ async function addAutoChannel(login) {
   try { await api.runtime.sendMessage({ vu: 'autoCheckNow' }); } catch (e) { /* background asleep */ }
 }
 
-async function applyBackupSettings(incoming, channels) {
-  const patch = {};
-  if (incoming && typeof incoming === 'object') {
-    for (const k of SETTING_KEYS) if (k in incoming) patch[k] = incoming[k];
-  }
-  if (Array.isArray(channels) && channels.length) {
-    const valid = channels.map((c) => String(c || '').toLowerCase()).filter((c) => /^[a-z0-9_]{2,25}$/.test(c));
-    if (valid.length) {
-      const { autoChannels } = await api.storage.sync.get({ autoChannels: [] });
-      patch.autoChannels = [...new Set(autoChannels.concat(valid))];
-    }
-  }
-  if (Object.keys(patch).length) await api.storage.sync.set(patch);
-}
 
 window.addEventListener('message', (ev) => {
   if (ev.source !== window || !ev.data || ev.data.source !== 'vod-unmuter-page') return;
   if (ev.data.type === 'getSettings') send();
   if (ev.data.type === 'addAutoChannel' && typeof ev.data.login === 'string') addAutoChannel(ev.data.login.toLowerCase());
-  if (ev.data.type === 'applyBackupSettings' && window === window.top) applyBackupSettings(ev.data.settings, ev.data.autoChannels);
+  if (ev.data.type === 'openBackup' && window === window.top) api.runtime.sendMessage({ vu: 'openBackup', vod: typeof ev.data.vod === 'string' ? ev.data.vod : '' }).catch(() => {});
   if (ev.data.type === 'getStorePort') giveStorePort();
   // The move of 1.x's saved audio (page/migrate.js) finished: the background
   // may be waiting for it (extension/migration.js).

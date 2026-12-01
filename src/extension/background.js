@@ -140,6 +140,8 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.vu === 'autosaveDone') { recordResult(msg.result); return undefined; }
   if (msg.vu === 'autosaveFinished') { finished(sender); return undefined; }
   if (msg.vu === 'autoCheckNow') { check(true).then(sendResponse); return true; }
+  // The in-player panel's "Export to a file": the backup page, with that VOD picked.
+  if (msg.vu === 'openBackup') { api.tabs.create({ url: api.runtime.getURL('popup/backup.html') + (msg.vod ? '#vod=' + encodeURIComponent(msg.vod) : '') }).catch(() => {}); return undefined; }
   if (msg.vu === 'migrated') { migrationReported(msg.result).catch(() => {}); return undefined; }
   return undefined;
 });

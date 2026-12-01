@@ -4,6 +4,9 @@
 // AAC encoder: there, saved audio stays lossless.
 import { scope } from '../shared/scope.js';
 
+// Bitrates of the "High" and "Small" saved qualities ("Original" = lossless).
+export const KBPS = { high: 96, small: 64 };
+
 const codecsAvailable = () => typeof scope.AudioEncoder === 'function' && typeof scope.AudioDecoder === 'function';
 
 // Picks 'adts' AAC output when supported, else raw 'aac' output (wrapped with

@@ -1,8 +1,8 @@
-// Storage host: the files Twitch deleted, per VOD (see storage/gone-cache.js,
-// which keeps the hook's side of it).
+// Storage host: the files Twitch deleted, per VOD (the `gone` store, see
+// db.js; storage/gone-cache.js keeps the hook's side of it).
 //   gone: { vod, updated, files: { "<quality>/<suffix>": [segment numbers] } }
 import { log } from './log.js';
-import { goneTx } from './db.js';
+import { idb } from './db.js';
 
 const GONE_KEEP_DAYS = 90;
 
@@ -10,7 +10,7 @@ const GONE_KEEP_DAYS = 90;
 export async function goneAdd(batch) {
   if (!batch || !batch.length) return;
   try {
-    await goneTx('readwrite', (store) => {
+    await idb('gone', 'readwrite', (store) => {
       for (const [vod, files] of batch) {
         const r = store.get(vod);
         r.onsuccess = () => {
@@ -30,7 +30,7 @@ export async function goneAdd(batch) {
 
 export async function goneGet(vod) {
   try {
-    return await goneTx('readonly', (store, out) => {
+    return await idb('gone', 'readonly', (store, out) => {
       const r = store.get(vod);
       r.onsuccess = () => { out.value = r.result; };
     });
@@ -45,14 +45,14 @@ export async function goneMerge(records) {
 
 export async function clearGone(vod) {
   try {
-    await goneTx('readwrite', (store) => { if (vod) store.delete(vod); else store.clear(); });
+    await idb('gone', 'readwrite', (store) => { if (vod) store.delete(vod); else store.clear(); });
   } catch (e) { /* ignore */ }
 }
 
 export async function expireGone() {
   const limit = Date.now() - GONE_KEEP_DAYS * 864e5;
   try {
-    await goneTx('readwrite', (store) => {
+    await idb('gone', 'readwrite', (store) => {
       const r = store.openCursor();
       r.onsuccess = () => {
         const c = r.result;

@@ -48,6 +48,7 @@ const SCRIPTS = {
   'src/bridge.js': 'src/extension/bridge.js',
   'popup/popup.js': 'popup/popup.js',
   'popup/welcome.js': 'popup/welcome.js',
+  'popup/backup.js': 'popup/backup.js',
   'src/store/host.js': 'src/store/host-entry.js',
 };
 

@@ -13,7 +13,7 @@ import { renditions } from '../shared/state.js';
 import '../shared/logger.js';
 import { extractAudio, scanTs, spliceAudio } from '../media/transport-stream.js';
 import { muxAdts, packetsToAdts, splitAdts } from '../media/adts-muxer.js';
-import { encoderDelay } from '../media/aac-compression.js';
+import '../media/aac-support.js';
 import { adtsToMp4Audio, extractMp4Audio, mp4AudioToAdts, readMp4Init, spliceMp4Audio } from '../media/fragmented-mp4.js';
 import '../storage/client.js';
 import '../storage/gone-cache.js';
@@ -29,4 +29,4 @@ import '../player/playlist-handler.js';
 import '../player/channel-handler.js';
 import '../player/segment-handler.js';
 
-scope.__vodUnmuterDebug = { jobs, renditions, scanTs, extractAudio, spliceAudio, readMp4Init, extractMp4Audio, spliceMp4Audio, mp4AudioToAdts, adtsToMp4Audio, recordToFrames, listSaved, loadRecord, recordToAudio, muxAdts, splitAdts, packetsToAdts, encoderDelay };
+scope.__vodUnmuterDebug = { jobs, renditions, scanTs, extractAudio, spliceAudio, readMp4Init, extractMp4Audio, spliceMp4Audio, mp4AudioToAdts, adtsToMp4Audio, recordToFrames, listSaved, loadRecord, recordToAudio, muxAdts, splitAdts, packetsToAdts };
