@@ -12,7 +12,7 @@ import { aacSupported, KBPS } from '../media/aac-compression.js';
 import { recBytes } from '../storage/idb.js';
 import { markMissing } from '../storage/gone-cache.js';
 import { deleteSavedSegments, makeRoom, putRecord } from '../storage/saved-audio.js';
-import { renditionExt, saveDirs, saveLimited, urlFor } from './probe-resolver.js';
+import { backOff, isBusy, renditionExt, saveDirs, saveLimited, urlFor } from './probe-resolver.js';
 import { jobOf, jobs } from './recovery-state.js';
 import { scheduleResult, sendResult } from './ui-report.js';
 import { noteVodTotals, recheckSaved } from './scan-scheduler.js';
@@ -146,6 +146,8 @@ export async function maybeSaveAll(job) {
         if (known.get(url) === false) continue;
         try {
           const r = await realFetch.call(scope, url, { cache: 'no-store' });
+          if (isBusy(r.status)) { await backOff(saveLimited, r, 0); continue; }
+          saveLimited.calm();
           if (!r.ok) { if (isMiss(r.status)) markMissing(url, jobOf(url)); continue; }
           known.set(url, true);
           await saveFromBytes(seg, new Uint8Array(await r.arrayBuffer()), dir, ext === '.mp4');

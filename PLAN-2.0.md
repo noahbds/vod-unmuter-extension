@@ -225,6 +225,12 @@ Saved-audio/backup format readers are **not** candidates (see non-negotiables).
 
 ## Phase 5 — Backend changes
 
+**Status (branch `v2-esbuild`):**
+- **5.1 prototype: GO** for Chrome and Firefox desktop (results under 5.1). Firefox Android is not tested yet. Implementation not started.
+- **5.4 done.** `makeLimiter` has `slowDown()` / `calm()`. Probes and saves halve their concurrency on 429/503 and honour `Retry-After` (max 30 s), with one "Twitch answered 429" info line per 10 s. Unit-tested.
+- **5.3 blocked:** `test/` is gitignored, so GitHub Actions has no `test/twitch-check.cjs` to run. The existing CI also fails on every push since 1.6: the old build's dead-code check read `test/unit`, which isn't on GitHub. The new build drops that check, but CI's `npm run test:unit` step still needs `test/unit` tracked. Needs a decision: track `test/unit`, `test/lib/twitch.cjs` and `test/twitch-check.cjs` (no live VOD fixtures), or drop those CI steps.
+- **5.2 not started** (needs a stutter measurement on real hardware, not headless Chrome).
+
 ### 5.1 Saved audio moves to the extension's own storage (headline of 2.0)
 
 **Problem.** All saved audio lives in **twitch.tv's** IndexedDB ([src/storage/idb.js](src/storage/idb.js): databases `vod-unmuter` and `vod-unmuter-gone`). That has three consequences:
@@ -242,6 +248,15 @@ Saved-audio/backup format readers are **not** candidates (see non-negotiables).
 **What doesn't move.** Downloading originals still happens in the Twitch page or player worker. Twitch's CDN only serves originals to `Origin: https://www.twitch.tv` (see `RESTRICTED` in [shared/state.js](src/shared/state.js)), so auto-save still needs a Twitch tab.
 
 **Migration from 1.x.** On the first 2.0 load of a twitch.tv page, the page reads the old `vod-unmuter` and `vod-unmuter-gone` databases and streams the records to the host in batches. It marks each VOD as migrated and deletes the old database only after every record is confirmed written. If the migration is interrupted, it picks up where it stopped. Keep the 1.x record-format readers (`fmt: adts | deflate | aac` and the old `packets`), and keep `.vodunmuter` import working.
+
+**Prototype results (Dec 2026, Chrome for Testing + Firefox 140+, headless).** A throwaway extension with a hidden `host.html` iframe, a MessageChannel port handed by the isolated content script, 150 records of 200 KB, on `twitch.tv/robots.txt` and `twitch.tv/directory`:
+1. **Unpartitioned: yes.** The background script counts all 150 records the iframe wrote, in both browsers, on both pages.
+2. **Quota:** Chrome extension origin about 560 GB (vs about 10.7 GB for twitch.tv). Firefox: 10 GB either way (`unlimitedStorage` doesn't change `estimate()` there; `persisted()` is false in both).
+3. **CSP: no problem.** The iframe loads on both pages in both browsers.
+4. **Throughput: same.** 150 × 200 KB took 34–113 ms through the iframe vs 18–507 ms straight into twitch.tv's IndexedDB.
+5. **Survives clearing twitch.tv site data (Chrome, CDP `Storage.clearDataForOrigin`):** twitch.tv's own copy went 150 → 0, the extension's stayed at 150.
+
+Still to design: saves happen in the **player worker** (`saveFromBytes`), which can't reach the iframe. Records go worker → page (BroadcastChannel or `postMessage` with transfer) → port → iframe.
 
 **Prototype first (go/no-go).** In Chrome, Firefox desktop and Firefox Android, check:
 1. the iframe's storage is the unpartitioned extension origin, the same database the popup sees;

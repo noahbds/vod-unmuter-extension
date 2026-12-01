@@ -9,23 +9,48 @@ import { jobOf } from './recovery-state.js';
 import { reasonOf } from './ui-report.js';
 
 // ------------------------------------------------------------ probing
+// Runs at most `max` tasks at once, in order. When Twitch says "too many
+// requests" (429) or is overloaded (503), `slowDown()` halves how many run at
+// once; after 20 answers in a row without that, it doubles back up to `max`.
 export function makeLimiter(max) {
-  let active = 0;
+  let active = 0, limit = max, calm = 0;
   const waiting = [];
-  return (task) => new Promise((resolve, reject) => {
-    const run = () => {
+  const next = () => { while (active < limit && waiting.length) waiting.shift()(); };
+  const limited = (task) => new Promise((resolve, reject) => {
+    waiting.push(() => {
       active++;
-      task().then(resolve, reject).finally(() => {
-        active--;
-        const next = waiting.shift();
-        if (next) next();
-      });
-    };
-    if (active < max) run(); else waiting.push(run);
+      task().then(resolve, reject).finally(() => { active--; next(); });
+    });
+    next();
   });
+  limited.slowDown = () => {
+    calm = 0;
+    if (limit <= 1) return false;
+    limit = Math.max(1, Math.floor(limit / 2));
+    return true;
+  };
+  limited.calm = () => {
+    if (limit < max && ++calm >= 20) { limit = Math.min(max, limit * 2); calm = 0; next(); }
+  };
+  limited.limit = () => limit;
+  return limited;
 }
 const limited = makeLimiter(MAX_PARALLEL);
 export const saveLimited = makeLimiter(SAVE_PARALLEL);
+
+// Twitch is rate limiting or overloaded: fewer requests at once, and wait as
+// long as it asks (Retry-After, at most 30 s) before trying again.
+export const isBusy = (status) => status === 429 || status === 503;
+let lastBusyLog = 0;
+export async function backOff(limiter, response, attempt) {
+  const slower = limiter.slowDown();
+  if (Date.now() - lastBusyLog > 10000) {
+    lastBusyLog = Date.now();
+    log('info', `Twitch answered ${response.status} (too busy): ${slower ? `now ${limiter.limit()} request(s) at a time` : 'already one request at a time'}, waiting before trying again`);
+  }
+  const asked = Number(response.headers && response.headers.get('Retry-After'));
+  await sleep(Math.min(30000, asked > 0 ? asked * 1000 : 300 * (attempt + 1))); // same pace as other retries unless Twitch asks for more
+}
 
 // HEAD requests are unreliable on Twitch's CDN (they sometimes fail CORS
 // even for files that exist), so probe with GET and abort the body.
@@ -45,6 +70,11 @@ async function probeOnce(url) {
       ctrl.abort(); // never download the body, found or not
       note.ms += Date.now() - t0;
       note.tries.push(r.status);
+      if (isBusy(r.status)) {
+        await backOff(limited, r, attempt);
+        continue;
+      }
+      limited.calm();
       if (r.ok) { known.set(url, true); return true; }
       if (isMiss(r.status)) { markMissing(url, jobOf(url)); return false; }
     } catch (e) { ctrl.abort(); note.ms += Date.now() - t0; note.tries.push('network error'); /* network hiccup: retry */ }

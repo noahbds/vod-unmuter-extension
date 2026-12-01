@@ -8,6 +8,9 @@ Under the hood:
 - **Real modules, built with esbuild.** The hook, the in-player UI and the
   extension scripts are now bundled by esbuild from ES modules, replacing the
   hand-written "@include" assembler in build.mjs.
+- **Backs off when Twitch is busy.** When Twitch answers "too many requests"
+  (429) or "overloaded" (503), checks and saves send fewer requests at once and
+  wait as long as Twitch asks, then speed back up.
 - **Shared code instead of copies.** Settings defaults, Twitch API calls, DOM
   helpers and the AAC support check each live in one module (`src/common/`,
   `src/media/aac-config.js`), used by the page, the popup and the background.
