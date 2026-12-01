@@ -1,6 +1,7 @@
 // Hook module (page and player worker): see src/hook/core.js.
 
 import { TAG } from './constants.js';
+import { BADGE_CSS, WHERE_CSS } from '../common/log-style.js';
 import { settings, WHERE } from './state.js';
 
 // ---- logging -----------------------------------------------------------
@@ -26,8 +27,6 @@ export const describeArg = (a) => {
   if (a && typeof a === 'object') { try { return JSON.stringify(a); } catch (e) { return String(a); } }
   return String(a);
 };
-const BADGE_CSS = 'color:#fff;background:#9146ff;border-radius:3px;padding:0 4px;font-weight:600';
-const WHERE_CSS = 'color:#9146ff;font-weight:600';
 // %s, not the text itself, in the format: a "%" in the text stays as it is.
 const styled = (where, text, level) => [`%c${TAG}%c %s%c %s`, BADGE_CSS, WHERE_CSS, where, level === 'debug' ? 'color:#888' : '', text];
 

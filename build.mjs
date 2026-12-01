@@ -19,6 +19,9 @@
 //                 bundled first), which must not contain anything from
 //                 src/page/ or src/ui/: checked from esbuild's metafile.
 //   src/ui.js     from src/ui/entry.js.
+//   src/background.js, src/bridge.js   from src/extension/.
+//   popup/popup.js, popup/welcome.js   (they import popup/channel-form.js).
+// Shared code lives in src/common/ (settings, Twitch API, DOM helpers).
 // Each bundle is wrapped in a guard so it runs once per page or worker. The
 // build then boots them in a sandbox (scripts/verify-bundles.mjs) and stops
 // if anything is wrong. Every other file is copied as it is.
@@ -38,9 +41,13 @@ const DIST = path.join(ROOT, 'dist');
 const FILES = ['src', 'popup', 'icons', 'LICENSE']; // everything the extension needs
 const HOOK = 'src/hook.js';
 const UI = 'src/ui.js';
-// Under src/, only these are copied as they are; every other .js file is a
-// module that ends up in a bundle.
-const COPIED_SCRIPTS = ['src/background.js', 'src/bridge.js'];
+// Scripts bundled without a guard: dist path -> entry module.
+const SCRIPTS = {
+  'src/background.js': 'src/extension/background.js',
+  'src/bridge.js': 'src/extension/bridge.js',
+  'popup/popup.js': 'popup/popup.js',
+  'popup/welcome.js': 'popup/welcome.js',
+};
 
 const readText = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
@@ -56,7 +63,8 @@ function listFiles(dir) {
   return out;
 }
 
-const isModule = (rel) => rel.startsWith('src/') && rel.endsWith('.js') && !COPIED_SCRIPTS.includes(rel);
+// Every .js file under src/ and popup/ is a module that ends up in a bundle.
+const isModule = (rel) => /^(src|popup)\//.test(rel) && rel.endsWith('.js');
 
 function sourceFiles() {
   const files = [];
@@ -180,13 +188,20 @@ export async function buildBundles() {
   const hookCode = guard('__vodUnmuterLoaded', `  globalThis.__vodUnmuterHooked = true;\n${page.code}`);
   const ui = await bundle('src/ui/entry.js');
   const uiCode = guard('__vodUnmuterUI', ui.code);
-  return { [HOOK]: hookCode, [UI]: uiCode, workerCode, inputs: { worker: worker.inputs, page: page.inputs, ui: ui.inputs } };
+  const out = { [HOOK]: hookCode, [UI]: uiCode };
+  const inputs = { worker: worker.inputs, page: page.inputs, ui: ui.inputs };
+  for (const [rel, entry] of Object.entries(SCRIPTS)) {
+    const b = await bundle(entry);
+    out[rel] = b.code;
+    inputs[rel] = b.inputs;
+  }
+  return { ...out, workerCode, inputs };
 }
 
 // Every module under src/ must end up in a bundle (a file nothing imports is
 // either dead or forgotten).
 function checkAllBundled(inputs) {
-  const used = new Set([...inputs.worker, ...inputs.page, ...inputs.ui]);
+  const used = new Set(Object.values(inputs).flat());
   const missing = sourceFiles().filter((f) => isModule(f) && !used.has(f));
   if (missing.length) throw new Error(`not in any bundle (imported by nothing): ${missing.join(', ')}`);
 }

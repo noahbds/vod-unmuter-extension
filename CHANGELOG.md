@@ -8,6 +8,9 @@ Under the hood:
 - **Real modules, built with esbuild.** The hook, the in-player UI and the
   extension scripts are now bundled by esbuild from ES modules, replacing the
   hand-written "@include" assembler in build.mjs.
+- **Shared code instead of copies.** Settings defaults, Twitch API calls, DOM
+  helpers and the AAC support check each live in one module (`src/common/`,
+  `src/media/aac-config.js`), used by the page, the popup and the background.
 
 ## 1.7.0
 

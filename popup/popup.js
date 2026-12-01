@@ -1,5 +1,10 @@
+import { DEFAULTS, SETTING_KEYS } from '../src/common/settings.js';
+import { gql } from '../src/common/twitch.js';
+import { h as el, mb } from '../src/common/dom.js';
+import { canEncodeAac } from '../src/media/aac-config.js';
+import { bindChannelForm } from './channel-form.js';
+
 const api = globalThis.browser || globalThis.chrome;
-const DEFAULTS = { enabled: true, badge: true, recolor: true, saveAudio: true, saveMode: 'whole', keepDays: 60, saveQuality: 'high', maxStorageMB: 1000, autoOpenTab: true, debug: false, notify: false, skipMuted: false };
 const NUMBERS = ['keepDays', 'maxStorageMB'];
 const $ = (id) => document.getElementById(id);
 
@@ -42,7 +47,7 @@ let settingsReady;
 const settingsLoaded = new Promise((resolve) => { settingsReady = resolve; });
 async function loadSettings() {
   const settings = await api.storage.sync.get(DEFAULTS);
-  for (const key of Object.keys(DEFAULTS)) {
+  for (const key of SETTING_KEYS) {
     const el = $(key);
     if (el.type === 'checkbox') el.checked = !!settings[key];
     else el.value = String(settings[key]);
@@ -68,7 +73,7 @@ async function loadSettings() {
 // Firefox has no AAC encoder: High and Small can't be made there.
 let aac = true;
 (async () => {
-  aac = await checkAacSupport();
+  aac = await canEncodeAac();
   await settingsLoaded;
   if (!aac) {
     // High and Small can't be made here: use Original, and say why.
@@ -114,17 +119,6 @@ async function ask(action, vodKey, extra) {
   return { error: true };
 }
 
-const mb = (bytes) => `${(bytes / 1e6).toFixed(bytes < 1e7 ? 1 : 0)} MB`;
-
-function el(tag, attrs, ...children) {
-  const node = document.createElement(tag);
-  Object.entries(attrs || {}).forEach(([k, v]) => {
-    if (k.startsWith('on')) node.addEventListener(k.slice(2), v); else node.setAttribute(k, v);
-  });
-  children.flat(Infinity).forEach((c) => c != null && node.append(c instanceof Node ? c : String(c)));
-  return node;
-}
-
 const BACKUP_URL = 'https://www.twitch.tv/robots.txt#vod-unmuter-backup';
 const sessionStore = api.storage.session || api.storage.local;
 let lastReply = null;
@@ -144,10 +138,7 @@ async function checkDeletedVods(vods) {
     for (let i = 0; i < ids.length; i += 25) {
       const chunk = ids.slice(i, i + 25);
       const query = 'query {\n' + chunk.map((id, j) => `v${j}: video(id: ${JSON.stringify(id)}) { id }`).join('\n') + '\n}';
-      const r = await fetch('https://gql.twitch.tv/gql', {
-        method: 'POST', headers: { 'Client-ID': TWITCH_CLIENT_ID },
-        body: JSON.stringify({ query }),
-      });
+      const r = await gql(query);
       if (!r.ok) return;
       const body = await r.json();
       if (!body || body.errors || !body.data || typeof body.data !== 'object') return;

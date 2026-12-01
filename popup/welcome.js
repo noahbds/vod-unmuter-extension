@@ -1,5 +1,8 @@
 // First-run page: sets expectations (the 13 to 32 hour window) and lets the
 // user add auto-save channels right away.
+import { bindChannelForm } from './channel-form.js';
+import { canEncodeAac } from '../src/media/aac-config.js';
+
 const api = globalThis.browser || globalThis.chrome;
 const $ = (id) => document.getElementById(id);
 
@@ -17,6 +20,6 @@ bindChannelForm({
 });
 
 (async () => {
-  $('firefoxNote').hidden = await checkAacSupport();
+  $('firefoxNote').hidden = await canEncodeAac();
 })();
 showChannels();

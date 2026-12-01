@@ -1,6 +1,7 @@
 // Hook module (page and player worker): see src/hook/core.js.
 
 import { scope } from '../shared/scope.js';
+import { canEncodeAac, pickAacConfig } from './aac-config.js';
 import { log } from '../shared/logger.js';
 import { concat, wrapAdts } from './adts-muxer.js';
 
@@ -20,26 +21,11 @@ export const inflate = (bytes) => pipeBytes(bytes, new DecompressionStream('defl
 // would otherwise leave a gap every 10 seconds.
 export const KBPS = { high: 96, small: 64 };
 const delays = new Map(); // "rate|channels|kbps" -> encoder delay in samples, or null
-const codecsAvailable = () => typeof scope.AudioEncoder === 'function' && typeof scope.AudioDecoder === 'function';
-
-// Picks 'adts' AAC output when supported, else raw 'aac' output (wrapped with
-// 7-byte ADTS headers in encodePcm). Returns { cfg, raw } or null.
-export async function pickAacConfig(sampleRate, channels, kbps) {
-  if (!codecsAvailable()) return null;
-  const base = { codec: 'mp4a.40.2', sampleRate, numberOfChannels: channels, bitrate: kbps * 1000 };
-  for (const [cfg, raw] of [[Object.assign({}, base, { aac: { format: 'adts' } }), false], [base, true]]) {
-    try {
-      if ((await scope.AudioEncoder.isConfigSupported(cfg)).supported) return { cfg, raw };
-    } catch (e) { /* try next */ }
-  }
-  return null;
-}
-
 // Can this browser make AAC at all? (Firefox can't.) Told to the UI, so it
 // doesn't promise compressed saves that won't happen.
 export let aacSupported = null;
 (async () => {
-  try { aacSupported = !!(await pickAacConfig(48000, 2, 96)); } catch (e) { aacSupported = false; }
+  try { aacSupported = await canEncodeAac(); } catch (e) { aacSupported = false; }
 })();
 
 export async function decodeFrames(frames, info) {

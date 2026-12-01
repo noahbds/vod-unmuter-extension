@@ -9,16 +9,18 @@
 // The saving itself happens in the page (hook.js), because saved audio lives
 // in twitch.tv's browser storage and subscriber-only VODs need the viewer's
 // Twitch login.
+import { DEFAULTS } from '../common/settings.js';
+import { gql as twitchGql } from '../common/twitch.js';
+import { BADGE_CSS, WHERE_CSS } from '../common/log-style.js';
+
 const api = globalThis.browser || globalThis.chrome;
 
-const CLIENT_ID = 'kimne78kx3ncx6brgo4mv6wki5h1ko'; // Twitch's public web client id
 const ALARM = 'vu-autosave';
 const EVERY_MINUTES = 20;
 const WINDOW_HOURS = 36;      // after this, Twitch has deleted the originals
 const RETRY_MINUTES = 15;     // don't redo a VOD more often than this
 const BUSY_MINUTES = 45;      // safety: forget a run that never reported back
 const MUTE_LATE_HOURS = 12;   // keep checking unmuted VODs this long after the stream
-const DEFAULTS = { saveAudio: true, autoChannels: [], autoOpenTab: true, notify: false };
 const EMPTY_STATE = { vods: {}, channels: {}, lastRun: null, note: '' };
 
 // ------------------------------------------------------------------ logging
@@ -29,8 +31,7 @@ function log(level, ...args) {
   const words = args.filter((a) => typeof a !== 'object' || a === null).join(' ');
   const objects = args.filter((a) => a && typeof a === 'object');
   try {
-    (console[level === 'info' ? 'log' : level] || console.log)('%c[VOD Unmuter]%c %s%c %s',
-      'color:#fff;background:#9146ff;border-radius:3px;padding:0 4px;font-weight:600', 'color:#9146ff;font-weight:600', 'background', '', words, ...objects);
+    (console[level === 'info' ? 'log' : level] || console.log)('%c[VOD Unmuter]%c %s%c %s', BADGE_CSS, WHERE_CSS, 'background', '', words, ...objects);
   } catch (e) { /* no console */ }
 }
 const hoursAgo = (t) => `${((Date.now() - t) / 36e5).toFixed(1)} h ago`;
@@ -70,11 +71,7 @@ function updateState(change) {
 const session = api.storage.session || api.storage.local; // survives the worker sleeping
 
 async function gql(query) {
-  const r = await fetch('https://gql.twitch.tv/gql', {
-    method: 'POST',
-    headers: { 'Client-ID': CLIENT_ID },
-    body: JSON.stringify({ query }),
-  });
+  const r = await twitchGql(query);
   if (!r.ok) throw new Error('Twitch answered ' + r.status);
   return r.json();
 }

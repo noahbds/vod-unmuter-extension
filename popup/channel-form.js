@@ -1,15 +1,15 @@
 // Shared by popup/popup.js and popup/welcome.js: parses one or more Twitch
 // channel inputs ("name", "@name", twitch.tv links, or comma/newline lists),
-// checks them in one batched GQL request, and probes WebCodecs AAC support.
-const TWITCH_CLIENT_ID = 'kimne78kx3ncx6brgo4mv6wki5h1ko';
+// and checks them in one batched GQL request.
+import { gql } from '../src/common/twitch.js';
 
-function parseChannelLogin(raw) {
+export function parseChannelLogin(raw) {
   const text = String(raw || '').trim();
   const login = (text.match(/twitch\.tv\/([A-Za-z0-9_]+)/) || [null, text.replace(/^@/, '')])[1].toLowerCase();
   return /^[a-z0-9_]{2,25}$/.test(login) ? login : null;
 }
 
-function parseChannelLogins(raw) {
+export function parseChannelLogins(raw) {
   const tokens = String(raw || '').split(/[\s,;]+/).map((s) => s.trim()).filter(Boolean);
   const valid = [];
   const invalid = [];
@@ -21,14 +21,11 @@ function parseChannelLogins(raw) {
   return { valid, invalid };
 }
 
-async function checkTwitchChannels(logins) {
+export async function checkTwitchChannels(logins) {
   if (!logins.length) return { found: [], missing: [] };
   try {
     const query = 'query {\n' + logins.map((l, i) => `u${i}: user(login: ${JSON.stringify(l)}) { login }`).join('\n') + '\n}';
-    const r = await fetch('https://gql.twitch.tv/gql', {
-      method: 'POST', headers: { 'Client-ID': TWITCH_CLIENT_ID },
-      body: JSON.stringify({ query }),
-    }).then((x) => x.json());
+    const r = await gql(query).then((x) => x.json());
     if (!r || !r.data) return { found: logins, missing: [] };
     const found = [], missing = [];
     logins.forEach((l, i) => (r.data['u' + i] ? found : missing).push(l));
@@ -38,16 +35,7 @@ async function checkTwitchChannels(logins) {
   }
 }
 
-async function checkAacSupport() {
-  if (typeof AudioEncoder !== 'function') return false;
-  const base = { codec: 'mp4a.40.2', sampleRate: 48000, numberOfChannels: 2, bitrate: 96000 };
-  for (const cfg of [Object.assign({}, base, { aac: { format: 'adts' } }), base]) {
-    try { if ((await AudioEncoder.isConfigSupported(cfg)).supported) return true; } catch (e) { /* try next */ }
-  }
-  return false;
-}
-
-function bindChannelForm({ api, form, input, error, onAdded }) {
+export function bindChannelForm({ api, form, input, error, onAdded }) {
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     error.hidden = true;
@@ -75,10 +63,3 @@ function bindChannelForm({ api, form, input, error, onAdded }) {
     input.value = '';
   });
 }
-
-globalThis.TWITCH_CLIENT_ID = TWITCH_CLIENT_ID;
-globalThis.parseChannelLogin = parseChannelLogin;
-globalThis.parseChannelLogins = parseChannelLogins;
-globalThis.checkTwitchChannels = checkTwitchChannels;
-globalThis.checkAacSupport = checkAacSupport;
-globalThis.bindChannelForm = bindChannelForm;

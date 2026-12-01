@@ -138,6 +138,15 @@ The old build can't work halfway through. Once a module imports `scope`, the con
 
 Once background, bridge and popup are bundled, they can import shared code. Today that's impossible, so things get copied.
 
+**Status (branch `v2-esbuild`): 2.1 and 2.3 done, 2.2 waiting for 5.1.**
+- Background, bridge and popup scripts are now bundled (`src/extension/`, `popup/*.js` as ES modules). `channel-form.js` is imported instead of loaded as a `<script>`.
+- `src/common/settings.js` (`DEFAULTS`, `SETTING_KEYS`, `defaultSettings()`) replaces the 5 copies. The "defaults agree" test is gone.
+- `src/common/twitch.js` `gql()` replaces 4 hand-written GQL calls and 3 copies of the client id.
+- `src/common/dom.js` (`h`, `mb`) replaces the popup's `el()`/`mb()`. `src/common/log-style.js` holds the badge CSS (logger, bridge, background). `src/media/aac-config.js` (`pickAacConfig`, `canEncodeAac`) replaces the popup's own AAC check.
+- The `ago` formatters were left alone: popup ("5 min ago") and UI ("3 hours ago") say different things on purpose.
+- Net line count is about even. The new shared files have header comments, and the deleted copies were short. The gain is one source of truth per thing, not length.
+- **2.2 (protocol and request helper)** waits until after 5.1, as planned: 5.1 removes most of the storage relay it would formalize.
+
 ### 2.1 One settings definition
 The defaults are copied in **five** files ([shared/state.js](src/shared/state.js), [ui/state.js](src/ui/state.js), [bridge.js](src/bridge.js), [background.js](src/background.js), [popup.js](popup/popup.js)). A unit test only exists to check that the copies agree. Add `src/common/settings.js` with `DEFAULTS` and `ALLOWED_SETTINGS` (the allowlist is in bridge.js now), import it everywhere, and delete the "defaults agree" test.
 

@@ -1,6 +1,8 @@
 // UI module (page MAIN world): see src/ui/entry.js. Shared UI state and settings.
 
-export let settings = { enabled: true, badge: true, recolor: true, saveAudio: true, saveMode: 'whole', keepDays: 60, saveQuality: 'high', maxStorageMB: 1000, skipMuted: false };
+import { defaultSettings } from '../common/settings.js';
+
+export let settings = defaultSettings();
 export const UNREACHABLE_AFTER_MS = 12000;
 
 export const ui = {

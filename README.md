@@ -565,8 +565,11 @@ src/hook/              Bundle entries of src/hook.js, which runs in the page
                        side of bridge.js
   ui/                  src/ui.js (entry.js): counter, panel, seek bar colors,
                        hover details, backup page
-src/bridge.js          Passes settings, popup and auto-save requests to the page
-src/background.js      Auto-save timer: finds recent VODs, picks a Twitch tab
+src/extension/         bridge.js: passes settings, popup and auto-save requests
+                       to the page; background.js: auto-save timer, finds recent
+                       VODs, picks a Twitch tab
+src/common/            Shared by every part: settings defaults, Twitch API,
+                       DOM helpers, log style
 popup/                 Settings, saved-audio manager, first-run page, shared
                        channel input helper (channel-form.js)
 icons/                 Extension icons (16, 32, 48, 128 px)

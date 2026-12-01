@@ -3,6 +3,7 @@
 import { scope } from '../shared/scope.js';
 import { IS_PAGE, realFetch } from '../shared/state.js';
 import { log } from '../shared/logger.js';
+import { gql } from '../common/twitch.js';
 import { evictVodState } from '../recovery/recovery-state.js';
 import { compressJob, maybeSaveAll } from '../recovery/save-compress-jobs.js';
 import { readMaster, rewritePlaylist } from '../player/playlist-handler.js';
@@ -71,19 +72,13 @@ async function autoSave(vodId, meta) {
   const out = { vodId: String(vodId), ok: false };
   let job = null;
   try {
-    const headers = { 'Client-ID': 'kimne78kx3ncx6brgo4mv6wki5h1ko' };
     // Subscriber-only VODs need the viewer's Twitch login, exactly like the
     // player sends it. It only ever goes to Twitch.
     const login = (scope.document.cookie.match(/(?:^|;\s*)auth-token=([^;]+)/) || [])[1];
-    if (login) headers.Authorization = 'OAuth ' + decodeURIComponent(login);
-    const gql = await realFetch.call(scope, 'https://gql.twitch.tv/gql', {
-      method: 'POST', headers,
-      body: JSON.stringify({
-        query: 'query($id: ID!) { videoPlaybackAccessToken(id: $id, params: {platform: "web", playerBackend: "mediaplayer", playerType: "site"}) { value signature } }',
-        variables: { id: String(vodId) },
-      }),
+    const reply = await gql('query($id: ID!) { videoPlaybackAccessToken(id: $id, params: {platform: "web", playerBackend: "mediaplayer", playerType: "site"}) { value signature } }', {
+      variables: { id: String(vodId) }, token: login && decodeURIComponent(login), fetchImpl: (url, init) => realFetch.call(scope, url, init),
     }).then((r) => r.json());
-    const tok = gql && gql.data && gql.data.videoPlaybackAccessToken;
+    const tok = reply && reply.data && reply.data.videoPlaybackAccessToken;
     let masterUrl, mr, viaTns = false;
     if (tok) {
       const qs = `?sig=${tok.signature}&token=${encodeURIComponent(tok.value)}&allow_source=true&allow_audio_only=true&player_backend=mediaplayer`;
