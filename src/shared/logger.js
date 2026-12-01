@@ -1,4 +1,4 @@
-// Hook module (page and player worker): see src/hook.js.
+// Hook module (page and player worker): see src/hook/core.js.
 
 import { TAG } from './constants.js';
 import { settings, WHERE } from './state.js';

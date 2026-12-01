@@ -1,5 +1,6 @@
-// Hook module (page and player worker): see src/hook.js.
+// Hook module (page and player worker): see src/hook/core.js.
 
+import { scope } from '../shared/scope.js';
 import { parseVodKey } from '../shared/constants.js';
 import { log } from '../shared/logger.js';
 

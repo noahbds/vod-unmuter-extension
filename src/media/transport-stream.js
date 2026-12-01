@@ -1,4 +1,4 @@
-// Hook module (page and player worker): see src/hook.js. Pure: no state, no browser APIs.
+// Hook module (page and player worker): see src/hook/core.js. Pure: no state, no browser APIs.
 
 // ------------------------------------------------------------ MPEG-TS
 // Finds the audio stream of a .ts segment and the timestamp it starts at.

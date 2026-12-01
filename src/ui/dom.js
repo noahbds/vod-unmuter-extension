@@ -1,4 +1,4 @@
-// UI module (page MAIN world): see src/ui.js. Pure formatting and DOM helpers.
+// UI module (page MAIN world): see src/ui/entry.js. Pure formatting and DOM helpers.
 
 export function currentVodId(loc) {
   const l = loc || (typeof location !== 'undefined' ? location : null);

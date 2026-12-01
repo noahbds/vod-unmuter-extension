@@ -1,4 +1,4 @@
-// UI module (page MAIN world): see src/ui.js.
+// UI module (page MAIN world): see src/ui/entry.js.
 // Seek bar recoloring, watched fill, hover details, and auto-skipping still-muted stretches.
 
 import { cleanVodTitle, clock, currentVodId, h, span, UI_CSS } from './dom.js';

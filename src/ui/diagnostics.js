@@ -1,4 +1,4 @@
-// UI module (page MAIN world): see src/ui.js.
+// UI module (page MAIN world): see src/ui/entry.js.
 // Diagnostic report builder and self-check for bug reports.
 
 import { agoText, h } from './dom.js';

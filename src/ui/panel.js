@@ -1,4 +1,4 @@
-// UI module (page MAIN world): see src/ui.js.
+// UI module (page MAIN world): see src/ui/entry.js.
 // Control-bar counter button, dropdown panel, click-to-seek and keyboard access.
 
 import { clock, h, mb, span, speakerIcon } from './dom.js';

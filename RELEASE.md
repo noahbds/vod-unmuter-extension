@@ -62,4 +62,6 @@ Do these in order for every version.
    - [ ] Commit, tag `vx.y.z`, push (the privacy policy URL must work).
    - [ ] Chrome Web Store: upload `dist/twitch-vod-unmuter-chrome-x.y.z.zip`.
    - [ ] addons.mozilla.org: upload `dist/twitch-vod-unmuter-firefox-x.y.z.zip`
-         with the release notes.
+     and, when asked for source code (the bundles are built with esbuild),
+     `dist/twitch-vod-unmuter-source-x.y.z.zip`. Commit first: the source zip
+     only has files tracked by git. Add the release notes.

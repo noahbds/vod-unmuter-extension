@@ -30,6 +30,13 @@ With esbuild, each bundle is a real module graph. The page/worker split becomes 
 
 ## Phase 1 — esbuild migration (no behaviour change)
 
+**Status (branch `v2-esbuild`): implemented.** Differences from the plan below:
+- 1.3: no `install()` functions. The build wraps each bundle in a guard, so the modules can keep hooking at import time, as in 1.x. The core lives in `src/hook/core.js`, the tab id in `src/hook/tab.js`.
+- 1.5: popup and extension scripts are still copied, not bundled. Bundling them pays off only once they import shared code, so it moves to phase 2.1/2.2. `channel-form.js` stays a `<script>` until then.
+- The "dead code" check is gone. A new check fails the build if a module under `src/` ends up in no bundle.
+- `test/unit/ui.test.mjs` used to hang (the diagnostic report waits on a timer the sandbox didn't run). It now passes `{ timers: true }` to `uiSandboxCheck`.
+- Still failing, before and after: `worker injection handles binary Uint8Array Blobs…` ("player re-sends current VOD result with vodId on UI hello"). This is a behaviour bug or stale test from 1.7, not part of this migration.
+
 ### 1.1 New layout: folders say where code runs
 
 Only page-only code moves. Everything the worker also runs stays where it is.

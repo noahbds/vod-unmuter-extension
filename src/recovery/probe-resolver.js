@@ -1,5 +1,6 @@
-// Hook module (page and player worker): see src/hook.js.
+// Hook module (page and player worker): see src/hook/core.js.
 
+import { scope } from '../shared/scope.js';
 import { FALLBACK_DIRS, fileLabel, fmtTime, isMiss, jobName, MAX_PARALLEL, partName, prettyQuality, SAVE_PARALLEL, sleep, SUFFIXES } from '../shared/constants.js';
 import { dirExts, known, mp4Dirs, mp4Inits, pending, realFetch, renditions } from '../shared/state.js';
 import { log } from '../shared/logger.js';

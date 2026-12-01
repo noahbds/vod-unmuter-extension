@@ -1,5 +1,5 @@
-// Page only: runs outside installUnmuteHook, so it is never sent to the
-// player worker.
+// Page only (src/page/): never part of the player worker's copy of the hook.
+
 const CHANNEL_NAME = 'vod-unmuter';
 
 // 3) Talk to the extension (bridge.js, isolated world): settings go to every

@@ -1,10 +1,11 @@
-// Hook module, page only (cut out of the player worker's copy): see src/hook.js.
+// Hook module, page only (never in the player worker): see src/hook/page-entry.js.
 
+import { scope } from '../shared/scope.js';
 import { IS_PAGE, post } from '../shared/state.js';
 import { log } from '../shared/logger.js';
-import { audioRange, idb, recBytes, vodInfo } from './idb.js';
-import { clearGone } from './gone-cache.js';
-import { deleteSavedVod, deleteSavedVods, expireSaved, invalidateSavedTotal, listSaved, noteStorageFull, updateVodInfo } from './saved-audio.js';
+import { audioRange, idb, recBytes, vodInfo } from '../storage/idb.js';
+import { clearGone } from '../storage/gone-cache.js';
+import { deleteSavedVod, deleteSavedVods, expireSaved, invalidateSavedTotal, listSaved, noteStorageFull, updateVodInfo } from '../storage/saved-audio.js';
 import { compressSaved } from '../recovery/save-compress-jobs.js';
 
 // ---- backup files ------------------------------------------------------

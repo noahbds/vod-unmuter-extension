@@ -1,4 +1,4 @@
-// Hook module (page and player worker): see src/hook.js.
+// Hook module (page and player worker): see src/hook/core.js.
 
 import { ALL_GONE_AFTER_H, parseVodKey, PLAYING_MS, prettyQuality } from '../shared/constants.js';
 import { dirExts, INSTANCE, IS_PAGE, known, mp4Dirs, mp4Inits, playlists, post, renditions, segments, settings, vodIdsByBase } from '../shared/state.js';

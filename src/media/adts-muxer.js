@@ -1,4 +1,4 @@
-// Hook module (page and player worker): see src/hook.js. Pure: no state, no browser APIs.
+// Hook module (page and player worker): see src/hook/core.js. Pure: no state, no browser APIs.
 
 export const concat = (parts) => {
   const out = new Uint8Array(parts.reduce((n, b) => n + b.length, 0));

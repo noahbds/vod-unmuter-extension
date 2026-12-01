@@ -186,7 +186,7 @@ Restores the sound in muted parts of Twitch VODs, using Twitch's original audio 
 ### Notes aux testeurs (reviewer notes)
 
 ```
-Nothing is minified, transpiled or renamed, and there is no third-party code or bundler. build.mjs (plain Node, no dependencies) copies popup/, icons/, LICENSE and src/*.js into dist/firefox and writes the Firefox manifest (background "scripts" instead of a service worker, plus browser_specific_settings). Two files are assembled from readable modules under src/: src/hook.js (from src/shared, src/media, src/storage, src/recovery, src/player, src/messaging) and src/ui.js (from src/ui). For each, build.mjs puts each module in place of its "// @include" line in the template, removing only the "import" lines and "export" keywords. Each module starts with a "// ---- src/<module> ----" banner, so the uploaded hook.js and ui.js read as the source files in order. To rebuild: node build.mjs (Node 18+), which gives the same files. Source repository: https://github.com/noahbds/vod-unmuter-extension
+Two files are bundled with esbuild (unminified, not renamed; comments are removed) from ES modules under src/: src/hook.js (entry src/hook/page-entry.js) and src/ui.js (entry src/ui/entry.js). Everything else (popup/, icons/, LICENSE, src/background.js, src/bridge.js) is copied as it is. The source code is attached (twitch-vod-unmuter-source-<version>.zip). To rebuild with Node 22+: npm ci && node build.mjs, which gives the same files in dist/firefox. Source repository: https://github.com/noahbds/vod-unmuter-extension
 
 How to test (no Twitch account needed):
 1. Open a Twitch VOD that ended less than ~10 hours ago and has muted parts (red marks on the seek bar). Muted parts play with sound; a counter "restored / muted" appears next to the player's settings button.
@@ -194,7 +194,7 @@ How to test (no Twitch account needed):
 3. Extension menu: settings, auto-save channels, saved audio, Help (status, diagnostic report).
 
 Why some code looks unusual:
-- src/hook.js runs in the page (content script, world MAIN) and must also run inside Twitch's video player, which is a Web Worker created from a Blob. It wraps window.Worker and window.Blob to prepend its own code (the same file, minus the part between /* vu:page-only:start */ and /* vu:page-only:end */, which only the page uses) to the player worker. Nothing else is changed in Twitch's code.
+- src/hook.js runs in the page (content script, world MAIN) and must also run inside Twitch's video player, which is a Web Worker created from a Blob. It wraps window.Worker and window.Blob to prepend its own code to the player worker: a second bundle (src/hook/worker-entry.js, without the page-only modules of src/page/) that src/hook.js carries as a string. Nothing else is changed in Twitch's code.
 - It fetches Twitch's own files (playlists and 10-second video segments from Twitch's CDN) to find the original, unmuted audio, and splices that audio into the muted segments (MPEG-TS packets, in JavaScript).
 - gql.twitch.tv is called with Twitch's public web client id (the one twitch.tv itself uses) to list recent VODs of the channels the user adds to auto-save. For subscriber-only VODs, the user's Twitch "auth-token" cookie is read in the twitch.tv page and sent only to gql.twitch.tv to get a playback token, exactly like Twitch's player.
 - Auto-save may open https://www.twitch.tv/robots.txt in a background tab (and close it) when no Twitch tab is open, because saved audio lives in twitch.tv's IndexedDB.

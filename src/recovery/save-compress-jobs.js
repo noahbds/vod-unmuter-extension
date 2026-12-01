@@ -1,5 +1,6 @@
-// Hook module (page and player worker): see src/hook.js.
+// Hook module (page and player worker): see src/hook/core.js.
 
+import { scope } from '../shared/scope.js';
 import { fileLabel, fmtTime, isBehind, isMiss, jobName, notAhead, partName, partOf, POSITION_WAIT_MS, prettyQuality, SAVE_PARALLEL, stretches, SUFFIXES } from '../shared/constants.js';
 import { known, realFetch, saveMode, savingOn, settings } from '../shared/state.js';
 import { log } from '../shared/logger.js';

@@ -1,5 +1,6 @@
-// Hook module (page and player worker): see src/hook.js.
+// Hook module (page and player worker): see src/hook/core.js.
 
+import { scope } from '../shared/scope.js';
 import { HAS_MUTED_RE, jobName, MUTED_RE } from '../shared/constants.js';
 import { INSTANCE, IS_PAGE, mp4Dirs, ORIGIN, playlists, post, realFetch, renditions, RESTRICTED, segments, settings, vodIdsByBase } from '../shared/state.js';
 import { log, shortUrl } from '../shared/logger.js';

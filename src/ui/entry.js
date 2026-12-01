@@ -1,0 +1,23 @@
+// Bundle entry: dist/*/src/ui.js. Runs in the page's MAIN world. Adds the
+// unmute counter next to the player's settings button, recolors the seek bar
+// (green = audio restored, red = still muted), shows details when hovering a
+// part of the seek bar, lets you click a part in the panel to jump to it, and
+// can skip parts that stay muted.
+//
+// build.mjs wraps the bundle in a guard (`__vodUnmuterUI`), so it runs once
+// per page.
+import './dom.js';
+import './state.js';
+import { isBackupPage, renderBackupPage } from './backup-page.js';
+import { buildDiag } from './diagnostics.js';
+import './explanations.js';
+import './panel.js';
+import { startUiLoop } from './seekbar.js';
+
+if (isBackupPage()) {
+  const start = () => renderBackupPage().catch((e) => { document.body.textContent = String(e); });
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+} else {
+  window.__vodUnmuterDiag = buildDiag;
+  startUiLoop();
+}

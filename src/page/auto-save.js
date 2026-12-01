@@ -1,9 +1,10 @@
-// Hook module, page only (cut out of the player worker's copy): see src/hook.js.
+// Hook module, page only (never in the player worker): see src/hook/page-entry.js.
 
+import { scope } from '../shared/scope.js';
 import { IS_PAGE, realFetch } from '../shared/state.js';
 import { log } from '../shared/logger.js';
-import { evictVodState } from './recovery-state.js';
-import { compressJob, maybeSaveAll } from './save-compress-jobs.js';
+import { evictVodState } from '../recovery/recovery-state.js';
+import { compressJob, maybeSaveAll } from '../recovery/save-compress-jobs.js';
 import { readMaster, rewritePlaylist } from '../player/playlist-handler.js';
 
 if (IS_PAGE) scope.__vodUnmuterAuto = { save: (vodId, meta) => autoSave(vodId, meta) };

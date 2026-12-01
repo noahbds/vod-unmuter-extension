@@ -1,10 +1,11 @@
-// Hook module (page and player worker): see src/hook.js.
+// Hook module (page and player worker): see src/hook/core.js.
 
+import { scope } from './scope.js';
 import { CHANNEL } from './constants.js';
 
 // State shared by every part of the hook, one copy per hook instance (the
-// page, and each player worker). `scope` is installUnmuteHook's argument:
-// `self` in the player worker, `window` in the page (see src/hook.js).
+// page, and each player worker). `scope` (shared/scope.js) is
+// `self` in the player worker, `window` in the page.
 
 export const IS_PAGE = typeof scope.document !== 'undefined'; // vs. the player worker
 export const WHERE = IS_PAGE ? 'page' : 'player';

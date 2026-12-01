@@ -1,0 +1,146 @@
+// Runs the built bundles in fake page and player-worker globals that have only
+// standard JavaScript plus the web APIs listed here, and checks that they boot
+// the way Twitch will run them. Used by build.mjs (the build stops if a check
+// fails) and by the unit tests.
+import vm from 'node:vm';
+
+// What the page exposes, used by ui.js, bridge.js (through the page) and the tests.
+export const STORE_API = ['list', 'remove', 'removeMany', 'expire', 'exportSaved', 'importSaved', 'readBackupHeader', 'clearGone', 'compressSaved', 'pin'];
+export const DEBUG_API = ['jobs', 'renditions', 'scanTs', 'extractAudio', 'spliceAudio', 'listSaved', 'loadRecord', 'recordToAudio', 'muxAdts', 'splitAdts', 'packetsToAdts', 'encoderDelay'];
+// Functions that only exist in the page's modules (src/page/): the player
+// worker's copy must not contain them.
+const PAGE_ONLY_NAMES = ['exportSaved', 'autoSave', 'hookPlayerWorkers', 'startPageBridge'];
+
+export function makeSandbox(kind, opts = {}) {
+  const rec = { console: [], posted: [], channels: [], workers: [], windowMessages: [], blobs: new Map() };
+  let blobId = 0;
+  class SandboxURL extends URL {
+    static createObjectURL(obj) { const u = `blob:https://www.twitch.tv/${++blobId}`; rec.blobs.set(u, obj); return u; }
+    static revokeObjectURL(u) { rec.blobs.delete(u); }
+  }
+  class FakeChannel {
+    constructor(name) { this.name = name; this.listeners = []; rec.channels.push(this); }
+    addEventListener(type, fn) { if (type === 'message') this.listeners.push(fn); }
+    postMessage(data) { rec.posted.push(structuredClone(data)); }
+    close() {}
+  }
+  const say = (level) => (...args) => rec.console.push({ level, text: args.map(String).join(' ') });
+  const g = {
+    console: { log: say('log'), info: say('info'), debug: say('debug'), warn: say('warn'), error: say('error') },
+    setTimeout: opts.timers ? setTimeout : () => 0, clearTimeout: opts.timers ? clearTimeout : () => {},
+    URL: SandboxURL, Blob, Response, Request, Headers, AbortController, TextEncoder, TextDecoder,
+    CompressionStream, DecompressionStream, structuredClone, queueMicrotask,
+    BroadcastChannel: FakeChannel,
+    fetch: opts.fetch || (async () => new Response('', { status: 404 })),
+    indexedDB: opts.indexedDB, IDBKeyRange: opts.IDBKeyRange,
+  };
+  if (kind === 'page') {
+    Object.assign(g, {
+      document: { cookie: '' },
+      location: { origin: 'https://www.twitch.tv', href: 'https://www.twitch.tv/videos/1' },
+      navigator: {},
+      Worker: class { constructor(url, options) { this.url = String(url); this.options = options; rec.workers.push(this); } },
+      XMLHttpRequest: class { open() { throw new Error('sync XHR in the sandbox'); } },
+      addEventListener() {},
+      postMessage(data) { rec.windowMessages.push(data); },
+    });
+  }
+  const ctx = vm.createContext(g);
+  const global = vm.runInContext('globalThis', ctx);
+  global[kind === 'page' ? 'window' : 'self'] = global;
+  return { ctx, global, rec, run: (code, filename) => vm.runInContext(code, ctx, { filename }) };
+}
+
+// Boots the built hook as Twitch would: in the page, then in a player worker
+// made from a Blob. Throws if anything is off.
+export async function sandboxCheck(code, opts = {}) {
+  const fail = (msg) => { throw new Error('sandbox: ' + msg); };
+  const page = makeSandbox('page', opts);
+  page.run(code, 'dist/src/hook.js');
+  const w = page.global;
+  if (!w.__vodUnmuterLoaded || !w.__vodUnmuterHooked) fail('the page was not hooked');
+  if (!/^[a-z0-9]{1,8}$/.test(w.__vodUnmuterTab)) fail('no tab id');
+  if (!w.__vodUnmuterStore || STORE_API.some((k) => typeof w.__vodUnmuterStore[k] !== 'function')) fail(`__vodUnmuterStore must have ${STORE_API.join(', ')}`);
+  if (!w.__vodUnmuterAuto || typeof w.__vodUnmuterAuto.save !== 'function') fail('no __vodUnmuterAuto.save');
+  if (!w.__vodUnmuterDebug || DEBUG_API.some((k) => !(k in w.__vodUnmuterDebug))) fail(`__vodUnmuterDebug must have ${DEBUG_API.join(', ')}`);
+
+  // Loading the bundle a second time does nothing.
+  const hookedFetch = w.fetch;
+  page.run(code, 'dist/src/hook.js (again)');
+  if (w.fetch !== hookedFetch) fail('the page was hooked twice');
+
+  // a. Twitch makes its player worker from a Blob of its code.
+  const playerCode = '/* amazon-ivs-wasmworker */ void 0;\n';
+  const blob = page.run(`new Blob([${JSON.stringify(playerCode)}])`);
+  const workerCode = await blob.text();
+  if (!workerCode.startsWith(`self.__vodUnmuterTab = ${JSON.stringify(w.__vodUnmuterTab)};\n(() => {`)) fail('the player\'s Blob was not given the hook');
+  if (!workerCode.endsWith('})();\n' + playerCode)) fail('the player\'s own code must follow the hook');
+  const leaked = PAGE_ONLY_NAMES.filter((n) => workerCode.includes(n));
+  if (leaked.length) fail(`the player worker's copy contains page-only code: ${leaked.join(', ')}`);
+  // b. A Worker made from a URL gets the hook too; one already hooked is left alone.
+  page.run('new Worker("https://www.twitch.tv/player-worker.js")');
+  const wrapped = await page.rec.blobs.get(page.rec.workers[0].url).text();
+  if (!wrapped.endsWith('importScripts("https://www.twitch.tv/player-worker.js");')) fail('a Worker from a URL was not wrapped');
+  const hookedUrl = page.run('URL.createObjectURL')(blob);
+  page.run(`new Worker(${JSON.stringify(hookedUrl)})`);
+  if (page.rec.workers[1].url !== hookedUrl) fail('an already hooked worker was hooked twice');
+
+  const worker = makeSandbox('worker', opts);
+  const ownFetch = worker.global.fetch;
+  worker.run(workerCode, 'player-worker.js');
+  const s = worker.global;
+  if (!s.__vodUnmuterHooked || s.__vodUnmuterTab !== w.__vodUnmuterTab) fail('the player worker was not hooked');
+  if (s.fetch === ownFetch || typeof s.fetch !== 'function') fail('the worker\'s fetch was not hooked');
+  if (s.__vodUnmuterStore || s.__vodUnmuterAuto) fail('the worker must not expose the page\'s store');
+  if (!s.__vodUnmuterDebug || DEBUG_API.some((k) => !(k in s.__vodUnmuterDebug))) fail('no __vodUnmuterDebug in the worker');
+  if (!worker.rec.posted.some((m) => m.type === 'hello' && m.where === 'player' && m.tab === w.__vodUnmuterTab)) fail('the worker did not say hello on the channel');
+
+  await new Promise((r) => setImmediate(r));
+  const problems = [...page.rec.console, ...worker.rec.console].filter((l) => /^(warn|error)$/.test(l.level));
+  if (problems.length) fail('console: ' + problems.map((l) => l.text).join(' | '));
+  return { page, worker, workerCode };
+}
+
+// Boots the built src/ui.js in a minimal fake page context.
+export async function uiSandboxCheck(uiCode, opts = {}) {
+  const fail = (msg) => { throw new Error('ui sandbox: ' + msg); };
+  const page = makeSandbox('page', opts);
+  class FakeNode {
+    constructor(tag) { this.tagName = String(tag || '').toUpperCase(); this.children = []; this.style = { setProperty() {} }; this.attrs = {}; this.classList = { toggle() {}, add() {}, remove() {} }; }
+    setAttribute(k, v) { this.attrs[k] = String(v); }
+    getAttribute(k) { return this.attrs[k] ?? null; }
+    addEventListener() {}
+    append(...nodes) { this.children.push(...nodes); }
+    replaceChildren(...nodes) { this.children = [...nodes]; }
+    querySelector() { return null; }
+    querySelectorAll() { return []; }
+    remove() {}
+    contains() { return false; }
+  }
+  Object.assign(page.global, {
+    Node: FakeNode,
+    setInterval: () => 0,
+    clearInterval: () => {},
+    requestAnimationFrame: () => 0,
+    getComputedStyle: () => ({ direction: 'ltr' }),
+    location: { origin: 'https://www.twitch.tv', hostname: 'www.twitch.tv', pathname: '/videos/1', search: '', hash: '', href: 'https://www.twitch.tv/videos/1' },
+    navigator: { userAgent: 'Mozilla/5.0 Chrome/140.0' },
+    document: {
+      cookie: '', title: 'Stream - Twitch', readyState: 'complete',
+      head: new FakeNode('head'), body: new FakeNode('body'), documentElement: new FakeNode('html'),
+      createElement: (t) => new FakeNode(t),
+      createElementNS: (_, t) => new FakeNode(t),
+      createTextNode: (t) => new FakeNode('#text:' + t),
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      addEventListener() {},
+    },
+  });
+  page.run(uiCode, 'dist/src/ui.js');
+  if (!page.global.__vodUnmuterUI) fail('__vodUnmuterUI was not set');
+  if (typeof page.global.__vodUnmuterDiag !== 'function') fail('__vodUnmuterDiag was not exposed');
+  if (!page.rec.posted.some((m) => m.type === 'hello')) fail('ui.js did not say hello on the channel');
+  const problems = page.rec.console.filter((l) => /^(warn|error)$/.test(l.level));
+  if (problems.length) fail('console: ' + problems.map((l) => l.text).join(' | '));
+  return page;
+}

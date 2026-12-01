@@ -1,4 +1,4 @@
-// UI module (page MAIN world): see src/ui.js.
+// UI module (page MAIN world): see src/ui/entry.js.
 // Verdicts, reasons, source descriptions and seek bar tooltip lines.
 
 import { agoText, h, plural } from './dom.js';

@@ -35,9 +35,10 @@ after Twitch deletes it.
 
 ## Install
 
-First build it (needs [Node.js](https://nodejs.org) 18 or newer, nothing else):
+First build it (needs [Node.js](https://nodejs.org) 22 or newer):
 
 ```bash
+npm ci
 node build.mjs
 ```
 
@@ -47,8 +48,8 @@ This creates, in `dist/`:
 |---|---|
 | `dist/chrome/` | Chrome, Edge, Brave, Opera: *Load unpacked* |
 | `dist/firefox/` | Firefox: *Load Temporary Add-on* |
-| `twitch-vod-unmuter-chrome-1.7.0.zip` | Upload to the Chrome Web Store |
-| `twitch-vod-unmuter-firefox-1.7.0.zip` | Upload to addons.mozilla.org (signing) |
+| `twitch-vod-unmuter-chrome-2.0.0.zip` | Upload to the Chrome Web Store |
+| `twitch-vod-unmuter-firefox-2.0.0.zip` | Upload to addons.mozilla.org (signing) |
 
 The two builds differ only in `manifest.json` (Chrome runs the background
 script as a service worker, Firefox as a background page).
@@ -541,27 +542,29 @@ CHANGELOG.md           What changed in each version
 RELEASE.md             Release checklist
 test/                  Browser tests (run.cjs), Twitch change detector
                        (twitch-check.cjs), unit tests (unit/), test fixtures
-build.mjs              Builds dist/ for Chrome and Firefox (folders + zips):
-                       puts src/hook.js together from its modules, checks it
+build.mjs              Builds dist/ for Chrome and Firefox (folders + zips, and
+                       a source zip): bundles src/hook.js and src/ui.js with
+                       esbuild, then checks them
+scripts/               verify-bundles.mjs: boots the bundles in a fake page and
+                       player worker (used by the build and the unit tests)
 manifest.json          Extension manifest (Manifest V3, Chrome + Firefox)
 package.json           npm scripts (build, lint, start:*, tests) and web-ext
 web-ext-config.mjs     web-ext settings (lint, run)
 .github/workflows/     CI: build and lint on every push and pull request
-src/hook.js            Runs in the page and in the player's worker. A template:
-                       the build replaces its "// @include" lines with:
-  shared/              constants, shared state, logging
+src/hook/              Bundle entries of src/hook.js, which runs in the page
+                       and in the player's worker: core.js (both),
+                       worker-entry.js (the worker's copy), page-entry.js
+  shared/              constants, shared state, logging, scope (window/self)
   media/               MPEG-TS (find, extract, splice audio), ADTS <-> TS,
                        compression (deflate, AAC re-encoding with WebCodecs)
-  storage/             IndexedDB: saved audio, deleted-files cache, backups
-  recovery/            checking muted parts, what the UI is told, saving,
-                       auto-save
-  player/              playlist and segment requests, channel messages,
-                       getting the hook into the player's worker
-  messaging/           the page's side of bridge.js
-src/ui.js              Counter, panel, seek bar colors, hover details, backup
-                       page. A template put together from:
-  ui/                  dom, state, backup-page, diagnostics, explanations,
-                       panel, seekbar
+  storage/             IndexedDB: saved audio, deleted-files cache
+  recovery/            checking muted parts, what the UI is told, saving
+  player/              playlist and segment requests, channel messages
+  page/                page only, never in the worker: backups, auto-save,
+                       getting the hook into the player's worker, the page's
+                       side of bridge.js
+  ui/                  src/ui.js (entry.js): counter, panel, seek bar colors,
+                       hover details, backup page
 src/bridge.js          Passes settings, popup and auto-save requests to the page
 src/background.js      Auto-save timer: finds recent VODs, picks a Twitch tab
 popup/                 Settings, saved-audio manager, first-run page, shared

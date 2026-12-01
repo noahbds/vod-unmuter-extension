@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.0.0
+
+In progress (see PLAN-2.0.md).
+
+Under the hood:
+- **Real modules, built with esbuild.** The hook, the in-player UI and the
+  extension scripts are now bundled by esbuild from ES modules, replacing the
+  hand-written "@include" assembler in build.mjs.
+
 ## 1.7.0
 
 Auto-save:

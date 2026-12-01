@@ -1,4 +1,4 @@
-// UI module (page MAIN world): see src/ui.js.
+// UI module (page MAIN world): see src/ui/entry.js.
 // Full-page backup & restore UI at https://www.twitch.tv/robots.txt#vod-unmuter-backup.
 
 import { h, mb } from './dom.js';

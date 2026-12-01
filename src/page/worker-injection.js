@@ -1,5 +1,6 @@
-// Page only: runs outside installUnmuteHook, so it is never sent to the
-// player worker. `hookSource` is the code to prepend (see src/hook.js).
+// Page only (src/page/): never part of the player worker's copy of the hook.
+// `hookSource` is the code to prepend (see src/hook/page-entry.js).
+
 //
 // 2) Get the same hook to run first inside Twitch's player worker. (The
 //    player binds `self.fetch` when it starts, so the hook must already be

@@ -1,4 +1,4 @@
-// Hook module (page and player worker): see src/hook.js.
+// Hook module (page and player worker): see src/hook/core.js.
 
 import { known } from '../shared/state.js';
 import { log } from '../shared/logger.js';
