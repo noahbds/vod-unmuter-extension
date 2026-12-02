@@ -1,8 +1,6 @@
 # Changelog
 
-## 2.0.0
-
-In progress.
+## 2.0.0 (2026-12-02)
 
 Auto-save:
 - **Channels I follow** (off by default): auto-saves every channel you follow
