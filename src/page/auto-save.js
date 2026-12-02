@@ -154,7 +154,7 @@ async function autoSave(vodId, meta) {
     const progress = () => {
       try {
         scope.dispatchEvent(new CustomEvent(WORK_EVENT, { detail: {
-          type: 'parts', saved: job.segs.filter((s) => job.saved.has(s.num)).length, restorable: job.segs.filter((s) => s.source).length,
+          type: 'parts', vodId: String(vodId), saved: job.segs.filter((s) => job.saved.has(s.num)).length, restorable: job.segs.filter((s) => s.source).length,
         } }));
       } catch (e) { /* ignore */ }
     };

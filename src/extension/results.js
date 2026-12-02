@@ -3,7 +3,8 @@
 import { api, EMPTY_STATE, log, session, updateState } from './state.js';
 import { currentAutoList } from './followed.js';
 
-const MUTE_LATE_HOURS = 12;   // keep checking unmuted VODs this long after the stream
+const MUTE_LATE_HOURS = 12;   // keep checking unmuted VODs this long after the stream…
+const MUTE_LATE_EVERY_MINUTES = 60; // …this often (it's rare, and the playlist alone says it)
 
 // The toolbar icon shows "…" while auto-save runs and "!" when something
 // needs attention (an error on a channel or VOD).
@@ -77,10 +78,14 @@ export function recordResult(result) {
     // (originals only ever disappear, so there's nothing more to get later).
     // Nothing muted yet: Twitch may still mute parts in the hours after the
     // stream, so keep looking for a while (one small playlist request).
+    // All of it saved: remembered with Twitch's muted total at the time, so
+    // the next runs skip it until Twitch mutes more (twitch-vods.js).
+    rec.checkedMutedSeconds = result.ok && rec.saved >= rec.restorable ? rec.mutedSeconds ?? null : null;
     const justEnded = rec.endedAt && Date.now() - rec.endedAt < MUTE_LATE_HOURS * 36e5;
     if (result.ok && !rec.live && rec.saved >= rec.restorable && !(rec.muted === 0 && justEnded)) rec.done = true;
     // Subscriber-only without a subscription: retrying every 15 minutes won't
     // change that. Try again only every 3 hours (in case you subscribe).
-    rec.retryAfter = !result.ok && SUB_ONLY.test(result.error || '') ? Date.now() + 3 * 36e5 : 0;
+    rec.retryAfter = !result.ok && SUB_ONLY.test(result.error || '') ? Date.now() + 3 * 36e5
+      : result.ok && !rec.done && rec.muted === 0 && !rec.live ? Date.now() + MUTE_LATE_EVERY_MINUTES * 6e4 : 0;
   });
 }

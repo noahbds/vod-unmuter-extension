@@ -23,7 +23,7 @@ import { findWork } from './twitch-vods.js';
 import { closeOwnTabLater, isTabStillBusy, onCloseAlarm, pickTab, sendTo, tabClosed } from './tabs.js';
 import { recordResult, refreshBadge } from './results.js';
 import { askTwitchTab } from './menu-relay.js';
-import { autoList, currentAutoList, followedIsStale, getFollowed, refreshFollowed } from './followed.js';
+import { autoList, currentAutoList, followedIsStale, followedNeedsTab, getFollowed, refreshFollowed } from './followed.js';
 import { VU_AUTOSAVE, VU_AUTOSAVE_DONE, VU_AUTOSAVE_FINISHED, VU_AUTO_CHECK_NOW, VU_MENU } from '../common/protocol.js';
 
 const ALARM = 'vu-autosave';
@@ -65,13 +65,18 @@ async function check(force) {
   }
   await session.set({ autoQueued: false });
 
-  // The channels the viewer follows: read again every few hours, in the
-  // Twitch page the saving then uses.
+  // The channels the viewer follows: read again every few hours, in a Twitch
+  // page that is there anyway (followed.js followedNeedsTab).
   let picked = null;
   let followed = settings.autoFollowed ? await getFollowed() : null;
+  let followedLater = false;
   if (followed && followedIsStale(followed, force)) {
-    picked = await pickTab({ open: settings.autoOpenTab });
+    picked = await pickTab({ open: settings.autoOpenTab && followedNeedsTab(followed, force) });
     if (picked && !picked.noAccess) followed = await refreshFollowed(picked);
+    else if (!picked && !followedNeedsTab(followed, force)) {
+      followedLater = true;
+      log('info', 'channels you follow: due for a re-read, done next time a Twitch tab is open (a tab is opened for it only after 24 h)');
+    }
     else log('info', `auto-save: the channels you follow can't be read now: ${picked ? 'the extension isn\'t allowed on twitch.tv' : 'no Twitch page available'}`);
   }
   const channels = autoList(settings, followed);
@@ -84,11 +89,14 @@ async function check(force) {
     (followed ? ` (${settings.autoChannels.length} added by hand, ${(followed.logins || []).length} followed)` : '') +
     `: ${channels.length > 30 ? channels.slice(0, 30).join(', ') + ', …' : channels.join(', ')}`);
 
+  // What's already saved (the extension's copy of the saved list).
+  const { savedCache } = await api.storage.local.get({ savedCache: null });
+  const saved = new Map(((savedCache && savedCache.vods) || []).filter((v) => v.vodId).map((v) => [String(v.vodId), v]));
   let work = [];
   const titles = {};
   const meta = {};
   await updateState(async (state) => {
-    work = await findWork(channels, state, force);
+    work = await findWork(channels, state, force, saved);
     for (const id of work) {
       const rec = state.vods[id];
       if (!rec) continue;
@@ -115,6 +123,9 @@ async function check(force) {
     await updateState((state) => { state.note = 'Waiting for a Twitch tab to be open'; });
     return { ok: false, noTab: true };
   }
+  // The followed list was due but not worth a tab of its own: read it now
+  // that there is one (used from the next run).
+  if (followedLater) await refreshFollowed(picked);
   const where = `tab ${picked.tab.id}`;
   log('info', `auto-save: saving ${work.length} VOD(s) (${work.join(', ')}) in ` + (picked.opened
     ? `our background tab (${where}, twitch.tv/robots.txt, closed when done)`
@@ -142,9 +153,12 @@ api.storage.onChanged.addListener(async (changes, area) => {
     const list = await currentAutoList();
     updateState((state) => {
       const gone = Object.keys(state.channels).filter((c) => !list.includes(c));
-      if (gone.length) log('info', `removed from auto-save: ${gone.join(', ')} (their VODs and errors are forgotten; saved audio stays)`);
+      if (gone.length) log('info', `removed from auto-save: ${gone.join(', ')} (their errors are forgotten; saved audio stays)`);
       for (const c of Object.keys(state.channels)) if (!list.includes(c)) delete state.channels[c];
-      for (const [id, v] of Object.entries(state.vods)) if (v.channel && !list.includes(v.channel)) delete state.vods[id];
+      // Its VODs are forgotten too, except finished ones (small, dropped after
+      // 61 days): re-adding the channel, or turning "Channels I follow" off
+      // and on, then doesn't check them all again.
+      for (const [id, v] of Object.entries(state.vods)) if (v.channel && !list.includes(v.channel) && !v.done) delete state.vods[id];
       if (!list.length) state.note = '';
     }).then(refreshBadge);
   }

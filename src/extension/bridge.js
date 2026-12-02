@@ -91,6 +91,7 @@ function askPage(request, timeoutMs) {
   });
 }
 
+const AUTOSAVE_AT_ONCE = 2;
 let autoBusy = false;
 function onExtensionMessage(msg, sender, sendResponse) {
   if (!msg) return undefined;
@@ -115,17 +116,25 @@ function onExtensionMessage(msg, sender, sendResponse) {
     autoBusy = true;
     sendResponse({ accepted: true });
     console.log('%c[VOD Unmuter]%c %s%c %s', BADGE_CSS, WHERE_CSS, 'bridge', '',
-      `auto-save asked by the extension: ${(msg.vodIds || []).length} VOD(s) to save in this tab, one at a time (${(msg.vodIds || []).join(', ')})`);
+      `auto-save asked by the extension: ${(msg.vodIds || []).length} VOD(s) to save in this tab, ${AUTOSAVE_AT_ONCE} at a time (${(msg.vodIds || []).join(', ')})`);
     (async () => {
       const ids = msg.vodIds || [];
-      for (let i = 0; i < ids.length; i++) {
-        const vodId = ids[i];
-        const title = (msg.titles && msg.titles[vodId]) || '';
-        const meta = (msg.meta && msg.meta[vodId]) || { title };
-        // index / total: shown by our own tab's page (ui/work-page.js).
-        const result = await askPage({ action: ACTION_AUTOSAVE, vodId, title, meta, index: i, total: ids.length }, 30 * 60 * 1000);
-        try { await api.runtime.sendMessage({ vu: VU_AUTOSAVE_DONE, result: Object.assign({ vodId }, result) }); } catch (e) { /* background asleep */ }
-      }
+      let next = 0;
+      // A VOD spends much of its time waiting on Twitch (token, playlists,
+      // checking which parts are still there): two at a time overlap that.
+      // Writing to storage stays one part at a time (recovery/save-jobs.js).
+      const worker = async () => {
+        while (next < ids.length) {
+          const i = next++;
+          const vodId = ids[i];
+          const title = (msg.titles && msg.titles[vodId]) || '';
+          const meta = (msg.meta && msg.meta[vodId]) || { title };
+          // index / total: shown by our own tab's page (ui/work-page.js).
+          const result = await askPage({ action: ACTION_AUTOSAVE, vodId, title, meta, index: i, total: ids.length }, 30 * 60 * 1000);
+          try { await api.runtime.sendMessage({ vu: VU_AUTOSAVE_DONE, result: Object.assign({ vodId }, result) }); } catch (e) { /* background asleep */ }
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(AUTOSAVE_AT_ONCE, ids.length) }, worker));
       autoBusy = false;
       postToPage(window, { work: { type: 'finished' } });
       try { await api.runtime.sendMessage({ vu: VU_AUTOSAVE_FINISHED }); } catch (e) { /* ignore */ }

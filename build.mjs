@@ -170,6 +170,7 @@ async function bundle(entry, define = {}) {
     target: ['chrome120', 'firefox140'],
     charset: 'ascii',      // non-ASCII is escaped: no Unicode surprises in the bundles
     legalComments: 'none',
+    loader: { '.png': 'dataurl' }, // the extension's logo on its own Twitch tab (ui/work-page.js)
     metafile: true,
     logLevel: 'silent',
     define,

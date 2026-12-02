@@ -11,6 +11,7 @@ import { ACTION_FOLLOWS, VU_STORAGE } from '../common/protocol.js';
 const REFRESH_HOURS = 6;
 const RETRY_MINUTES = 30;         // after a failed read
 const FORCED_REFRESH_MINUTES = 5; // "Check now" re-reads the list, at most this often
+const MAX_AGE_HOURS = 24;         // past this, a tab is opened just to read it
 
 export async function getFollowed() {
   const { followedChannels } = await api.storage.local.get({ followedChannels: null });
@@ -35,6 +36,13 @@ export function followedIsStale(followed, force) {
   // "Check now" (or turning the option on): read again at once when the list
   // is empty or the last read failed; otherwise at most every few minutes.
   return !!force && (!!followed.error || !(followed.logins || []).length || now - (followed.at || 0) > FORCED_REFRESH_MINUTES * 6e4);
+}
+
+// Stale, but not worth opening a Twitch tab for on its own: it's read when
+// a Twitch tab is there anyway (one the viewer has open, or ours, opened to
+// save), unless it's older than MAX_AGE_HOURS (or empty, or "Check now").
+export function followedNeedsTab(followed, force) {
+  return !!force || !(followed.logins || []).length || Date.now() - (followed.at || 0) > MAX_AGE_HOURS * 36e5;
 }
 
 // Reads the list again in a Twitch tab (`target`: see tabs.js pickTab).

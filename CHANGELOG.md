@@ -6,7 +6,7 @@ In progress.
 
 Auto-save:
 - **Channels I follow** (off by default): auto-saves every channel you follow
-  on Twitch, read with your Twitch login every 6 hours. The menu shows how
+  on Twitch, read with your Twitch login every 6 to 24 hours. The menu shows how
   many you follow and which ones had a recent VOD.
 - **The background Twitch tab explains itself.** When no Twitch tab is open,
   auto-save opens twitch.tv/robots.txt in the background, as before; that tab
@@ -16,6 +16,17 @@ Auto-save:
 - Deleting saved audio in the menu no longer leaves auto-save thinking those
   VODs are done: the next check saves them again, while Twitch still has
   their sound.
+- **Fewer rechecks, and the background tab opens less often.** Auto-save
+  now asks Twitch's API how much of each VOD is muted (in the same request
+  that lists the channel's VODs), so the Twitch tab opens only when there is
+  something new to save: not for VODs with nothing muted (done 12 hours after
+  the stream), nor for live streams with no new muted part. VODs whose muted
+  parts are all saved (also while watching) aren't checked again, and stay
+  known as done when a channel leaves the list. The followed list is re-read
+  when a Twitch tab is open anyway; a tab is opened just for it only after
+  24 hours.
+- **Saves 2 VODs at a time**, so a long list finishes about twice as fast.
+  The background tab shows both.
 - **Backs off when Twitch is busy.** When Twitch answers "too many requests"
   (429) or "overloaded" (503), checks and saves send fewer requests at once,
   wait as long as Twitch asks, and go back to full speed once it's calm.
