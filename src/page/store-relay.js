@@ -9,6 +9,7 @@
 // changes.
 import { callStore, connectStore, onSavedChange, STORE_CHANNEL } from '../storage/client.js';
 import { log } from '../shared/logger.js';
+import { RESTRICTED } from '../shared/state.js';
 import { PAGE_SAVED_LIST, postToBridge } from '../common/protocol.js';
 
 function startStoreWorker() {
@@ -55,6 +56,10 @@ function startSavedListCopy() {
 }
 
 export function startStoreRelay() {
+  // The embedded player and the mobile site never save or play saved audio
+  // (Twitch gives the originals only to www.twitch.tv, and saves live in
+  // www.twitch.tv's storage): no storage worker there.
+  if (RESTRICTED) { connectStore(null); return; }
   startStoreWorker();
   startSavedListCopy();
   let ch = null;

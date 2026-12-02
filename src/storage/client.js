@@ -94,7 +94,7 @@ function dispatch(q) {
 // Page: calls that change saved audio (the page's own, and the player
 // workers' that page/store-relay.js passes on), so the extension's copy of
 // the saved list (the menu's) can be refreshed.
-const CHANGES = new Set(['putRecord', 'deleteSavedSegments', 'deleteSavedVods', 'updateVodInfo', 'expireSaved', 'makeRoom',
+const CHANGES = new Set(['putRecord', 'deleteSavedSegments', 'deleteSavedVods', 'updateVodInfo', 'expireSaved', 'makeRoom', 'saveRecord',
   'addRecords', 'mergeVods', 'importSaved', 'compressVod', 'compressVods']);
 let onChange = null;
 export function onSavedChange(fn) { onChange = fn; }

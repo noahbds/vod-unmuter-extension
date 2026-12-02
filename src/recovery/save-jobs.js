@@ -11,9 +11,8 @@ import { extractAudio } from '../media/transport-stream.js';
 import { concat, packetsToAdts, splitAdts } from '../media/adts-muxer.js';
 import { KBPS } from '../media/aac-config.js';
 import { aacSupported } from '../media/aac-support.js';
-import { recBytes } from '../storage/records.js';
 import { markMissing } from '../storage/gone-cache.js';
-import { deleteSavedSegments, makeRoom, putRecord } from '../storage/saved-audio.js';
+import { deleteSavedSegments, saveRecord } from '../storage/saved-audio.js';
 import { backOff, isBusy, renditionExt, saveDirs, saveLimited, urlFor } from './probe-resolver.js';
 import { jobOf, jobs } from './recovery-state.js';
 import { scheduleResult, sendResult } from './ui-report.js';
@@ -122,12 +121,13 @@ export async function saveFromBytes(seg, bytes, dir, isMp4) {
     if (job.limitReached || job.saved.has(seg.num)) return null;
     const rec = await pack();
     if (lead) rec.lead = lead;
-    if (!(await makeRoom(job, recBytes(rec)))) {
+    const saved = await saveRecord(job, seg.num, rec, storageFullFor);
+    if (saved.limitReached) {
       job.limitReached = true;
       scheduleResult(job);
       return null;
     }
-    return putRecord(job.vodKey, seg.num, rec, false, storageFullFor);
+    return saved.record;
   });
   if (!info) return;
   for (const j of jobs) if (j.vodKey === job.vodKey) j.saved.add(seg.num);

@@ -35,10 +35,22 @@ export function makeLimiter(max, recoverMs = 5000) {
     if (limit < max && Date.now() - lastBusy >= recoverMs) { limit = max; next(); }
   };
   limited.limit = () => limit;
+  // A new ceiling (back-off still halves below it).
+  limited.setMax = (n) => { max = n; limit = n; next(); };
   return limited;
 }
 const limited = makeLimiter(MAX_PARALLEL);
 export const saveLimited = makeLimiter(SAVE_PARALLEL);
+
+// Auto-save in a Twitch tab the viewer uses (not the extension's own tab):
+// nobody is waiting on it, so it takes a smaller share of the connection,
+// leaving room for the stream being watched.
+const GENTLE_CHECKS = 12;
+const GENTLE_SAVES = 2;
+export function setGentle(on) {
+  limited.setMax(on ? GENTLE_CHECKS : MAX_PARALLEL);
+  saveLimited.setMax(on ? GENTLE_SAVES : SAVE_PARALLEL);
+}
 
 // Twitch is rate limiting or overloaded: fewer requests at once, and wait as
 // long as it asks (Retry-After, at most 30 s) before trying again.

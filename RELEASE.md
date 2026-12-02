@@ -23,7 +23,7 @@ Do these in order for every version.
 2. **Unit tests pass** (< 1 s, no browser):
 
    ```bash
-   cd test && npm run test:unit
+   npm run test:unit
    ```
 
 3. **All browser tests pass** (≈ 15 min, Chromium and Firefox):

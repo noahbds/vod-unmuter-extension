@@ -38,7 +38,18 @@
     {
       "matches": [
         "https://www.twitch.tv/*",
-        "https://m.twitch.tv/*",
+        "https://m.twitch.tv/*"
+      ],
+      "js": [
+        "src/hook.js",
+        "src/ui.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN",
+      "all_frames": false
+    },
+    {
+      "matches": [
         "https://player.twitch.tv/*"
       ],
       "js": [
@@ -52,7 +63,16 @@
     {
       "matches": [
         "https://www.twitch.tv/*",
-        "https://m.twitch.tv/*",
+        "https://m.twitch.tv/*"
+      ],
+      "js": [
+        "src/bridge.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": false
+    },
+    {
+      "matches": [
         "https://player.twitch.tv/*"
       ],
       "js": [

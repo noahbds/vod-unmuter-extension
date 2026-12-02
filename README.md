@@ -536,10 +536,11 @@ audio accounting, backup files, what the UI is told, and the built
 `src/hook.js` run in a fake page and player worker:
 
 ```bash
-cd test && npm run test:unit
+npm run test:unit
 ```
 
-The browser tests run the real extension on live Twitch VODs (found at run
+They are in the repository (`test/unit/`) and run on every push (GitHub
+Actions). The browser tests run the real extension on live Twitch VODs (found at run
 time, since VODs age), in Chrome for Testing and Firefox.
 
 ```bash
@@ -563,11 +564,12 @@ console (page or player) that the test doesn't expect. See
 ```
 CHANGELOG.md           What changed in each version
 RELEASE.md             Release checklist
+test/unit/             Unit tests (tracked; CI runs them)
 test/                  Browser tests (run.cjs), Twitch change detector
-                       (twitch-check.cjs), unit tests (unit/), test fixtures
+                       (twitch-check.cjs), test fixtures: local only
 build.mjs              Builds dist/ for Chrome and Firefox (folders + zips, and
-                       a source zip): bundles src/hook.js and src/ui.js with
-                       esbuild, then checks them
+                       a source zip): bundles every script with esbuild,
+                       then checks the page and worker bundles
 scripts/               verify-bundles.mjs: boots the bundles in a fake page and
                        player worker (used by the build and the unit tests)
 manifest.json          Extension manifest (Manifest V3, Chrome + Firefox)

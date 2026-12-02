@@ -9,8 +9,10 @@ web-ext-artifacts/
 # Dependencies
 node_modules/
 
-# Local only: browser tests use live Twitch VODs (see README "Testing")
-/test
+# Local only: browser tests use live Twitch VODs (see README "Testing").
+# The unit tests (no browser, no network) are tracked: CI runs them.
+/test/*
+!/test/unit/
 
 # OS and editor files
 .DS_Store

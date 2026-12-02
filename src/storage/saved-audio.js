@@ -95,15 +95,23 @@ export const invalidateSavedTotal = () => { callStore('invalidateSavedTotal'); }
 
 export const expireSaved = (keepDays) => callStore('expireSaved', [keepDays]);
 
-// Storage limit: delete the oldest other saves first; if this VOD alone
-// doesn't fit, stop saving it.
-export async function makeRoom(job, incoming) {
+// Saves a part within the storage limit, in one step of the storage worker
+// (it deletes the oldest other saves first, and takes turns with other
+// tabs). Returns { record } (as putRecord) or { limitReached } when this VOD
+// alone doesn't fit. `onQuotaExceeded(vod)`: as putRecord.
+export async function saveRecord(job, num, rec, onQuotaExceeded) {
   const maxMB = Number(settings.maxStorageMB) || 0;
-  if (!maxMB) return true;
-  const res = await callStore('makeRoom', [job.vodKey, incoming, maxMB]);
-  if (!res) return true; // storage unavailable: the save itself fails
-  for (const v of res.deleted) {
+  const res = await callStore('saveRecord', [job.vodKey, num, rec, maxMB])
+    .catch((e) => { log('warn', `could not save the sound of part ${num} of VOD ${job.vodKey}`, e); return null; });
+  if (!res) return { record: res === null ? null : undefined }; // failed, or storage unavailable
+  for (const v of res.deleted || []) {
     log('info', `storage limit (${maxMB} MB) reached: deleted the oldest saved VOD to make room: ${v.channel || v.vod}${v.streamedAt ? ' ' + new Date(v.streamedAt).toISOString().slice(0, 10) : ''}, ${v.segments} parts, ${(v.bytes / 1e6).toFixed(1)} MB`);
   }
-  return res.ok;
+  if (res.limitReached) return { limitReached: true };
+  if (res.record && res.record.quotaExceeded) {
+    noteStorageFull();
+    if (onQuotaExceeded) onQuotaExceeded(job.vodKey);
+    return { record: null };
+  }
+  return { record: res.record };
 }

@@ -14,6 +14,17 @@ let cachedTotalBytes = null;
 let cachedTotalAt = 0;
 export function invalidateSavedTotal() { cachedTotalBytes = null; cachedTotalAt = 0; }
 
+// Every open Twitch tab has its own storage worker on the same database:
+// when this one changes what is saved, the others forget their cached total.
+const totalChannel = (() => { try { return new BroadcastChannel('vod-unmuter-saved-total'); } catch (e) { return null; } })();
+if (totalChannel) {
+  totalChannel.onmessage = () => invalidateSavedTotal();
+  if (typeof totalChannel.unref === 'function') totalChannel.unref(); // Node (unit tests): don't keep the process alive
+}
+function savedChanged() {
+  try { if (totalChannel) totalChannel.postMessage(1); } catch (e) { /* ignore */ }
+}
+
 const isQuota = (e) => !!e && e.name === 'QuotaExceededError';
 const vodOf = (key) => String(key).slice(0, String(key).lastIndexOf('|'));
 const sum = (parts) => parts.reduce((n, p) => n + ((p && p.bytes) || 0), 0);
@@ -79,6 +90,7 @@ export async function putRecord(vod, num, rec, replace) {
       };
     });
     if (res && cachedTotalBytes !== null) cachedTotalBytes = Math.max(0, cachedTotalBytes + delta);
+    if (res) savedChanged();
     return res;
   } catch (e) {
     if (isQuota(e)) return { quotaExceeded: true };
@@ -106,12 +118,14 @@ export async function deleteSavedSegments(vod, nums) {
       }
     });
     if (cachedTotalBytes !== null) cachedTotalBytes = Math.max(0, cachedTotalBytes - removed);
+    if (removed) savedChanged();
   } catch (e) { log('warn', `could not remove saved copies (${nums.length} part(s)) of VOD ${vod}`, e); }
 }
 
 export async function deleteSavedVods(vodList) {
   if (!vodList || !vodList.length) return;
   invalidateSavedTotal();
+  savedChanged();
   await idb(['audio', 'parts', 'vods'], 'readwrite', (audio, parts, vods) => {
     for (const vod of vodList) {
       audio.delete(audioRange(vod));
@@ -196,6 +210,21 @@ export async function makeRoom(vod, incoming, maxMB) {
   return { ok: total <= limit, deleted };
 }
 
+// Saves one part within the storage limit (`maxMB`, 0 = none): makes room,
+// then writes, as one step. Several Twitch tabs can save at once, each with
+// its own worker: a lock shared by all of them (Web Locks) makes them take
+// turns, so together they can't go past the limit. Returns { record }
+// (putRecord's answer) or { limitReached }, plus `deleted` (see makeRoom).
+export function saveRecord(vod, num, rec, maxMB) {
+  const run = async () => {
+    const room = await makeRoom(vod, recBytes(rec), maxMB);
+    if (!room.ok) return { limitReached: true, deleted: room.deleted };
+    return { record: await putRecord(vod, num, rec, false), deleted: room.deleted };
+  };
+  const locks = typeof navigator !== 'undefined' && navigator.locks;
+  return locks ? locks.request('vod-unmuter-save', run) : run();
+}
+
 // Adds records (from a backup file, or from 1.x's twitch.tv storage) to
 // what is saved: keys already saved here are kept as they are. `vodMeta`
 // (vod -> its 1.x or backup record) fills in what a new VOD record lacks.
@@ -243,6 +272,7 @@ export async function addRecords(batch, vodMeta) {
     throw e;
   }
   invalidateSavedTotal();
+  savedChanged();
   out.vods = [...touched];
   return out;
 }
@@ -264,4 +294,5 @@ export async function mergeVods(list) {
     }
   });
   invalidateSavedTotal();
+  savedChanged();
 }

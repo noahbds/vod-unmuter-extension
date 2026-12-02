@@ -91,7 +91,6 @@ function askPage(request, timeoutMs) {
   });
 }
 
-const AUTOSAVE_AT_ONCE = 2;
 let autoBusy = false;
 function onExtensionMessage(msg, sender, sendResponse) {
   if (!msg) return undefined;
@@ -115,6 +114,10 @@ function onExtensionMessage(msg, sender, sendResponse) {
     if (autoBusy) { sendResponse({ accepted: false, busy: true }); return undefined; }
     autoBusy = true;
     sendResponse({ accepted: true });
+    // Two VODs at a time in the extension's own tab; one in a Twitch tab
+    // the viewer uses, so a stream they watch keeps most of the connection
+    // (page/auto-save.js also asks for fewer parts at once there).
+    const AUTOSAVE_AT_ONCE = location.pathname === '/robots.txt' ? 2 : 1;
     console.log('%c[VOD Unmuter]%c %s%c %s', BADGE_CSS, WHERE_CSS, 'bridge', '',
       `auto-save asked by the extension: ${(msg.vodIds || []).length} VOD(s) to save in this tab, ${AUTOSAVE_AT_ONCE} at a time (${(msg.vodIds || []).join(', ')})`);
     (async () => {

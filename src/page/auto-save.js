@@ -14,6 +14,7 @@ import { evictVodState } from '../recovery/recovery-state.js';
 import { maybeSaveAll } from '../recovery/save-jobs.js';
 import { compressJob } from '../recovery/compress-jobs.js';
 import { readMaster, rewritePlaylist } from '../player/playlist-handler.js';
+import { setGentle } from '../recovery/probe-resolver.js';
 import { WORK_EVENT } from '../common/protocol.js';
 
 // page-bridge.js answers the extension's auto-save and follows requests with these.
@@ -92,6 +93,9 @@ async function autoSave(vodId, meta) {
   const info = typeof meta === 'string' ? { title: meta } : (meta || {});
   const out = { vodId: String(vodId), ok: false };
   let job = null;
+  // In a Twitch tab the viewer uses (maybe watching a stream): fewer
+  // requests at once. In the extension's own tab: full speed.
+  setGentle(scope.location.pathname !== '/robots.txt');
   try {
     // Subscriber-only VODs need the viewer's Twitch login, exactly like the
     // player sends it. It only ever goes to Twitch.
