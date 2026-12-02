@@ -6,7 +6,7 @@
 // tab; deleting, pinning and compressing do when none is open (shared.js ask).
 import { gql } from '../src/common/twitch.js';
 import { h as el, mb } from '../src/common/dom.js';
-import { $, api, ask, BACKUP_URL } from './shared.js';
+import { $, ago, api, ask, BACKUP_URL } from './shared.js';
 
 const sessionStore = api.storage.session || api.storage.local;
 let lastReply = null;
@@ -199,11 +199,6 @@ export function render(reply) {
 }
 
 $('savedFilter').addEventListener('input', () => { if (lastReply) render(lastReply); });
-
-const ago = (t) => {
-  const m = Math.round((Date.now() - t) / 6e4);
-  return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 48 * 60 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`;
-};
 
 // The saved VODs and the storage quota, as render() wants them.
 const readList = () => ask('list');

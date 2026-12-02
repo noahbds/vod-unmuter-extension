@@ -1,11 +1,11 @@
 // Background: "Auto-save channels I follow". The list of followed channels is
-// read in a Twitch page (it needs the viewer's Twitch login, which only the
+// read in a Twitch tab (it needs the viewer's Twitch login, which only the
 // page has: bridge.js → page-bridge.js → page/auto-save.js) and kept in
 // storage.local ("followedChannels": { logins, at, nextAt, error }),
 // refreshed every few hours. Auto-save then treats those channels like the
 // ones added by hand.
 import { api, log } from './state.js';
-import { send, sendTo } from './tabs.js';
+import { send, sendTo, TWITCH_TABS } from './tabs.js';
 
 const REFRESH_HOURS = 6;
 const RETRY_MINUTES = 30;         // after a failed read
@@ -36,17 +36,17 @@ export function followedIsStale(followed, force) {
   return !!force && (!!followed.error || !(followed.logins || []).length || now - (followed.at || 0) > FORCED_REFRESH_MINUTES * 6e4);
 }
 
-// Reads the list again in a Twitch page (`target`: see tabs.js pickTarget).
+// Reads the list again in a Twitch tab (`target`: see tabs.js pickTab).
 // Keeps the previous list when it can't be read (Twitch down, logged out for
 // a moment).
 export async function refreshFollowed(target) {
   const old = await getFollowed();
-  let reply = await sendTo(target, { vu: 'storage', action: 'follows' }, 70000);
+  let reply = await sendTo(target, { vu: 'storage', action: 'follows' });
   // Past 100 channels Twitch wants its own integrity token, which only a tab
   // running Twitch's site has (not our robots.txt tab): ask another open
   // Twitch tab, if any.
   if (target && target.tab && reply && reply.partial) {
-    const tabs = (await api.tabs.query({ url: ['https://www.twitch.tv/*'] }).catch(() => []))
+    const tabs = (await api.tabs.query({ url: TWITCH_TABS }).catch(() => []))
       .filter((t) => t.id !== target.tab.id && !/\/robots\.txt/.test(t.url || ''));
     if (tabs.length) {
       log('info', 'channels you follow: more than 100, asking an open Twitch tab for the rest');

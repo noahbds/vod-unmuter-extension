@@ -7,7 +7,7 @@ Every phase ends with `npm run test:unit`, `npm run build`, and the browser suit
 
 **Non-negotiables (kept from 1.x):**
 - 100% local, no servers, no telemetry ([PRIVACY.md](PRIVACY.md)).
-- Saved audio written by 1.x (IndexedDB records, backup files) stays readable. No storage format changes in this refactor.
+- Saved audio written by 1.x (IndexedDB records, backup files) stays readable. (Phase 6 changed the layout, upgrading 1.x's database in place.)
 - `dist/` output stays unminified.
 
 **Non-negotiable that changes:** "zero dependencies, Node stdlib only". Phase 1 adds `esbuild` as a devDependency (the second one, after `web-ext`). See 1.6 for what that means for AMO review.
@@ -226,56 +226,11 @@ Saved-audio/backup format readers are **not** candidates (see non-negotiables).
 ## Phase 5 — Backend changes
 
 **Status (branch `v2-esbuild`):**
-- **5.1 implemented.** What was built:
-  - `src/store/` (the host, in `host.html`, a hidden web-accessible frame that `bridge.js` puts under `<html>` on www.twitch.tv): `db.js`, `saved-db.js`, `gone-db.js`, `backup-db.js`, `api.js` (the function table), `serve.js` (answers `{ id, fn, args }` on a MessagePort), `host-entry.js`.
-  - `src/storage/client.js` (the hook's side). The page uses the port it gets from `bridge.js` (`getStorePort` / `storePort`). Player workers go through the page on a per-tab `BroadcastChannel("vod-unmuter-store:<tab>")`, answered by `page/store-relay.js`. Requests answer `undefined` when unavailable (no host after 6 s, or no answer in 20 s, except backup import/export).
-  - `storage/saved-audio.js` and `storage/gone-cache.js` keep their names and signatures for the rest of the hook; the database calls became host requests. `storage/idb.js` is gone (`records.js` keeps `recBytes`/`vodInfo`).
-  - `page/migrate.js`: top frame of www.twitch.tv, 3 s after load, one tab at a time (Web Locks). Copies 1.x's `vod-unmuter` (vods via `mergeVods`, audio in batches of 40 via `addRecords`, which skips keys already there) and `vod-unmuter-gone`, then deletes both. Safe to interrupt.
-  - Popup: reads and changes saved audio directly (`storeApi`), then tells open tabs (`savedChanged` → `bridge.js` → `page-bridge.js` → `deleteSaved` / `pinState` on the channel). Compression and the diagnostic report still go through a tab. `savedCache`, `cacheList` and `refreshSavedCache` are gone.
-  - The build fails if the page or worker bundle imports `src/store/`.
-  - Found in testing and fixed: the backup page replaced all of `<html>`, removing the storage frame. It now keeps it.
-  - Added after: migration on update (background tab) and conversion of 1.x's record formats; see "2.0.0 → 2.1.0" below.
-  - Not done: Firefox Android not tested; the backup page still lives on `twitch.tv/robots.txt` (it could move to an extension page now); if the frame is removed by something else, the page doesn't reconnect (requests time out as "unavailable").
-- **5.4 done.** `makeLimiter` has `slowDown()` / `calm()`. Probes and saves halve their concurrency on 429/503 and honour `Retry-After` (max 30 s), with one "Twitch answered 429" info line per 10 s. Unit-tested.
-- **5.3 blocked:** `test/` is gitignored, so GitHub Actions has no `test/twitch-check.cjs` to run. The existing CI also fails on every push since 1.6: the old build's dead-code check read `test/unit`, which isn't on GitHub. The new build drops that check, but CI's `npm run test:unit` step still needs `test/unit` tracked. Needs a decision: track `test/unit`, `test/lib/twitch.cjs` and `test/twitch-check.cjs` (no live VOD fixtures), or drop those CI steps.
-- **5.2 not started** (needs a stutter measurement on real hardware, not headless Chrome).
-
-### 5.1 Saved audio moves to the extension's own storage (headline of 2.0)
-
-**Problem.** All saved audio lives in **twitch.tv's** IndexedDB ([src/storage/idb.js](src/storage/idb.js): databases `vod-unmuter` and `vod-unmuter-gone`). That has three consequences:
-- "Clear cookies and site data" for twitch.tv (a common fix for Twitch login problems) deletes every save. The browser can also evict it: nothing calls `navigator.storage.persist()`, and in Firefox that call would prompt the user on twitch.tv's behalf.
-- The quota is shared with Twitch's own data, hence `maxStorageMB` and the evict-oldest logic in `makeRoom()` ([saved-audio.js](src/storage/saved-audio.js)).
-- The popup can't read its own data. It needs an open Twitch tab, relayed through `bridge.js` → `page-bridge.js` `answerStorage`, plus the `savedCache` copy in `storage.local` and the "Open www.twitch.tv to manage saved audio" fallback.
-
-**Change.**
-- Add `unlimitedStorage` to the manifest permissions. Saved audio goes in the **extension origin's** IndexedDB.
-- Add `storage/host.html` (listed in `web_accessible_resources`, matching twitch.tv only). It's a hidden iframe that `bridge.js` puts into the top Twitch frame. The page and player worker send it records with `postMessage` (ArrayBuffers as transferables), through a `MessageChannel` port that the bridge hands to the page, so no other page script can talk to it.
-- The iframe owns the database and runs the current `storage/*` code unchanged (`idb.js`, `saved-audio.js`, `gone-cache.js`). Only where it runs changes.
-- The popup and backup page open the same database directly. Delete `answerStorage`'s storage actions, `savedCache` / `cacheList`, and the popup's "no Twitch tab" path. That's code removed, which offsets the new host page.
-- `makeRoom()` keeps the user's storage limit, now as a preference rather than a quota workaround.
-
-**What doesn't move.** Downloading originals still happens in the Twitch page or player worker. Twitch's CDN only serves originals to `Origin: https://www.twitch.tv` (see `RESTRICTED` in [shared/state.js](src/shared/state.js)), so auto-save still needs a Twitch tab.
-
-**Migration from 1.x.** On the first 2.0 load of a twitch.tv page, the page reads the old `vod-unmuter` and `vod-unmuter-gone` databases and streams the records to the host in batches. It marks each VOD as migrated and deletes the old database only after every record is confirmed written. If the migration is interrupted, it picks up where it stopped. Keep the 1.x record-format readers (`fmt: adts | deflate | aac` and the old `packets`), and keep `.vodunmuter` import working.
-
-**Prototype results (Dec 2026, Chrome for Testing + Firefox 140+, headless).** A throwaway extension with a hidden `host.html` iframe, a MessageChannel port handed by the isolated content script, 150 records of 200 KB, on `twitch.tv/robots.txt` and `twitch.tv/directory`:
-1. **Unpartitioned: yes.** The background script counts all 150 records the iframe wrote, in both browsers, on both pages.
-2. **Quota:** Chrome extension origin about 560 GB (vs about 10.7 GB for twitch.tv). Firefox: 10 GB either way (`unlimitedStorage` doesn't change `estimate()` there; `persisted()` is false in both).
-3. **CSP: no problem.** The iframe loads on both pages in both browsers.
-4. **Throughput: same.** 150 × 200 KB took 34–113 ms through the iframe vs 18–507 ms straight into twitch.tv's IndexedDB.
-5. **Survives clearing twitch.tv site data (Chrome, CDP `Storage.clearDataForOrigin`):** twitch.tv's own copy went 150 → 0, the extension's stayed at 150.
-
-Still to design: saves happen in the **player worker** (`saveFromBytes`), which can't reach the iframe. Records go worker → page (BroadcastChannel or `postMessage` with transfer) → port → iframe.
-
-**Prototype first (go/no-go).** In Chrome, Firefox desktop and Firefox Android, check:
-1. the iframe's storage is the unpartitioned extension origin, the same database the popup sees;
-2. `unlimitedStorage` lifts the quota;
-3. there's no CSP problem embedding the iframe on twitch.tv;
-4. throughput for a 1,000-segment save is no worse than now.
-
-If any of these fails, the fallback is to keep twitch.tv storage and call `navigator.storage.persist()` (Chrome only).
-
-**Ordering.** Do this **before** phase 2.2 (message protocol), since it removes most of the storage relay that 2.2 would otherwise formalize.
+- **5.1 tried, then reversed by 6.4.** Saved audio moved to the extension's own storage for a while (a hidden extension frame, `unlimitedStorage`, a migration from 1.x). Removing the extension then deleted everything, so it moved back to twitch.tv's storage (6.4). What stayed from 5.1: the storage code in `src/store/` and the client/host split (`storage/client.js`).
+- **5.2 done by 6.2**: compression runs in the storage worker, not Twitch's player worker.
+- **5.3 blocked:** `test/` is gitignored, so GitHub Actions has no `test/twitch-check.cjs` to run, and CI's `npm run test:unit` step fails for the same reason. Needs a decision: track `test/unit`, `test/lib/twitch.cjs` and `test/twitch-check.cjs` (no live VOD fixtures), or drop those CI steps.
+- **5.4 done.** `makeLimiter` has `slowDown()` / `calm()`: probes and saves halve their concurrency on 429/503, honour `Retry-After` (max 30 s), and go back to full speed once Twitch has been calm for 5 s.
+- **5.5 not started** (low priority).
 
 ### 5.2 Compression out of the player worker (measure first)
 
@@ -299,50 +254,41 @@ Every Twitch tab gets every message on the `vod-unmuter` channel and filters by 
 
 ---
 
-## Phase 6 — Storage v2 (still 2.0.0: no released version uses the extension's storage yet)
+## Phase 6 — Storage v2
 
-Owning the storage (5.1), and converting 1.x's data on the way in, means its layout can be redesigned now without any compatibility cost.
-
-**6.4 (decided after 6.3): storage moves back to twitch.tv's origin.** Testing a dev build showed the cost of extension storage: removing the extension (or a temporary add-on) deletes it, with no way to keep it (Firefox's `keepStorageOnUninstall` is a developer pref; Chrome has nothing). 1.x's twitch.tv storage survives that, and only loses data when twitch.tv's site data is cleared, which backups cover. The storage code (6.1, 6.2) didn't change, only where it runs:
-- `src/store/` runs in a **storage worker** the page starts from a Blob (`store/worker-entry.js`, bundled as `__VU_STORE_WORKER__`; marked `__vodUnmuterHooked` so the player hook isn't added to it). Twitch's origin, so twitch.tv's IndexedDB; a worker, so compression never slows the page or the player.
-- 1.x's database is upgraded **in place** (version 3). The 5.1 migration (`page/migrate.js`, `extension/migration.js`), the hidden extension frame, `unlimitedStorage` and `web_accessible_resources` are gone.
-- The popup asks through the background (`extension/menu-relay.js`): an open Twitch tab, or, for the Saved tab only, a `twitch.tv/robots.txt` background tab it opens and closes a minute after the last request. Suggestions and the status check only use an already-open tab.
-- The backup page is back on `twitch.tv/robots.txt#vod-unmuter-backup` (a backup file is too big for extension messaging); popup/backup.html is gone.
-- New browser suite `upgrade-1x` (in-place upgrade: parts, pin, position, deleted files merged). `network-errors` now checks the result comes back soon after an outage (8 s) instead of expecting "not checked yet": the 5.4 back-off sends far fewer requests during an outage (249 vs 1,233), and `makeLimiter` now returns to full speed once Twitch has been calm for 5 s.
-
-**Status (branch `v2-esbuild`): 6.1–6.3 done.**
-- 6.1: `store/db.js` version 2 (`audio`, `parts`, `vods`, `gone`), with an upgrade from version 1 (checked once in Chrome: parts filled, counters dropped, pin kept). `saved-db.js` adds totals up in `listSaved` and `putRecord`; no write keeps counters any more.
-- 6.2: `media/aac-encode.js` (WebCodecs, no hook state) is used by `store/compress-db.js` (`compressVod`, `compressVods`, with progress through the port and the worker relay). `recovery/compress-jobs.js` is now about 80 lines of queueing, progress and logging. `recovery/save-jobs.js` `fetchLead()` stores `lead` (last 8 ADTS frames of the part before) with the first part of each stretch. `media/aac-support.js` keeps the hook's "AAC available?" flag; `KBPS` lives in `aac-config.js`. New browser suite `compress`: all parts AAC 96 kbps, stretch starts carry `lead`, totals follow.
-- 6.3: `popup/backup.html` + `backup.js` (applies backup settings itself; compresses in the page). The panel's "Export to a file" asks the background to open it (`openBackup`). Removed: `ui/backup-page.js`, the page's export/import API, bridge.js `applyBackupSettings`. The UI bundle went from 68 to 57 KB.
+**Status (branch `v2-esbuild`): done.** Where it ended up:
 
 ### 6.1 One database, computed totals
-- One IndexedDB `vod-unmuter` (version 2) on the extension's origin:
-  - `audio`: `"<vod>|<num>"` → record (`adts` / `aac`)
-  - `parts`: `"<vod>|<num>"` → `{ bytes }`
-  - `vods`: VOD metadata only (channel, title, vodId, streamedAt, savedAt, pinned, behind, muted, restorable)
-  - `gone`: the deleted-files cache, which was a separate database
-- `segments` and `bytes` are no longer counters updated by every write, delete and import (`putRecord`, `deleteSavedSegments`, `addRecords` all did read-modify-write on them). `listSaved` adds them up from `parts`, which is small and read in one `getAll`.
-- Upgrade from version 1 (2.0 development builds only): fill `parts` from `audio`, strip the counters from `vods`, delete the separate `vod-unmuter-gone` database.
+- twitch.tv's IndexedDB `vod-unmuter`, version 3: `audio` (`"<vod>|<num>"` → record, `adts` / `aac`), `parts` (`"<vod>|<num>"` → `{ bytes }`), `vods` (metadata only), `gone` (the deleted-files cache, formerly its own database), `meta`.
+- A VOD's `segments` and `bytes` are added up from `parts` when read (`listSaved`, `putRecord`), never stored, so no write has to keep counters right.
+- 1.x's database is upgraded **in place** (`store/db.js`), then `store/maintenance.js` merges 1.x's `vod-unmuter-gone` and converts 1.x's older record formats (`storage/records.js currentRecord()`). Both steps are recorded in `meta` and resume if interrupted.
 
-### 6.2 Compression in the storage page
-- Re-encoding to AAC moves from the player worker (where it competed with Twitch's player; see 5.2) to the storage page. It's an extension page and has WebCodecs (Chrome; Firefox has no AAC encoder either way).
-- A seamless join needs the end of the part before each muted stretch. That part isn't muted, so it isn't saved, and the 1.x code downloaded it at compression time. Now it's downloaded once when saving (`lead`: the last 8 ADTS frames, a few KB, stored in the record), so compression needs no network and can run anywhere the storage is.
-- The hook asks `compressVod(vodKey, kbps)` with progress; the popup and backup page ask `compressVods(vodKeys, kbps)`.
+### 6.2 Compression next to the database
+- `src/store/` runs in a **storage worker** the page starts from a Blob (`store/worker-entry.js`, bundled as `__VU_STORE_WORKER__`, marked `__vodUnmuterHooked` so the player hook isn't added to it). Same origin as the page, so twitch.tv's storage; its own thread, so compression never slows the page or the player.
+- A seamless AAC join needs the end of the part before each muted stretch. It's downloaded once when saving (`lead`: the last 8 ADTS frames, stored in the record), so compression needs no network.
+- `store/compress-db.js` (`compressVod`, `compressVods`, with progress); `recovery/compress-jobs.js` is the hook's queueing and logging.
 
-### 6.3 Backup page as an extension page
-- `popup/backup.html` replaces `twitch.tv/robots.txt#vod-unmuter-backup`. It reads and writes the storage directly, compresses there, applies backup settings straight to `storage.sync`, and needs no Twitch tab.
-- Removes `ui/backup-page.js` from the in-player UI bundle, the page's export/import API, and bridge.js's `applyBackupSettings`.
+### 6.3 Backup page
+- Tried as an extension page; back on `twitch.tv/robots.txt#vod-unmuter-backup` with 6.4 (a backup file is too big for extension messaging, and the page reaches the storage directly).
+
+### 6.4 Storage on twitch.tv's origin (decision)
+- Removing the extension (or a temporary add-on) deletes the extension's own storage, with no way to keep it. twitch.tv's storage survives that and only goes when twitch.tv's site data is cleared, which manual backups cover. Saves stay there; backups stay manual.
+- Consequences, and how they're handled:
+  - Only a twitch.tv page can read saved audio. The menu shows the extension's copy of the saved list (`savedCache` in storage.local, details only), which every www.twitch.tv page refreshes when saved audio changes (`page/store-relay.js` → `bridge.js`).
+  - Deleting, pinning, compressing and auto-save need a Twitch tab (`extension/tabs.js`): an open one, or the extension's own `twitch.tv/robots.txt#vod-unmuter-work` tab, opened in the background and shown as a VOD Unmuter page (`ui/work-page.js`: what it's saving, progress, why the tab is open). It closes once nothing needs it.
+  - A hidden twitch.tv frame (offscreen document / background page) was tried instead of that tab, and dropped: some Firefox setups give it no origin (`Origin: null`), and Twitch's video playlists (`usher.ttvnw.net`) then refuse it.
+- Firefox can leave a Manifest V3 extension without its host permissions: the menu and welcome page show an **Allow** button (`common/access.js`), and nothing is opened without access.
 
 ---
 
 ## Phase 7 — 2.0 features (after the refactor)
 
 Candidates from the review, in suggested order:
-1. ~~Auto-save followed channels (read follows via GQL with the user's own Twitch login).~~ Done: setting `autoFollowed`, `extension/followed.js` (list in storage.local `followedChannels`, read every 6 h in the auto-save tab), `page/auto-save.js readFollows()`: Twitch's persisted `ChannelFollows` query (hand-written follows queries all answer "service error", 2026-12). Page 1 (100) needs only the login; later pages need Twitch's integrity headers, taken from Twitch's own requests in a tab, so our robots.txt tab reads the 100 most recent and asks another open Twitch tab for the rest. The query id is updated from Twitch's own requests (twitch.tv localStorage `vod-unmuter-follows-hash`).
+1. ~~Auto-save followed channels (read follows via GQL with the user's own Twitch login).~~ Done: setting `autoFollowed`, `extension/followed.js` (list in storage.local `followedChannels`, read every 6 h in the auto-save tab), `page/follows.js readFollows()`: Twitch's persisted `ChannelFollows` query (hand-written follows queries all answer "service error", 2026-12). Page 1 (100) needs only the login; later pages need Twitch's integrity headers, taken from Twitch's own requests in a tab, so the extension's own tab reads the 100 most recent and asks another open Twitch tab for the rest. The query id is updated from Twitch's own requests (twitch.tv localStorage `vod-unmuter-follows-hash`).
 2. Badges on channel video pages: saved / "~N h left to save" / gone.
 3. Recover from clips that overlap muted parts. First measure whether clips of muted moments keep their sound.
 4. Export restored audio as a standard audio file.
-5. Scheduled backups, or a "no backup in 30 days" reminder (easier once 5.1 is done).
+5. A "no backup in 30 days" reminder (backups stay manual: see 6.4).
 
 ---
 
@@ -361,7 +307,7 @@ Candidates from the review, in suggested order:
 ## Release checklist for 2.0.0
 
 - [ ] Bump `manifest.json` / `package.json` / README zip names to `2.0.0` and add `## 2.0.0` to CHANGELOG (`npm run check-version`).
-- [ ] Load a 1.7 profile with saved audio and backups, update to 2.0, and check that everything still plays and restores.
-- [ ] Migration (5.1): interrupt it halfway (close the tab), reopen, and confirm it resumes with nothing lost or duplicated. Then clear twitch.tv site data and confirm the saves survive.
-- [ ] PRIVACY.md / STORE_LISTING.md: explain the new `unlimitedStorage` permission and that saved audio now lives in the extension's own storage.
+- [ ] Load a 1.7 profile with saved audio and backups, update to 2.0, and check that everything still plays and restores (in-place upgrade, `maintenance.js`).
+- [ ] Remove and reinstall the extension: saved audio is still there.
+- [ ] Firefox: install with twitch.tv access refused, check the Allow button; then the whole menu (Saved, Auto-save, Help) and the work tab, which the automated Firefox run doesn't cover. Firefox Android.
 - [ ] Note the bundle sizes and the AMO source zip in CHANGELOG / RELEASE.md.

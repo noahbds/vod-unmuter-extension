@@ -1,6 +1,11 @@
 // Popup: what every section uses.
 export const api = globalThis.browser || globalThis.chrome;
 export const $ = (id) => document.getElementById(id);
+// "just now", "5 min ago", "3 h ago", "2 days ago".
+export const ago = (t) => {
+  const m = Math.round((Date.now() - t) / 6e4);
+  return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 48 * 60 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`;
+};
 // The backup page is on twitch.tv, where saved audio is stored.
 export const BACKUP_URL = 'https://www.twitch.tv/robots.txt#vod-unmuter-backup';
 

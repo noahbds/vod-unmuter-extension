@@ -49,7 +49,7 @@ export async function buildDiag() {
     `- Version: ${settings.version || '?'} · ${browserName()} · ${new Date().toISOString()}`,
     `- Page: ${host}${ui.vodId ? ' · VOD ' + ui.vodId : ''}`,
     `- Settings: restore ${settings.enabled ? 'on' : 'off'}, saving ${settings.saveAudio ? 'on' : 'off'} (${settings.saveMode}, ${settings.saveQuality}, limit ${settings.maxStorageMB} MB, keep ${settings.keepDays} days), ` +
-      `counter ${settings.badge ? 'on' : 'off'}, green bar ${settings.recolor ? 'on' : 'off'}, skip muted ${settings.skipMuted ? 'on' : 'off'}, debug ${settings.debug ? 'on' : 'off'}, ${(settings.autoChannels || []).length} auto-save channel(s)`,
+      `counter ${settings.badge ? 'on' : 'off'}, green bar ${settings.recolor ? 'on' : 'off'}, skip muted ${settings.skipMuted ? 'on' : 'off'}, debug ${settings.debug ? 'on' : 'off'}, ${(settings.autoChannels || []).length} auto-save channel(s)${settings.autoFollowed ? ` + ${(settings.followedLogins || []).length} followed` : ''}`,
     st.type === 'result'
       ? `- Result: ${st.quality} · ${st.restored}/${st.muted} unmuted · ${reasons}` + (st.endedAt ? ` · stream ended ${agoText(Date.now() - st.endedAt)}` : '') +
         ` · saved ${sv.saved || 0}/${sv.savable || 0}` + (sv.limitReached ? ' (limit reached)' : '')

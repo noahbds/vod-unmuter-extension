@@ -20,9 +20,9 @@
 import { DEFAULTS } from '../common/settings.js';
 import { api, log, session, updateState } from './state.js';
 import { findWork } from './twitch-vods.js';
-import { isTabStillBusy, pickTarget, sendTo } from './tabs.js';
+import { closeOwnTabLater, isTabStillBusy, onCloseAlarm, pickTab, sendTo, tabClosed } from './tabs.js';
 import { recordResult, refreshBadge } from './results.js';
-import { askTwitchTab, closeMenuTab, menuTabRemoved } from './menu-relay.js';
+import { askTwitchTab } from './menu-relay.js';
 import { autoList, currentAutoList, followedIsStale, getFollowed, refreshFollowed } from './followed.js';
 
 const ALARM = 'vu-autosave';
@@ -41,7 +41,7 @@ api.runtime.onInstalled.addListener((details) => {
 });
 api.runtime.onStartup.addListener(schedule);
 api.alarms.onAlarm.addListener((alarm) => { if (alarm.name === ALARM) check(false); });
-api.alarms.onAlarm.addListener((alarm) => { closeMenuTab(alarm).catch(() => {}); });
+api.alarms.onAlarm.addListener(onCloseAlarm);
 
 // ------------------------------------------------------------------ check
 async function check(force) {
@@ -69,13 +69,13 @@ async function check(force) {
   let picked = null;
   let followed = settings.autoFollowed ? await getFollowed() : null;
   if (followed && followedIsStale(followed, force)) {
-    picked = await pickTarget(settings.autoOpenTab);
+    picked = await pickTab({ open: settings.autoOpenTab });
     if (picked && !picked.noAccess) followed = await refreshFollowed(picked);
     else log('info', `auto-save: the channels you follow can't be read now: ${picked ? 'the extension isn\'t allowed on twitch.tv' : 'no Twitch page available'}`);
   }
   const channels = autoList(settings, followed);
   if (!channels.length) {
-    await closeOwnTab(picked);
+    if (picked && picked.opened) closeOwnTabLater(0);
     log('info', 'auto-save: nothing to do: no channel in the auto-save list' + (followed ? ' and no followed channel known' : ''));
     return { ok: true, work: 0 };
   }
@@ -98,12 +98,12 @@ async function check(force) {
     state.note = '';
   });
   if (!work.length) {
-    await closeOwnTab(picked);
+    if (picked && picked.opened) closeOwnTabLater(0);
     log('info', 'auto-save: nothing to save now');
     return { ok: true, work: 0 };
   }
 
-  if (!picked) picked = await pickTarget(settings.autoOpenTab);
+  if (!picked) picked = await pickTab({ open: settings.autoOpenTab });
   if (picked && picked.noAccess) {
     log('warn', `auto-save: ${work.length} VOD(s) to save, waiting: the extension isn't allowed on twitch.tv (Firefox: open the menu and click Allow)`);
     await updateState((state) => { state.note = 'The extension isn\'t allowed on twitch.tv: click Allow at the top of this menu'; });
@@ -115,8 +115,9 @@ async function check(force) {
     return { ok: false, noTab: true };
   }
   const where = `tab ${picked.tab.id}`;
-  log('info', `auto-save: saving ${work.length} VOD(s) (${work.join(', ')}) in ` + (
-    picked.opened ? `a background tab opened for it (tab ${picked.tab.id}, twitch.tv/robots.txt, closed when done)` : `an open Twitch tab (tab ${picked.tab.id}, ${picked.tab.active ? 'the one you are looking at' : 'not the one you are looking at'})`));
+  log('info', `auto-save: saving ${work.length} VOD(s) (${work.join(', ')}) in ` + (picked.opened
+    ? `our background tab (${where}, twitch.tv/robots.txt, closed when done)`
+    : `an open Twitch tab (${where}, ${picked.tab.active ? 'the one you are looking at' : 'not the one you are looking at'})`));
   await updateState((state) => { for (const id of work) if (state.vods[id]) state.vods[id].running = true; });
   await session.set({ autoBusyUntil: Date.now() + BUSY_MINUTES * 6e4 });
   const reply = await sendTo(picked, { vu: 'autosave', vodIds: work, titles, meta });
@@ -130,14 +131,6 @@ async function check(force) {
     return { ok: false };
   }
   return { ok: true, work: work.length };
-}
-
-// The background tab opened for reading the followed channels, when there is
-// nothing to save after all.
-async function closeOwnTab(picked) {
-  if (!picked || !picked.opened || !picked.tab) return;
-  await api.tabs.remove(picked.tab.id).catch(() => {});
-  await session.set({ autoTab: null });
 }
 
 api.storage.onChanged.addListener(async (changes, area) => {
@@ -167,13 +160,10 @@ async function finished(sender) {
     const res = await check(true);
     if (res && res.work > 0) return;
   }
-  const { autoTab } = await session.get({ autoTab: null });
-  if (sender && sender.tab && sender.tab.id === autoTab) {
-    await new Promise((r) => setTimeout(r, 3000)); // its page says "All done" for a moment
-    await api.tabs.remove(autoTab).catch(() => {});
-    await session.set({ autoTab: null });
-  }
-  log('info', `auto-save run finished${sender && sender.tab && sender.tab.id === autoTab ? '; closed the background tab' : ''}`);
+  const { ownTab } = await session.get({ ownTab: null });
+  const ours = !!(sender && sender.tab && sender.tab.id === ownTab);
+  log('info', `auto-save run finished${ours ? '; closing the background tab' : ''}`);
+  if (ours) closeOwnTabLater(3); // its page says "All done" for a moment
 }
 
 api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
@@ -186,9 +176,4 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   return undefined;
 });
 
-// The tab we opened was closed by hand: forget it.
-api.tabs.onRemoved.addListener(async (tabId) => {
-  const { autoTab } = await session.get({ autoTab: null });
-  if (tabId === autoTab) await session.set({ autoTab: null, autoBusyUntil: 0 });
-  await menuTabRemoved(tabId);
-});
+api.tabs.onRemoved.addListener((tabId) => { tabClosed(tabId).catch(() => {}); });

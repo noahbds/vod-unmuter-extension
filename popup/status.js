@@ -4,11 +4,14 @@
 import { $, api, ask } from './shared.js';
 
 async function autoSaveReport() {
-  const { autoChannels } = await api.storage.sync.get({ autoChannels: [] });
-  const { autoState } = await api.storage.local.get({ autoState: { vods: {}, channels: {} } });
+  const { autoChannels: own, autoFollowed } = await api.storage.sync.get({ autoChannels: [], autoFollowed: false });
+  const { autoState, followedChannels } = await api.storage.local.get({ autoState: { vods: {}, channels: {} }, followedChannels: null });
+  const followed = autoFollowed ? ((followedChannels && followedChannels.logins) || []) : [];
+  const autoChannels = [...new Set(own.concat(followed))];
   const problems = [];
   const notes = [];
-  const lines = [`- Auto-save: ${autoChannels.length} channel(s)` +
+  if (autoFollowed && followedChannels && followedChannels.error) problems.push(`channels you follow: ${followedChannels.error}`);
+  const lines = [`- Auto-save: ${autoChannels.length} channel(s)` + (autoFollowed ? ` (${own.length} added by hand, ${followed.length} followed)` : '') +
     (autoState.lastRun ? `, last run ${new Date(autoState.lastRun).toISOString()}` : ', never run')];
   for (const login of autoChannels) {
     const ch = (autoState.channels || {})[login] || {};

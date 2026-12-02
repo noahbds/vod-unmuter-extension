@@ -9,7 +9,7 @@ export const STORE_API = ['list', 'remove', 'removeMany', 'expire', 'exportSaved
 export const DEBUG_API = ['jobs', 'renditions', 'scanTs', 'extractAudio', 'spliceAudio', 'listSaved', 'loadRecord', 'recordToAudio', 'muxAdts', 'splitAdts', 'packetsToAdts'];
 // Functions that only exist in the page's modules (src/page/): the player
 // worker's copy must not contain them.
-const PAGE_ONLY_NAMES = ['autoSave', 'hookPlayerWorkers', 'startPageBridge', 'startStoreRelay', 'startMigration'];
+const PAGE_ONLY_NAMES = ['autoSave', 'readFollows', 'hookPlayerWorkers', 'startPageBridge', 'startStoreRelay'];
 
 export function makeSandbox(kind, opts = {}) {
   const rec = { console: [], posted: [], channels: [], workers: [], windowMessages: [], windowListeners: [], blobs: new Map() };

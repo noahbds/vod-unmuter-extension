@@ -17,13 +17,14 @@ export function startPageBridge() {
     });
   }
 
-  // The popup's requests (through the background and bridge.js): saved
-  // audio lives in twitch.tv's storage, which only the page reaches.
-  // Our own background tab shows what it's doing (ui/work-page.js).
+  // The extension's own background tab shows what it's doing
+  // (ui/work-page.js).
   const work = (detail) => { try { window.dispatchEvent(new CustomEvent('vod-unmuter-work', { detail })); } catch (e) { /* ignore */ } };
 
+  // The extension's requests (through bridge.js): the menu's saved-audio
+  // requests (saved audio lives in twitch.tv's storage, which only the page
+  // reaches), the diagnostic report, auto-saves and the followed channels.
   async function answerStorage(request) {
-    if (request.action !== 'autosave' && request.action !== 'diag') work({ type: 'menu', action: request.action });
     if (request.action === 'diag') {
       return window.__vodUnmuterDiag ? window.__vodUnmuterDiag() : { text: 'The extension\'s page script is not loaded.', problems: ['page script not loaded'] };
     }
@@ -40,6 +41,7 @@ export function startPageBridge() {
       const auto = window.__vodUnmuterAuto;
       return auto ? auto.follows() : { error: 'unavailable' };
     }
+    work({ type: 'menu', action: request.action });
     const store = window.__vodUnmuterStore;
     if (!store) return { error: 'unavailable' };
     const keys = Array.isArray(request.vodKeys) ? request.vodKeys.filter((k) => typeof k === 'string') : [];

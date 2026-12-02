@@ -33,7 +33,7 @@ async function addAutoChannel(login) {
   try { await api.runtime.sendMessage({ vu: 'autoCheckNow' }); } catch (e) { /* background asleep */ }
 }
 
-
+// The backup page restores settings and auto-save channels from a file.
 async function applyBackupSettings(incoming, channels) {
   const patch = {};
   if (incoming && typeof incoming === 'object') {
@@ -49,6 +49,14 @@ async function applyBackupSettings(incoming, channels) {
   if (Object.keys(patch).length) await api.storage.sync.set(patch);
 }
 
+// The extension's copy of the saved list ("savedCache": details only, no
+// audio): the menu shows it without needing a Twitch tab. Only www.twitch.tv
+// (saved audio lives in its storage; player.twitch.tv's is another one).
+function cacheSavedList(reply) {
+  if (location.hostname !== 'www.twitch.tv' || !reply || !Array.isArray(reply.vods)) return;
+  api.storage.local.set({ savedCache: { at: Date.now(), vods: reply.vods, quota: reply.quota || null } }).catch(() => {});
+}
+
 window.addEventListener('message', (ev) => {
   if (ev.source !== window || !ev.data || ev.data.source !== 'vod-unmuter-page') return;
   if (ev.data.type === 'getSettings') send();
@@ -58,15 +66,6 @@ window.addEventListener('message', (ev) => {
 });
 api.storage.onChanged.addListener((changes, area) => { if (area === 'sync' || changes.followedChannels) send(); });
 send();
-
-
-// The extension's copy of the saved list ("savedCache": details only, no
-// audio): the menu shows it without needing a Twitch tab. Only www.twitch.tv
-// (saved audio lives in its storage; player.twitch.tv's is another one).
-function cacheSavedList(reply) {
-  if (location.hostname !== 'www.twitch.tv' || !reply || !Array.isArray(reply.vods)) return;
-  api.storage.local.set({ savedCache: { at: Date.now(), vods: reply.vods, quota: reply.quota || null } }).catch(() => {});
-}
 
 // Ask the page (MAIN world) something and wait for its answer.
 function askPage(request, timeoutMs) {

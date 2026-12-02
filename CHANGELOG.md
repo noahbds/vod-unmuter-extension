@@ -8,34 +8,34 @@ Auto-save:
 - **Channels I follow** (off by default): auto-saves every channel you follow
   on Twitch, read with your Twitch login every 6 hours. The menu shows how
   many you follow and which ones had a recent VOD.
+- **The background Twitch tab explains itself.** When no Twitch tab is open,
+  auto-save opens twitch.tv/robots.txt in the background, as before; that tab
+  now shows a VOD Unmuter page instead of Twitch's robots.txt text: what it's
+  saving, progress, what was saved, why the tab is open, and that it closes
+  by itself.
 - Deleting saved audio in the menu no longer leaves auto-save thinking those
   VODs are done: the next check saves them again, while Twitch still has
   their sound.
+- **Backs off when Twitch is busy.** When Twitch answers "too many requests"
+  (429) or "overloaded" (503), checks and saves send fewer requests at once,
+  wait as long as Twitch asks, and go back to full speed once it's calm.
+
+Menu:
+- **The Saved tab works without a Twitch tab**, and stays editable: it shows
+  the extension's copy of the saved list (details only, no audio), kept up to
+  date by Twitch pages ("Updated 5 min ago"). Deleting, pinning or
+  compressing opens the background Twitch tab for a moment if none is open.
+- **Firefox: asks for access to twitch.tv when it's missing.** Firefox can
+  leave a Manifest V3 extension without access to its sites. Nothing worked
+  then. The menu and the welcome page now show an **Allow** button.
+- The diagnostic report counts followed channels too.
 
 Saved audio:
 - **Compression no longer runs in Twitch's video player.** Saved audio is
   re-encoded to AAC in a separate worker, so it never competes with playback.
-- **Saves still survive removing the extension.** They stay in twitch.tv's
-  storage, as in 1.x, and are upgraded in place: 1.x's older formats are
-  converted to the current one (same sound, smaller).
-- **The Saved tab opens without a Twitch tab again** (as in 1.7): the menu
-  shows the extension's copy of the saved list (details only, no audio),
-  kept up to date by Twitch pages, then a fresher one from an open Twitch
-  tab. Only deleting, pinning or compressing opens a Twitch tab.
-- **The background Twitch tab explains itself.** The twitch.tv/robots.txt tab
-  that auto-save (and the menu, with no Twitch tab open) opens now shows a
-  VOD Unmuter page instead of Twitch's robots.txt text: what it's saving,
-  progress, what was saved, why the tab is open, and that it closes by
-  itself. (A hidden frame was tried instead, but some Firefox setups give it
-  no origin, and Twitch's video playlists then refuse it.)
-- **Firefox: asks for access to twitch.tv when it's missing.** Firefox can
-  leave a Manifest V3 extension without its host permissions. Nothing worked
-  then, and the menu opened a new robots.txt tab every time. The menu and the
-  welcome page now show an **Allow** button, and nothing is opened without
-  access.
-- **Backs off when Twitch is busy.** When Twitch answers "too many requests"
-  (429) or "overloaded" (503), checks and saves send fewer requests at once,
-  wait as long as Twitch asks, and go back to full speed once it's calm.
+- **Upgraded in place.** Saves stay in twitch.tv's storage, as in 1.x (so they
+  survive removing the extension); 1.x's older formats are converted to the
+  current one (same sound, smaller).
 
 Under the hood:
 - **Real modules, built with esbuild.** The hook, the in-player UI and the

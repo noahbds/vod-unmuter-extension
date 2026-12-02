@@ -1,12 +1,7 @@
 // Popup: the Auto-save tab.
 import { h as el } from '../src/common/dom.js';
-import { $, api } from './shared.js';
+import { $, ago, api } from './shared.js';
 import { bindChannelForm } from './channel-form.js';
-
-const ago = (t) => {
-  const m = Math.round((Date.now() - t) / 6e4);
-  return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : `${Math.round(m / 60)} h ago`;
-};
 
 function channelStatus(autoState, login, ch) {
   const vods = Object.entries(autoState.vods || {})
