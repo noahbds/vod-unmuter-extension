@@ -24,6 +24,7 @@ import { closeOwnTabLater, isTabStillBusy, onCloseAlarm, pickTab, sendTo, tabClo
 import { recordResult, refreshBadge } from './results.js';
 import { askTwitchTab } from './menu-relay.js';
 import { autoList, currentAutoList, followedIsStale, getFollowed, refreshFollowed } from './followed.js';
+import { VU_AUTOSAVE, VU_AUTOSAVE_DONE, VU_AUTOSAVE_FINISHED, VU_AUTO_CHECK_NOW, VU_MENU } from '../common/protocol.js';
 
 const ALARM = 'vu-autosave';
 const EVERY_MINUTES = 20;
@@ -120,7 +121,7 @@ async function check(force) {
     : `an open Twitch tab (${where}, ${picked.tab.active ? 'the one you are looking at' : 'not the one you are looking at'})`));
   await updateState((state) => { for (const id of work) if (state.vods[id]) state.vods[id].running = true; });
   await session.set({ autoBusyUntil: Date.now() + BUSY_MINUTES * 6e4 });
-  const reply = await sendTo(picked, { vu: 'autosave', vodIds: work, titles, meta });
+  const reply = await sendTo(picked, { vu: VU_AUTOSAVE, vodIds: work, titles, meta });
   if (!reply || !reply.accepted) {
     log('warn', `auto-save: ${where} ${reply && reply.busy ? 'is still busy with an earlier run' : 'did not answer for 10 s (its page may not have loaded)'}: tried again next run`);
     await session.set({ autoBusyUntil: 0 });
@@ -168,11 +169,11 @@ async function finished(sender) {
 
 api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg) return undefined;
-  if (msg.vu === 'autosaveDone') { recordResult(msg.result); return undefined; }
-  if (msg.vu === 'autosaveFinished') { finished(sender); return undefined; }
-  if (msg.vu === 'autoCheckNow') { check(true).then(sendResponse); return true; }
+  if (msg.vu === VU_AUTOSAVE_DONE) { recordResult(msg.result); return undefined; }
+  if (msg.vu === VU_AUTOSAVE_FINISHED) { finished(sender); return undefined; }
+  if (msg.vu === VU_AUTO_CHECK_NOW) { check(true).then(sendResponse); return true; }
   // The popup: saved audio (it lives in twitch.tv's storage: a Twitch tab answers).
-  if (msg.vu === 'menu' && msg.request) { askTwitchTab(msg.request, msg.open !== false).then(sendResponse); return true; }
+  if (msg.vu === VU_MENU && msg.request) { askTwitchTab(msg.request, msg.open !== false).then(sendResponse); return true; }
   return undefined;
 });
 

@@ -2,6 +2,7 @@
 // channel inputs ("name", "@name", twitch.tv links, or comma/newline lists),
 // and checks them in one batched GQL request.
 import { gql } from '../src/common/twitch.js';
+import { VU_AUTO_CHECK_NOW } from '../src/common/protocol.js';
 
 export function parseChannelLogin(raw) {
   const text = String(raw || '').trim();
@@ -51,7 +52,7 @@ export function bindChannelForm({ api, form, input, error, onAdded }) {
       const merged = [...new Set(autoChannels.concat(found))];
       if (merged.length !== autoChannels.length) await api.storage.sync.set({ autoChannels: merged });
       if (onAdded) onAdded(found[0]);
-      api.runtime.sendMessage({ vu: 'autoCheckNow' }).catch(() => {});
+      api.runtime.sendMessage({ vu: VU_AUTO_CHECK_NOW }).catch(() => {});
     }
     if (missing.length || invalid.length) {
       const bad = missing.concat(invalid);

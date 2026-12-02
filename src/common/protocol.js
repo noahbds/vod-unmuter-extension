@@ -1,0 +1,84 @@
+// Shared by every part of the extension. Pure: no state.
+//
+// Every message the extension's parts send each other, in one place. Four
+// ways to talk:
+//
+// 1. Extension messages (runtime.sendMessage / tabs.sendMessage), field `vu`:
+//    popup → background   MENU { open, request: { action, … } }: saved audio
+//                         (menu-relay.js asks a Twitch tab: STORAGE)
+//    popup, bridge → bg   AUTO_CHECK_NOW: run auto-save now
+//    background → bridge  STORAGE { action, vodKeys?, pinned?, quality? }
+//                         AUTOSAVE { vodIds, titles, meta }: answered at once
+//                         ({ accepted } or { busy }), then reported with
+//                         AUTOSAVE_DONE { result } per VOD and
+//                         AUTOSAVE_FINISHED (bridge → background)
+//                         AUTO_PING: { busy } (is an auto-save running here?)
+//
+// 2. STORAGE actions (ACTION_*), answered by the page (page-bridge.js):
+//    LIST, DELETE, PIN, COMPRESS → { vods, quota, compressed? }
+//    DIAG → the diagnostic report; AUTOSAVE (one VOD) → its result;
+//    FOLLOWS → { logins, partial? } or { error, loggedOut? }
+//
+// 3. Window messages between bridge.js (isolated world) and the page's
+//    scripts (MAIN world), marked with `source` (see postToPage/postToBridge):
+//    bridge → page   { settings } (every hook instance and the UI)
+//                    { request: { id, action, … } } (answered PAGE_STORAGE_REPLY)
+//                    { work: { type } } (the work tab's page, ui/work-page.js)
+//    page → bridge   { type: PAGE_GET_SETTINGS | PAGE_STORAGE_REPLY (id, reply)
+//                    | PAGE_ADD_AUTO_CHANNEL (login)
+//                    | PAGE_APPLY_BACKUP_SETTINGS (settings, autoChannels)
+//                    | PAGE_SAVED_LIST (vods, quota: the menu's copy) }
+//
+// 4. The BroadcastChannel CHANNEL ("vod-unmuter"), inside Twitch's pages:
+//    every hook instance (page, player workers, other tabs) and the UI. `type`:
+//    hook → UI   result | checking | none | restricted (a VOD's state),
+//                hello (a hook instance started: the UI says hello back)
+//    UI → hook   hello (with tab and vodId), master, played, position,
+//                saveNow, pinSaved (panel buttons)
+//    page → all  settings, deleteSaved, pinState, savedChanged
+//    diag-request → diag-reply (the diagnostic report asks every instance)
+// Plus a window event, WORK_EVENT, from the hook to the work tab's page.
+
+// 1. Extension messages: the `vu` field.
+export const VU_MENU = 'menu';
+export const VU_STORAGE = 'storage';
+export const VU_AUTOSAVE = 'autosave';
+export const VU_AUTOSAVE_DONE = 'autosaveDone';
+export const VU_AUTOSAVE_FINISHED = 'autosaveFinished';
+export const VU_AUTO_CHECK_NOW = 'autoCheckNow';
+export const VU_AUTO_PING = 'autoPing';
+
+// 2. STORAGE actions.
+export const ACTION_LIST = 'list';
+export const ACTION_DELETE = 'delete';
+export const ACTION_PIN = 'pin';
+export const ACTION_COMPRESS = 'compress';
+export const ACTION_DIAG = 'diag';
+export const ACTION_AUTOSAVE = 'autosave';
+export const ACTION_FOLLOWS = 'follows';
+
+// 3. Window messages between bridge.js and the page.
+const FROM_BRIDGE = 'vod-unmuter-bridge';
+const FROM_PAGE = 'vod-unmuter-page';
+export const PAGE_GET_SETTINGS = 'getSettings';
+export const PAGE_STORAGE_REPLY = 'storageReply';
+export const PAGE_ADD_AUTO_CHANNEL = 'addAutoChannel';
+export const PAGE_APPLY_BACKUP_SETTINGS = 'applyBackupSettings';
+export const PAGE_SAVED_LIST = 'savedList';
+
+// bridge.js → the page (`fields`: { settings } | { request } | { work }).
+export function postToPage(win, fields) {
+  win.postMessage(Object.assign({ source: FROM_BRIDGE }, fields), win.location.origin);
+}
+// The page → bridge.js. `targetOrigin`: '*' only for the very first
+// message (getSettings), sent before the page knows it can rely on its origin.
+export function postToBridge(win, type, fields, targetOrigin) {
+  win.postMessage(Object.assign({ source: FROM_PAGE, type }, fields || {}), targetOrigin || win.location.origin);
+}
+// A message event from the same window, sent by the other side.
+export const fromPage = (ev, win) => ev.source === win && !!ev.data && ev.data.source === FROM_PAGE;
+export const fromBridge = (ev, win) => ev.source === win && !!ev.data && ev.data.source === FROM_BRIDGE;
+
+// 4. Inside Twitch's pages.
+export const CHANNEL = 'vod-unmuter';
+export const WORK_EVENT = 'vod-unmuter-work';

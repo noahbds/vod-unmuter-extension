@@ -5,6 +5,7 @@
 // the extension's copy of the list first, see popup/saved-list.js.)
 import { log, updateState } from './state.js';
 import { closeOwnTabLater, pickTab, send } from './tabs.js';
+import { ACTION_DELETE, ACTION_LIST, VU_STORAGE } from '../common/protocol.js';
 
 export async function askTwitchTab(request, open) {
   const picked = await pickTab({ open, front: true });
@@ -14,11 +15,11 @@ export async function askTwitchTab(request, open) {
   // Deleting saved audio: auto-save must not keep those VODs as "done", or
   // it would never save them again. Their Twitch ids come from the list.
   let deletedIds = [];
-  if (request.action === 'delete' && Array.isArray(request.vodKeys) && request.vodKeys.length) {
-    const before = await send(tabId, { vu: 'storage', action: 'list' });
+  if (request.action === ACTION_DELETE && Array.isArray(request.vodKeys) && request.vodKeys.length) {
+    const before = await send(tabId, { vu: VU_STORAGE, action: ACTION_LIST });
     deletedIds = ((before && before.vods) || []).filter((v) => request.vodKeys.includes(v.vod) && v.vodId).map((v) => String(v.vodId));
   }
-  const reply = await send(tabId, Object.assign({ vu: 'storage' }, request));
+  const reply = await send(tabId, Object.assign({ vu: VU_STORAGE }, request));
   if (deletedIds.length && reply && !reply.error) await forgetAutoSaved(deletedIds);
   if (picked.opened) closeOwnTabLater(60);
   return reply || { error: 'the Twitch tab did not answer' };

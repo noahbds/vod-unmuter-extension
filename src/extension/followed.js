@@ -6,6 +6,7 @@
 // ones added by hand.
 import { api, log } from './state.js';
 import { send, sendTo, TWITCH_TABS } from './tabs.js';
+import { ACTION_FOLLOWS, VU_STORAGE } from '../common/protocol.js';
 
 const REFRESH_HOURS = 6;
 const RETRY_MINUTES = 30;         // after a failed read
@@ -41,7 +42,7 @@ export function followedIsStale(followed, force) {
 // a moment).
 export async function refreshFollowed(target) {
   const old = await getFollowed();
-  let reply = await sendTo(target, { vu: 'storage', action: 'follows' });
+  let reply = await sendTo(target, { vu: VU_STORAGE, action: ACTION_FOLLOWS });
   // Past 100 channels Twitch wants its own integrity token, which only a tab
   // running Twitch's site has (not our robots.txt tab): ask another open
   // Twitch tab, if any.
@@ -50,7 +51,7 @@ export async function refreshFollowed(target) {
       .filter((t) => t.id !== target.tab.id && !/\/robots\.txt/.test(t.url || ''));
     if (tabs.length) {
       log('info', 'channels you follow: more than 100, asking an open Twitch tab for the rest');
-      const fromTab = await send(tabs[0].id, { vu: 'storage', action: 'follows' });
+      const fromTab = await send(tabs[0].id, { vu: VU_STORAGE, action: ACTION_FOLLOWS });
       if (fromTab && Array.isArray(fromTab.logins) && fromTab.logins.length >= (reply.logins || []).length) reply = fromTab;
     }
   }

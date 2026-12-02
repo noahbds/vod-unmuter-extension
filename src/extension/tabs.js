@@ -6,6 +6,7 @@
 // own; it closes once nothing needs it.
 import { api, session } from './state.js';
 import { hasTwitchAccess } from '../common/access.js';
+import { VU_AUTO_PING } from '../common/protocol.js';
 
 // "#vod-unmuter-work": the extension shows its own page there instead of
 // Twitch's robots.txt text.
@@ -94,7 +95,7 @@ export async function isTabStillBusy() {
   const tabs = await api.tabs.query({ url: TWITCH_TABS }).catch(() => []);
   for (const tab of tabs) {
     try {
-      const r = await api.tabs.sendMessage(tab.id, { vu: 'autoPing' }, { frameId: 0 });
+      const r = await api.tabs.sendMessage(tab.id, { vu: VU_AUTO_PING }, { frameId: 0 });
       if (r && r.busy) return true;
     } catch (e) { /* tab not reachable */ }
   }

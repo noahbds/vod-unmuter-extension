@@ -9,6 +9,7 @@
 // changes.
 import { callStore, connectStore, onSavedChange, STORE_CHANNEL } from '../storage/client.js';
 import { log } from '../shared/logger.js';
+import { PAGE_SAVED_LIST, postToBridge } from '../common/protocol.js';
 
 function startStoreWorker() {
   try {
@@ -42,7 +43,7 @@ function startSavedListCopy() {
     if (!Array.isArray(vods)) return; // storage unavailable here
     let quota = null;
     try { quota = (await navigator.storage.estimate()).quota; } catch (e) { /* ignore */ }
-    window.postMessage({ source: 'vod-unmuter-page', type: 'savedList', vods, quota }, location.origin);
+    postToBridge(window, PAGE_SAVED_LIST, { vods, quota });
   }
   onSavedChange(() => {
     const now = Date.now();

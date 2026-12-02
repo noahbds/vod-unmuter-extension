@@ -1,4 +1,5 @@
 // Popup: what every section uses.
+import { VU_MENU } from '../src/common/protocol.js';
 export const api = globalThis.browser || globalThis.chrome;
 export const $ = (id) => document.getElementById(id);
 // "just now", "5 min ago", "3 h ago", "2 days ago".
@@ -15,7 +16,7 @@ export const BACKUP_URL = 'https://www.twitch.tv/robots.txt#vod-unmuter-backup';
 // { noTab }. `action`: list, delete, pin, compress, diag.
 export async function ask(action, extra, open = true) {
   try {
-    const reply = await api.runtime.sendMessage({ vu: 'menu', open, request: Object.assign({ action }, extra || {}) });
+    const reply = await api.runtime.sendMessage({ vu: VU_MENU, open, request: Object.assign({ action }, extra || {}) });
     return reply || { error: true };
   } catch (e) { return { error: true }; }
 }

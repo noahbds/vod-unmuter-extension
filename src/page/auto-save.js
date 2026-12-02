@@ -14,6 +14,7 @@ import { evictVodState } from '../recovery/recovery-state.js';
 import { maybeSaveAll } from '../recovery/save-jobs.js';
 import { compressJob } from '../recovery/compress-jobs.js';
 import { readMaster, rewritePlaylist } from '../player/playlist-handler.js';
+import { WORK_EVENT } from '../common/protocol.js';
 
 // page-bridge.js answers the extension's auto-save and follows requests with these.
 if (IS_PAGE) scope.__vodUnmuterAuto = { save: (vodId, meta) => autoSave(vodId, meta), follows: () => readFollows() };
@@ -152,7 +153,7 @@ async function autoSave(vodId, meta) {
     // Parts saved so far, for our own tab's page (ui/work-page.js).
     const progress = () => {
       try {
-        scope.dispatchEvent(new CustomEvent('vod-unmuter-work', { detail: {
+        scope.dispatchEvent(new CustomEvent(WORK_EVENT, { detail: {
           type: 'parts', saved: job.segs.filter((s) => job.saved.has(s.num)).length, restorable: job.segs.filter((s) => s.source).length,
         } }));
       } catch (e) { /* ignore */ }

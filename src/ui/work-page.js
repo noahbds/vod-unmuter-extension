@@ -12,6 +12,7 @@
 // page/auto-save.js) as "vod-unmuter-work" window events.
 
 import { h, mb, speakerIcon } from './dom.js';
+import { WORK_EVENT } from '../common/protocol.js';
 
 export function isWorkPage(loc) {
   const l = loc || (typeof location !== 'undefined' ? location : null);
@@ -126,7 +127,7 @@ export function renderWorkPage() {
     results.hidden = false;
   }
 
-  window.addEventListener('vod-unmuter-work', (ev) => {
+  window.addEventListener(WORK_EVENT, (ev) => {
     const d = ev.detail || {};
     if (d.type === 'start') {
       total = d.total || 1; index = d.index || 0; parts = null;

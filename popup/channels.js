@@ -2,6 +2,7 @@
 import { h as el } from '../src/common/dom.js';
 import { $, ago, api } from './shared.js';
 import { bindChannelForm } from './channel-form.js';
+import { VU_AUTO_CHECK_NOW } from '../src/common/protocol.js';
 
 function channelStatus(autoState, login, ch) {
   const vods = Object.entries(autoState.vods || {})
@@ -92,7 +93,7 @@ export async function renderChannels() {
         onclick: async () => {
           const { autoChannels: list } = await api.storage.sync.get({ autoChannels: [] });
           if (!list.includes(c)) await api.storage.sync.set({ autoChannels: list.concat(c) });
-          api.runtime.sendMessage({ vu: 'autoCheckNow' }).catch(() => {});
+          api.runtime.sendMessage({ vu: VU_AUTO_CHECK_NOW }).catch(() => {});
         },
       }, `+ ${c}`));
     }
@@ -111,7 +112,7 @@ bindChannelForm({
 $('checkNow').addEventListener('click', async () => {
   $('checkNow').disabled = true;
   $('checkNow').textContent = 'Checking…';
-  try { await api.runtime.sendMessage({ vu: 'autoCheckNow' }); } catch (e) { /* ignore */ }
+  try { await api.runtime.sendMessage({ vu: VU_AUTO_CHECK_NOW }); } catch (e) { /* ignore */ }
   $('checkNow').disabled = false;
   $('checkNow').textContent = 'Check now';
   renderChannels();

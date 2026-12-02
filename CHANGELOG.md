@@ -2,7 +2,7 @@
 
 ## 2.0.0
 
-In progress (see PLAN-2.0.md).
+In progress.
 
 Auto-save:
 - **Channels I follow** (off by default): auto-saves every channel you follow
@@ -45,6 +45,9 @@ Under the hood:
   helpers and the AAC support check each live in one module.
 - **One saved-audio database**, with each VOD's totals added up from its parts
   instead of kept as counters.
+- **One message protocol.** Every message between the extension's parts
+  (popup, background, bridge, page, player, UI) is listed in
+  `src/common/protocol.js`, with named constants, so a typo fails the build.
 
 ## 1.7.0
 

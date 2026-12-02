@@ -3,6 +3,7 @@
 
 import { h, mb } from './dom.js';
 import { settings } from './state.js';
+import { PAGE_APPLY_BACKUP_SETTINGS, postToBridge } from '../common/protocol.js';
 
 export function isBackupPage(loc) {
   const l = loc || (typeof location !== 'undefined' ? location : null);
@@ -191,10 +192,7 @@ export async function renderBackupPage() {
       const out = await store.importSaved(f, (done, total) => { importStatus.textContent = `Importing… ${done} / ${total}`; });
       const appliedCfg = !!(loadedHead && !restoreConfigBtn.hidden && restoreCfg);
       if (appliedCfg) {
-        window.postMessage({
-          source: 'vod-unmuter-page', type: 'applyBackupSettings',
-          settings: loadedHead.settings || null, autoChannels: loadedHead.autoChannels || null,
-        }, location.origin);
+        postToBridge(window, PAGE_APPLY_BACKUP_SETTINGS, { settings: loadedHead.settings || null, autoChannels: loadedHead.autoChannels || null });
       }
       importStatus.className = out.storageFull ? 'bad' : 'ok';
       importStatus.textContent = `Imported ${out.added} segments (${mb(out.bytes)}) for ${out.vods} VOD${out.vods === 1 ? '' : 's'}` +

@@ -7,6 +7,7 @@ import { dismissSkipToast, maybeSkipMuted } from './skip-muted.js';
 import { applyUiSettings, settings, ui, UNREACHABLE_AFTER_MS } from './state.js';
 import { explainSource, reasonText, savedCopyLine } from './explanations.js';
 import { highlightCurrentRange, placeBadge, renderBadge, seekToTime, setPanelPinned } from './panel.js';
+import { CHANNEL } from '../common/protocol.js';
 
 function renderBars() {
   const state = ui.state;
@@ -195,7 +196,7 @@ export function startUiLoop() {
   }, true);
 
   // Messaging with hook instances in this tab.
-  const channel = new BroadcastChannel('vod-unmuter');
+  const channel = new BroadcastChannel(CHANNEL);
   ui.channel = channel;
   channel.addEventListener('message', (ev) => {
     const m = ev.data;

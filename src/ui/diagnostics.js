@@ -3,6 +3,7 @@
 
 import { agoText, h } from './dom.js';
 import { settings, ui } from './state.js';
+import { CHANNEL } from '../common/protocol.js';
 
 export function browserName(uaString) {
   const ua = uaString || (typeof navigator !== 'undefined' ? navigator.userAgent : '');
@@ -20,7 +21,7 @@ function collectReplies(timeoutMs) {
       const d = ev.data;
       if (d && d.type === 'diag-reply' && d.id === id && (!d.tab || d.tab === window.__vodUnmuterTab)) replies.push(d);
     };
-    const ch = new BroadcastChannel('vod-unmuter');
+    const ch = new BroadcastChannel(CHANNEL);
     ch.addEventListener('message', listen);
     ch.postMessage({ type: 'diag-request', id });
     setTimeout(() => { ch.close(); resolve(replies); }, timeoutMs);

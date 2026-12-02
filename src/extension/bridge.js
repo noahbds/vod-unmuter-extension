@@ -8,6 +8,11 @@
 //  - run auto-saves asked for by the background script (background.js).
 import { DEFAULTS, SETTING_KEYS } from '../common/settings.js';
 import { BADGE_CSS, WHERE_CSS } from '../common/log-style.js';
+import {
+  ACTION_AUTOSAVE, ACTION_COMPRESS, ACTION_DIAG, ACTION_FOLLOWS, fromPage, PAGE_ADD_AUTO_CHANNEL, PAGE_APPLY_BACKUP_SETTINGS,
+  PAGE_GET_SETTINGS, PAGE_SAVED_LIST, PAGE_STORAGE_REPLY, postToPage, VU_AUTO_CHECK_NOW, VU_AUTO_PING, VU_AUTOSAVE,
+  VU_AUTOSAVE_DONE, VU_AUTOSAVE_FINISHED, VU_STORAGE,
+} from '../common/protocol.js';
 
 const api = globalThis.browser || globalThis.chrome;
 
@@ -21,7 +26,7 @@ async function send() {
   } catch (e) { /* ignore */ }
   let version = '';
   try { version = api.runtime.getManifest().version; } catch (e) { /* ignore */ }
-  window.postMessage({ source: 'vod-unmuter-bridge', settings: Object.assign({}, settings, { version, followedLogins }) }, location.origin);
+  postToPage(window, { settings: Object.assign({}, settings, { version, followedLogins }) });
 }
 
 // The counter's panel offers to auto-save the channel of a VOD whose
@@ -30,7 +35,7 @@ async function addAutoChannel(login) {
   if (!/^[a-z0-9_]{2,25}$/.test(login)) return;
   const { autoChannels } = await api.storage.sync.get({ autoChannels: [] });
   if (!autoChannels.includes(login)) await api.storage.sync.set({ autoChannels: autoChannels.concat(login) });
-  try { await api.runtime.sendMessage({ vu: 'autoCheckNow' }); } catch (e) { /* background asleep */ }
+  try { await api.runtime.sendMessage({ vu: VU_AUTO_CHECK_NOW }); } catch (e) { /* background asleep */ }
 }
 
 // The backup page restores settings and auto-save channels from a file.
@@ -58,11 +63,12 @@ function cacheSavedList(reply) {
 }
 
 window.addEventListener('message', (ev) => {
-  if (ev.source !== window || !ev.data || ev.data.source !== 'vod-unmuter-page') return;
-  if (ev.data.type === 'getSettings') send();
-  if (ev.data.type === 'addAutoChannel' && typeof ev.data.login === 'string') addAutoChannel(ev.data.login.toLowerCase());
-  if (ev.data.type === 'applyBackupSettings' && window === window.top) applyBackupSettings(ev.data.settings, ev.data.autoChannels);
-  if (ev.data.type === 'savedList' && window === window.top) cacheSavedList(ev.data);
+  if (!fromPage(ev, window)) return;
+  const d = ev.data;
+  if (d.type === PAGE_GET_SETTINGS) send();
+  if (d.type === PAGE_ADD_AUTO_CHANNEL && typeof d.login === 'string') addAutoChannel(d.login.toLowerCase());
+  if (d.type === PAGE_APPLY_BACKUP_SETTINGS && window === window.top) applyBackupSettings(d.settings, d.autoChannels);
+  if (d.type === PAGE_SAVED_LIST && window === window.top) cacheSavedList(d);
 });
 api.storage.onChanged.addListener((changes, area) => { if (area === 'sync' || changes.followedChannels) send(); });
 send();
@@ -77,12 +83,11 @@ function askPage(request, timeoutMs) {
       resolve(reply);
     };
     const onReply = (ev) => {
-      const d = ev.data;
-      if (ev.source === window && d && d.source === 'vod-unmuter-page' && d.type === 'storageReply' && d.id === id) done(d.reply);
+      if (fromPage(ev, window) && ev.data.type === PAGE_STORAGE_REPLY && ev.data.id === id) done(ev.data.reply);
     };
     const timer = setTimeout(() => done({ error: 'timeout' }), timeoutMs);
     window.addEventListener('message', onReply);
-    window.postMessage({ source: 'vod-unmuter-bridge', request: Object.assign({ id }, request) }, location.origin);
+    postToPage(window, { request: Object.assign({ id }, request) });
   });
 }
 
@@ -91,21 +96,21 @@ function onExtensionMessage(msg, sender, sendResponse) {
   if (!msg) return undefined;
 
   // Popup (through the background): saved audio.
-  if (msg.vu === 'storage') {
+  if (msg.vu === VU_STORAGE) {
     askPage({ action: msg.action, vodKeys: msg.vodKeys, pinned: msg.pinned, quality: msg.quality },
-      msg.action === 'diag' ? 4000 : msg.action === 'compress' ? 5 * 60 * 1000 : msg.action === 'follows' ? 60000 : 15000)
+      msg.action === ACTION_DIAG ? 4000 : msg.action === ACTION_COMPRESS ? 5 * 60 * 1000 : msg.action === ACTION_FOLLOWS ? 60000 : 15000)
       .then((reply) => { cacheSavedList(reply); sendResponse(reply); });
     return true; // answer asynchronously
   }
 
-  if (msg.vu === 'autoPing') {
+  if (msg.vu === VU_AUTO_PING) {
     sendResponse({ busy: autoBusy });
     return undefined;
   }
 
   // Background: save these VODs. Answer at once, then report each VOD and
   // the end as separate messages (saving can take minutes).
-  if (msg.vu === 'autosave') {
+  if (msg.vu === VU_AUTOSAVE) {
     if (autoBusy) { sendResponse({ accepted: false, busy: true }); return undefined; }
     autoBusy = true;
     sendResponse({ accepted: true });
@@ -118,12 +123,12 @@ function onExtensionMessage(msg, sender, sendResponse) {
         const title = (msg.titles && msg.titles[vodId]) || '';
         const meta = (msg.meta && msg.meta[vodId]) || { title };
         // index / total: shown by our own tab's page (ui/work-page.js).
-        const result = await askPage({ action: 'autosave', vodId, title, meta, index: i, total: ids.length }, 30 * 60 * 1000);
-        try { await api.runtime.sendMessage({ vu: 'autosaveDone', result: Object.assign({ vodId }, result) }); } catch (e) { /* background asleep */ }
+        const result = await askPage({ action: ACTION_AUTOSAVE, vodId, title, meta, index: i, total: ids.length }, 30 * 60 * 1000);
+        try { await api.runtime.sendMessage({ vu: VU_AUTOSAVE_DONE, result: Object.assign({ vodId }, result) }); } catch (e) { /* background asleep */ }
       }
       autoBusy = false;
-      window.postMessage({ source: 'vod-unmuter-bridge', work: { type: 'finished' } }, location.origin);
-      try { await api.runtime.sendMessage({ vu: 'autosaveFinished' }); } catch (e) { /* ignore */ }
+      postToPage(window, { work: { type: 'finished' } });
+      try { await api.runtime.sendMessage({ vu: VU_AUTOSAVE_FINISHED }); } catch (e) { /* ignore */ }
     })();
     return undefined;
   }
