@@ -10,10 +10,10 @@ const RETRY_MINUTES = 15;     // don't redo a VOD more often than this
 // every run would open the Twitch tab every 20 minutes whenever one of the
 // channels is live, which with "Channels I follow" is nearly always.
 const LIVE_EVERY_MINUTES = 120;
-const MUTE_LATE_HOURS = 12;   // Twitch can still mute parts this long after a stream
+export const MUTE_LATE_HOURS = 12; // Twitch can still mute parts this long after a stream (results.js too)
 
 // Seconds of the VOD Twitch has muted, or null when Twitch didn't say.
-export function mutedSecondsOf(v) {
+function mutedSecondsOf(v) {
   const conn = v && v.muteInfo ? v.muteInfo.mutedSegmentConnection : undefined;
   if (conn === undefined) return null;
   return ((conn && conn.nodes) || []).reduce((sum, n) => sum + (Number(n && n.duration) || 0), 0);

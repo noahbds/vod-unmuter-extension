@@ -35,7 +35,7 @@ async function forgetAutoSaved(vodIds) {
     for (const id of vodIds) {
       const v = state.vods[id];
       if (!v) continue;
-      Object.assign(v, { done: false, saved: 0, bytes: 0, lastRun: 0, retryAfter: 0 });
+      Object.assign(v, { done: false, saved: 0, bytes: 0, lastRun: 0, retryAfter: 0, checkedMutedSeconds: null });
       n++;
     }
   });

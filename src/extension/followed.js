@@ -7,6 +7,7 @@
 import { api, log } from './state.js';
 import { send, sendTo, TWITCH_TABS } from './tabs.js';
 import { ACTION_FOLLOWS, VU_STORAGE } from '../common/protocol.js';
+import { isTwitchLogin } from '../common/twitch.js';
 
 const REFRESH_HOURS = 6;
 const RETRY_MINUTES = 30;         // after a failed read
@@ -64,7 +65,7 @@ export async function refreshFollowed(target) {
     }
   }
   const next = reply && Array.isArray(reply.logins)
-    ? { logins: reply.logins.filter((l) => /^[a-z0-9_]{2,25}$/.test(l)), at: Date.now(), nextAt: Date.now() + (reply.partial ? RETRY_MINUTES * 6e4 : REFRESH_HOURS * 36e5), error: null, partial: !!reply.partial }
+    ? { logins: reply.logins.filter(isTwitchLogin), at: Date.now(), nextAt: Date.now() + (reply.partial ? RETRY_MINUTES * 6e4 : REFRESH_HOURS * 36e5), error: null, partial: !!reply.partial }
     : { logins: old.logins || [], at: Date.now(), nextAt: Date.now() + RETRY_MINUTES * 6e4, error: (reply && reply.error) || 'the Twitch tab did not answer' };
   if (next.error) log('warn', `channels you follow: could not read the list: ${next.error}${old.logins.length ? ` (kept the previous one: ${old.logins.length} channel(s))` : ''}`);
   else log('info', `channels you follow: ${next.logins.length}${next.partial ? ' (the 100 most recent: open a Twitch tab to read the rest)' : ''}`);

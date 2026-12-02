@@ -1,13 +1,13 @@
 // Shared by popup/popup.js and popup/welcome.js: parses one or more Twitch
 // channel inputs ("name", "@name", twitch.tv links, or comma/newline lists),
 // and checks them in one batched GQL request.
-import { gql } from '../src/common/twitch.js';
+import { gql, isTwitchLogin } from '../src/common/twitch.js';
 import { VU_AUTO_CHECK_NOW } from '../src/common/protocol.js';
 
 export function parseChannelLogin(raw) {
   const text = String(raw || '').trim();
   const login = (text.match(/twitch\.tv\/([A-Za-z0-9_]+)/) || [null, text.replace(/^@/, '')])[1].toLowerCase();
-  return /^[a-z0-9_]{2,25}$/.test(login) ? login : null;
+  return isTwitchLogin(login) ? login : null;
 }
 
 export function parseChannelLogins(raw) {

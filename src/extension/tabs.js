@@ -10,7 +10,7 @@ import { VU_AUTO_PING } from '../common/protocol.js';
 
 // "#vod-unmuter-work": the extension shows its own page there instead of
 // Twitch's robots.txt text.
-export const WORK_URL = 'https://www.twitch.tv/robots.txt#vod-unmuter-work';
+const WORK_URL = 'https://www.twitch.tv/robots.txt#vod-unmuter-work';
 export const TWITCH_TABS = ['https://www.twitch.tv/*'];
 const CLOSE_ALARM = 'vu-own-tab-close';
 

@@ -5,13 +5,13 @@
 import vm from 'node:vm';
 
 // What the page exposes, used by ui.js, bridge.js (through the page) and the tests.
-export const STORE_API = ['list', 'remove', 'removeMany', 'expire', 'exportSaved', 'importSaved', 'readBackupHeader', 'clearGone', 'compressSaved', 'pin'];
-export const DEBUG_API = ['jobs', 'renditions', 'scanTs', 'extractAudio', 'spliceAudio', 'listSaved', 'loadRecord', 'recordToAudio', 'muxAdts', 'splitAdts', 'packetsToAdts'];
+const STORE_API = ['list', 'remove', 'removeMany', 'expire', 'exportSaved', 'importSaved', 'readBackupHeader', 'clearGone', 'compressSaved', 'pin'];
+const DEBUG_API = ['jobs', 'renditions', 'scanTs', 'extractAudio', 'spliceAudio', 'listSaved', 'loadRecord', 'recordToAudio', 'muxAdts', 'splitAdts', 'packetsToAdts'];
 // Functions that only exist in the page's modules (src/page/): the player
 // worker's copy must not contain them.
 const PAGE_ONLY_NAMES = ['autoSave', 'readFollows', 'hookPlayerWorkers', 'startPageBridge', 'startStoreRelay'];
 
-export function makeSandbox(kind, opts = {}) {
+function makeSandbox(kind, opts = {}) {
   const rec = { console: [], posted: [], channels: [], workers: [], windowMessages: [], windowListeners: [], blobs: new Map() };
   let blobId = 0;
   class SandboxURL extends URL {

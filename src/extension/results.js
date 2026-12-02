@@ -2,9 +2,11 @@
 // optional notifications.
 import { api, EMPTY_STATE, log, session, updateState } from './state.js';
 import { currentAutoList } from './followed.js';
+import { MUTE_LATE_HOURS } from './twitch-vods.js';
 
-const MUTE_LATE_HOURS = 12;   // keep checking unmuted VODs this long after the stream…
-const MUTE_LATE_EVERY_MINUTES = 60; // …this often (it's rare, and the playlist alone says it)
+// Nothing muted yet, in the MUTE_LATE_HOURS after the stream: the tab
+// checks again this often (only when Twitch's API doesn't say: twitch-vods.js).
+const MUTE_LATE_EVERY_MINUTES = 60;
 
 // The toolbar icon shows "…" while auto-save runs and "!" when something
 // needs attention (an error on a channel or VOD).

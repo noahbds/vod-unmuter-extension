@@ -57,7 +57,7 @@ function vodLines(v) {
   return { main, why: why.join(' · '), title: v.title || '', url };
 }
 
-export function render(reply) {
+function render(reply) {
   lastReply = reply;
   const box = $('saved');
   const storage = $('storage');

@@ -8,6 +8,7 @@
 //  - run auto-saves asked for by the background script (background.js).
 import { DEFAULTS, SETTING_KEYS } from '../common/settings.js';
 import { BADGE_CSS, WHERE_CSS } from '../common/log-style.js';
+import { isTwitchLogin } from '../common/twitch.js';
 import {
   ACTION_AUTOSAVE, ACTION_COMPRESS, ACTION_DIAG, ACTION_FOLLOWS, fromPage, PAGE_ADD_AUTO_CHANNEL, PAGE_APPLY_BACKUP_SETTINGS,
   PAGE_GET_SETTINGS, PAGE_SAVED_LIST, PAGE_STORAGE_REPLY, postToPage, VU_AUTO_CHECK_NOW, VU_AUTO_PING, VU_AUTOSAVE,
@@ -32,7 +33,7 @@ async function send() {
 // The counter's panel offers to auto-save the channel of a VOD whose
 // originals are already gone.
 async function addAutoChannel(login) {
-  if (!/^[a-z0-9_]{2,25}$/.test(login)) return;
+  if (!isTwitchLogin(login)) return;
   const { autoChannels } = await api.storage.sync.get({ autoChannels: [] });
   if (!autoChannels.includes(login)) await api.storage.sync.set({ autoChannels: autoChannels.concat(login) });
   try { await api.runtime.sendMessage({ vu: VU_AUTO_CHECK_NOW }); } catch (e) { /* background asleep */ }
@@ -45,7 +46,7 @@ async function applyBackupSettings(incoming, channels) {
     for (const k of SETTING_KEYS) if (k in incoming) patch[k] = incoming[k];
   }
   if (Array.isArray(channels) && channels.length) {
-    const valid = channels.map((c) => String(c || '').toLowerCase()).filter((c) => /^[a-z0-9_]{2,25}$/.test(c));
+    const valid = channels.map((c) => String(c || '').toLowerCase()).filter(isTwitchLogin);
     if (valid.length) {
       const { autoChannels } = await api.storage.sync.get({ autoChannels: [] });
       patch.autoChannels = [...new Set(autoChannels.concat(valid))];

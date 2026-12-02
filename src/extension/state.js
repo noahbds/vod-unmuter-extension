@@ -18,11 +18,11 @@ export function log(level, ...args) {
 }
 export const hoursAgo = (t) => `${((Date.now() - t) / 36e5).toFixed(1)} h ago`;
 
-export async function getState() {
+async function getState() {
   const { autoState } = await api.storage.local.get({ autoState: EMPTY_STATE });
   return Object.assign({}, EMPTY_STATE, autoState);
 }
-export const setState = (autoState) => api.storage.local.set({ autoState });
+const setState = (autoState) => api.storage.local.set({ autoState });
 
 // Results arrive in quick succession: apply state changes one at a time, or
 // they overwrite each other.

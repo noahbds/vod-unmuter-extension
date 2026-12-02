@@ -41,11 +41,6 @@ export const stretches = (segs, max = 6) => {
   const text = runs.slice(0, max).map((r) => `${fmtTime(r.start)}–${fmtTime(r.end)} (${r.n} part${r.n > 1 ? 's' : ''})`).join(', ');
   return runs.length > max ? `${text} and ${runs.length - max} more stretches` : text;
 };
-// The same for a part known only by its number.
-export const partOf = (job, num) => {
-  const seg = (job.byNum && job.byNum.get(num)) || job.segs.find((s) => s.num === num);
-  return seg ? partName(seg) : `part ${num}`;
-};
 // A file a muted part's sound can come from, e.g. 'Source original file',
 // '720p60 "-unmuted" backup' (source: see probe-resolver.js).
 export const fileLabel = (job, source) => {
