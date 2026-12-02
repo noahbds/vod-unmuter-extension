@@ -11,9 +11,11 @@ import { reasonOf } from './ui-report.js';
 // ------------------------------------------------------------ probing
 // Runs at most `max` tasks at once, in order. When Twitch says "too many
 // requests" (429) or is overloaded (503), `slowDown()` halves how many run at
-// once; after 20 answers in a row without that, it doubles back up to `max`.
-export function makeLimiter(max) {
-  let active = 0, limit = max, calm = 0;
+// once; once it has answered normally for `recoverMs` (no 429/503 in that
+// time), the next answer puts it back to `max` at once (an outage ends all
+// at once: climbing back slowly only made checks take longer).
+export function makeLimiter(max, recoverMs = 5000) {
+  let active = 0, limit = max, lastBusy = 0;
   const waiting = [];
   const next = () => { while (active < limit && waiting.length) waiting.shift()(); };
   const limited = (task) => new Promise((resolve, reject) => {
@@ -24,13 +26,13 @@ export function makeLimiter(max) {
     next();
   });
   limited.slowDown = () => {
-    calm = 0;
+    lastBusy = Date.now();
     if (limit <= 1) return false;
     limit = Math.max(1, Math.floor(limit / 2));
     return true;
   };
   limited.calm = () => {
-    if (limit < max && ++calm >= 20) { limit = Math.min(max, limit * 2); calm = 0; next(); }
+    if (limit < max && Date.now() - lastBusy >= recoverMs) { limit = max; next(); }
   };
   limited.limit = () => limit;
   return limited;

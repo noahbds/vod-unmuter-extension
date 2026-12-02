@@ -13,8 +13,8 @@ analytics, ads or tracking.**
 | Data | Why | Where it goes |
 |---|---|---|
 | **Twitch video files** of the VODs you open (playlists and 10-second video segments) | To find and play the original, unmuted audio | Downloaded from Twitch's servers, like the Twitch player does |
-| **Saved audio** of muted parts | So a VOD stays unmuted after Twitch deletes the originals (about a day after the stream) | Stored only in your browser, in the extension's own storage (IndexedDB). Never uploaded. (Before 2.0 it was in twitch.tv's storage; it is moved to the extension's on update.) |
-| **List of deleted Twitch files** (VOD folder name and the numbers of segments Twitch no longer has) | So opening the same VOD again doesn't re-check files that can't come back | Stored only in your browser, in the extension's own storage (IndexedDB). Never uploaded. Removed after 90 days |
+| **Saved audio** of muted parts | So a VOD stays unmuted after Twitch deletes the originals (about a day after the stream) | Stored only in your browser, in twitch.tv's local storage (IndexedDB). Never uploaded. Kept if the extension is removed (so a reinstall finds it); deleted with twitch.tv's site data |
+| **List of deleted Twitch files** (VOD folder name and the numbers of segments Twitch no longer has) | So opening the same VOD again doesn't re-check files that can't come back | Stored only in your browser, in twitch.tv's local storage (IndexedDB). Never uploaded. Removed after 90 days |
 | **Where you are in a VOD** (furthest position reached), only with *Parts ahead of me* | So parts behind it aren't saved again | Stored only in your browser, with that VOD's saved audio (IndexedDB). Never uploaded. Deleted with it |
 | **Backup files** of saved audio | Only when you click *Download backup*, to keep a copy or move it to another browser | Saved by your browser to your downloads folder. The extension never uploads them; importing reads the file you pick, locally |
 | **Your Twitch login token** (the `auth-token` cookie Twitch sets when you log in) | Only for auto-save of subscriber-only VODs: to ask Twitch for access to a VOD, exactly as the Twitch player does | Read inside the twitch.tv page and sent only to Twitch (`gql.twitch.tv`). Never stored or sent anywhere else |
@@ -45,16 +45,16 @@ The extension only contacts Twitch:
 
 ## Deleting your data
 
-- **Saved audio:** use *Delete* or *Delete all* in the extension's menu. Saved audio is also deleted
+- **Saved audio:** use *Delete* or *Delete all* in the extension's menu, or
+  clear twitch.tv's site data in your browser. Saved audio is also deleted
   automatically after the period you choose (60 days by default) and when the
   storage limit is reached.
-- **List of deleted Twitch files:** removed automatically after 90 days.
+- **List of deleted Twitch files:** removed automatically after 90 days, or
+  by clearing twitch.tv's site data.
 - **Backup files:** they are ordinary files in your downloads; delete them
   like any other file.
-- **Position in a VOD:** deleted with that VOD's saved audio, or when the
-  extension is uninstalled.
-- **Everything:** uninstall the extension (and, for anything left by a
-  version before 2.0, clear twitch.tv's site data).
+- **Position in a VOD:** deleted with that VOD's saved audio.
+- **Everything:** uninstall the extension and clear twitch.tv's site data.
 
 ## Contact
 

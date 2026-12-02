@@ -228,16 +228,17 @@ saving resumes by itself when it can.
 originals, usually within about a day of the stream. The extension can't save
 a VOD you never opened in time.
 
-**Where it's saved:** in the extension's own storage (IndexedDB), on this
-computer only. Twitch pages reach it through a small hidden page of the
-extension.
+**Where it's saved:** in your browser's storage for `twitch.tv` (IndexedDB),
+on this computer only.
 
-- Clearing your browser data / cookies for twitch.tv **doesn't** delete it
-  (it did before 2.0). Uninstalling the extension does.
+- Removing or reinstalling the extension **doesn't** delete it.
+- Clearing your browser data / cookies for twitch.tv **does**: keep a backup
+  (see below) if you do that.
 - Private / incognito windows don't keep it.
-- Saved audio from 1.x (kept in twitch.tv's storage) moves over by itself
-  right after the update: the extension opens twitch.tv/robots.txt in a
-  background tab for a few seconds (or does it on your next Twitch page).
+- It's separate per site: `www.twitch.tv` and `m.twitch.tv` each have their
+  own.
+- Saves from 1.x stay where they are; 2.0 updates them in place the first
+  time you open a Twitch page.
 
 **Managing it:**
 - In the **player**: hover the counter → *Saved on this computer* → *Delete
@@ -246,9 +247,9 @@ extension.
   channel**). Each one says how much is saved and why the rest isn't (e.g.
   "94 / 108 parts saved · 14 deleted by Twitch before saving"), with buttons
   to **📌 pin** it (never deleted automatically), **⤓ export** it, or **✕**
-  delete it. **Delete all** and **Back up…** are at the top. It works with
-  no Twitch tab open; changing the *Saved quality* compresses saved audio in
-  an open Twitch tab.
+  delete it. **Delete all** and **Back up…** are at the top. With no Twitch
+  tab open, the extension opens `twitch.tv/robots.txt` (a tiny text page) in
+  the background for it, and closes it a minute later.
 - Saves older than your **Delete saved audio after** setting are removed
   automatically.
 
@@ -256,8 +257,7 @@ extension.
 
 Saved audio exists only in this browser, and it's the only copy left once
 Twitch deletes the originals. **Back up…** in the popup (or *Export to a
-file* in the counter's panel) opens the extension's backup page, where you
-can:
+file* in the counter's panel) opens a page on twitch.tv where you can:
 
 - **Export:** pick VODs and download them as one `.vodunmuter` file (same size
   as in storage, e.g. 31 MB for 253 segments).
@@ -268,8 +268,8 @@ can:
 - **Compress lossless saves:** re-encode them to your *Saved quality*
   (Chrome; Firefox has no AAC encoder).
 
-It works without a Twitch tab: it's the extension's own page, next to the
-saved audio.
+The page is `https://www.twitch.tv/robots.txt#vod-unmuter-backup`: it has to be
+on twitch.tv because that's where the audio is stored.
 
 ---
 
@@ -425,7 +425,7 @@ and another browser extension saves recovered parts as files
   Twitch page and only ever sent to Twitch. If TwitchNoSub is installed,
   auto-save runs TwitchNoSub's own code for those VODs; it only talks to
   Twitch too.
-- Saved audio stays on your computer, in the extension's own browser storage.
+- Saved audio stays on your computer, in twitch.tv's browser storage.
 - Settings are stored with your browser's extension storage (synced if you use
   browser sync).
 
@@ -458,10 +458,10 @@ open the VOD, check that the VOD plays with TwitchNoSub on twitch.tv.
 turn that setting on.
 
 **Saved audio disappeared**
-It's deleted after the *Delete saved audio after* delay, when the storage
-limit is reached, and when the extension is uninstalled (before 2.0, also
-with twitch.tv's site data). Use **Back up…** in the popup to keep a copy in a
-file.
+It's deleted along with twitch.tv's site data (clearing cookies / browsing
+data, some privacy extensions or cleaners), after the *Delete saved audio
+after* delay, and when the storage limit is reached. Removing the extension
+doesn't delete it. Use **Back up…** in the popup to keep a copy in a file.
 
 **Checking takes a long time**
 The first visit checks every muted segment in every quality: about a minute
@@ -562,24 +562,23 @@ src/hook/              Bundle entries of src/hook.js, which runs in the page
                        compression (deflate, AAC re-encoding with WebCodecs)
   storage/             the hook's side of saved audio and the deleted-files
                        cache (asks src/store/)
-src/store/             The storage host: host.html, a hidden extension page in
-                       www.twitch.tv tabs, owns the IndexedDB (saved audio,
-                       deleted files, backups, compression to AAC); the popup
-                       and the backup page use it directly
+src/store/             The storage worker: a worker each Twitch page starts
+                       (on twitch.tv's origin) that owns the IndexedDB: saved
+                       audio, deleted files, backups, compression to AAC
   recovery/            checking muted parts, what the UI is told, saving
   player/              playlist and segment requests, channel messages
   page/                page only, never in the worker: backups, auto-save,
                        getting the hook into the player's worker, the page's
                        side of bridge.js
   ui/                  src/ui.js (entry.js): counter, panel, seek bar colors,
-                       hover details
+                       hover details, backup page
 src/extension/         bridge.js: passes settings, popup and auto-save requests
                        to the page; background.js: auto-save timer, finds recent
                        VODs, picks a Twitch tab
 src/common/            Shared by every part: settings defaults, Twitch API,
                        DOM helpers, log style
-popup/                 Settings, saved-audio manager, backup page (backup.html),
-                       first-run page, shared channel input helper
+popup/                 Settings, saved-audio manager, first-run page, shared
+                       channel input helper
 icons/                 Extension icons (16, 32, 48, 128 px)
 art/                   Logo sources (SVG), 512 px logo, store images (1280x800,
                        440x280); original-*: alternative logo without Twitch's shape

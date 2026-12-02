@@ -303,6 +303,13 @@ Every Twitch tab gets every message on the `vod-unmuter` channel and filters by 
 
 Owning the storage (5.1), and converting 1.x's data on the way in, means its layout can be redesigned now without any compatibility cost.
 
+**6.4 (decided after 6.3): storage moves back to twitch.tv's origin.** Testing a dev build showed the cost of extension storage: removing the extension (or a temporary add-on) deletes it, with no way to keep it (Firefox's `keepStorageOnUninstall` is a developer pref; Chrome has nothing). 1.x's twitch.tv storage survives that, and only loses data when twitch.tv's site data is cleared, which backups cover. The storage code (6.1, 6.2) didn't change, only where it runs:
+- `src/store/` runs in a **storage worker** the page starts from a Blob (`store/worker-entry.js`, bundled as `__VU_STORE_WORKER__`; marked `__vodUnmuterHooked` so the player hook isn't added to it). Twitch's origin, so twitch.tv's IndexedDB; a worker, so compression never slows the page or the player.
+- 1.x's database is upgraded **in place** (version 3). The 5.1 migration (`page/migrate.js`, `extension/migration.js`), the hidden extension frame, `unlimitedStorage` and `web_accessible_resources` are gone.
+- The popup asks through the background (`extension/menu-relay.js`): an open Twitch tab, or, for the Saved tab only, a `twitch.tv/robots.txt` background tab it opens and closes a minute after the last request. Suggestions and the status check only use an already-open tab.
+- The backup page is back on `twitch.tv/robots.txt#vod-unmuter-backup` (a backup file is too big for extension messaging); popup/backup.html is gone.
+- New browser suite `upgrade-1x` (in-place upgrade: parts, pin, position, deleted files merged). `network-errors` now checks the result comes back soon after an outage (8 s) instead of expecting "not checked yet": the 5.4 back-off sends far fewer requests during an outage (249 vs 1,233), and `makeLimiter` now returns to full speed once Twitch has been calm for 5 s.
+
 **Status (branch `v2-esbuild`): 6.1–6.3 done.**
 - 6.1: `store/db.js` version 2 (`audio`, `parts`, `vods`, `gone`), with an upgrade from version 1 (checked once in Chrome: parts filled, counters dropped, pin kept). `saved-db.js` adds totals up in `listSaved` and `putRecord`; no write keeps counters any more.
 - 6.2: `media/aac-encode.js` (WebCodecs, no hook state) is used by `store/compress-db.js` (`compressVod`, `compressVods`, with progress through the port and the worker relay). `recovery/compress-jobs.js` is now about 80 lines of queueing, progress and logging. `recovery/save-jobs.js` `fetchLead()` stores `lead` (last 8 ADTS frames of the part before) with the first part of each stretch. `media/aac-support.js` keeps the hook's "AAC available?" flag; `KBPS` lives in `aac-config.js`. New browser suite `compress`: all parts AAC 96 kbps, stretch starts carry `lead`, totals follow.
@@ -341,18 +348,13 @@ Candidates from the review, in suggested order:
 
 ## 2.0.0 → 2.1.0: what 2.0 guarantees, and what 2.1 removes
 
-**2.0.0 moves everyone off 1.x's storage**, two ways:
-- **On update** (`src/extension/migration.js`): updating from a version before 2.0 with 1.x saves (known from 1.x's `savedCache` copy of the saved list) opens `twitch.tv/robots.txt` in a background tab. The page there moves the data (`page/migrate.js`) and reports back through `bridge.js`. The background closes the tab and forgets `savedCache`. No report in 3 min: tab closed, tried again at the next browser start. State is kept in `storage.local.migration`.
-- **On any www.twitch.tv page**, as before, for whatever the first way missed.
-
-**Records are converted while moving.** `storage/records.js currentRecord()` turns 1.x's `deflate` and plain-packet records into `adts` (bit-exact). The host applies it in `addRecords`, which covers both the migration and backup import. After 2.0, the storage only holds `adts` and `aac` records (non-AAC audio, never seen on Twitch, is kept as it is).
+**2.0.0 upgrades 1.x's storage in place** (no copy, no move): the storage worker opens twitch.tv's `vod-unmuter` at version 3, and `store/maintenance.js` then merges 1.x's `vod-unmuter-gone` and converts 1.x's older record formats to `adts` (`storage/records.js currentRecord()`, applied to backup imports too). Both steps are recorded in `meta` and resume if interrupted.
 
 **2.1.0 can remove:**
-- `recordToAudio`'s branches for `!rec.fmt` and `fmt: 'deflate'` (saved-audio.js), and compress-jobs' "upgrade older TS-packet saves" path.
+- `recordToAudio`'s branches for `!rec.fmt` and `fmt: 'deflate'` (saved-audio.js).
 - The `'watched'` → `'unplayed'` save-mode alias (popup/settings.js, shared/state.js comment) and the `deletedVodCache: null` cleanup (popup/saved-list.js).
-- The `savedCache` read in `extension/migration.js` (but see below).
 
-**2.1.0 should keep** `page/migrate.js`, `currentRecord()` and `extension/migration.js` (about 200 lines, isolated). A user who never starts their browser while 2.0 is installed goes straight from 1.x to 2.1, and their saves are still in twitch.tv's storage. `currentRecord()` also keeps 1.x backup files importable. Remove them in a later release, once 1.x users are gone.
+**2.1.0 should keep** the version 1 → 3 upgrade and `maintenance.js`: a user who doesn't open Twitch while 2.0 is installed goes straight from 1.x to 2.1. They are small, and do nothing once done. `currentRecord()` also keeps 1.x backup files importable.
 
 ---
 

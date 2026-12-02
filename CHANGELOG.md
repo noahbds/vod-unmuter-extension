@@ -4,31 +4,26 @@
 
 In progress (see PLAN-2.0.md).
 
-- **Saved audio moved to the extension's own storage.** It used to live in
-  twitch.tv's site storage, so clearing twitch.tv's cookies / site data
-  deleted every save. Now it lives in the extension's storage (with the
-  `unlimitedStorage` permission), and 1.x's saves move over by themselves
-  right after the update (in a background Twitch tab that closes when done),
-  converted to the current format on the way.
-- **Compression no longer runs in Twitch's video player.** Re-encoding saved
-  audio to AAC happens in the extension's own page, next to the storage, so
-  it doesn't compete with playback.
-- **The backup page is the extension's own page** instead of
-  `twitch.tv/robots.txt`: export, import and compression work without a
-  Twitch tab.
-- **The menu works without a Twitch tab.** The saved list is read directly,
-  so delete, pin and channel suggestions work with no Twitch tab open.
+Saved audio:
+- **Compression no longer runs in Twitch's video player.** Saved audio is
+  re-encoded to AAC in a separate worker, so it never competes with playback.
+- **Saves still survive removing the extension.** They stay in twitch.tv's
+  storage, as in 1.x, and are upgraded in place: 1.x's older formats are
+  converted to the current one (same sound, smaller).
+- **The menu's saved list works without a Twitch tab**: it opens
+  twitch.tv/robots.txt in the background for a moment when none is open.
+- **Backs off when Twitch is busy.** When Twitch answers "too many requests"
+  (429) or "overloaded" (503), checks and saves send fewer requests at once,
+  wait as long as Twitch asks, and go back to full speed once it's calm.
 
 Under the hood:
 - **Real modules, built with esbuild.** The hook, the in-player UI and the
   extension scripts are now bundled by esbuild from ES modules, replacing the
   hand-written "@include" assembler in build.mjs.
-- **Backs off when Twitch is busy.** When Twitch answers "too many requests"
-  (429) or "overloaded" (503), checks and saves send fewer requests at once and
-  wait as long as Twitch asks, then speed back up.
 - **Shared code instead of copies.** Settings defaults, Twitch API calls, DOM
-  helpers and the AAC support check each live in one module (`src/common/`,
-  `src/media/aac-config.js`), used by the page, the popup and the background.
+  helpers and the AAC support check each live in one module.
+- **One saved-audio database**, with each VOD's totals added up from its parts
+  instead of kept as counters.
 
 ## 1.7.0
 
