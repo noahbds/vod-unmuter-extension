@@ -19,13 +19,22 @@ export function startPageBridge() {
 
   // The popup's requests (through the background and bridge.js): saved
   // audio lives in twitch.tv's storage, which only the page reaches.
+  // Our own background tab shows what it's doing (ui/work-page.js).
+  const work = (detail) => { try { window.dispatchEvent(new CustomEvent('vod-unmuter-work', { detail })); } catch (e) { /* ignore */ } };
+
   async function answerStorage(request) {
+    if (request.action !== 'autosave' && request.action !== 'diag') work({ type: 'menu', action: request.action });
     if (request.action === 'diag') {
       return window.__vodUnmuterDiag ? window.__vodUnmuterDiag() : { text: 'The extension\'s page script is not loaded.', problems: ['page script not loaded'] };
     }
     if (request.action === 'autosave') {
       const auto = window.__vodUnmuterAuto;
-      return auto ? auto.save(request.vodId, request.meta || request.title) : { vodId: request.vodId, ok: false, error: 'unavailable' };
+      const meta = request.meta || { title: request.title };
+      const about = { vodId: request.vodId, channel: meta.channel || '', title: meta.title || '', index: request.index || 0, total: request.total || 1 };
+      work(Object.assign({ type: 'start' }, about));
+      const result = auto ? await auto.save(request.vodId, request.meta || request.title) : { vodId: request.vodId, ok: false, error: 'unavailable' };
+      work(Object.assign({ type: 'done', result }, about));
+      return result;
     }
     if (request.action === 'follows') {
       const auto = window.__vodUnmuterAuto;
@@ -54,6 +63,7 @@ export function startPageBridge() {
 
   window.addEventListener('message', async (ev) => {
     if (ev.source !== window || !ev.data || ev.data.source !== 'vod-unmuter-bridge') return;
+    if (ev.data.work) work(ev.data.work);
     if (ev.data.settings) {
       lastSettings = ev.data.settings;
       if (relay) relay.postMessage({ type: 'settings', settings: lastSettings });

@@ -8,6 +8,9 @@ Auto-save:
 - **Channels I follow** (off by default): auto-saves every channel you follow
   on Twitch, read with your Twitch login every 6 hours. The menu shows how
   many you follow and which ones had a recent VOD.
+- Deleting saved audio in the menu no longer leaves auto-save thinking those
+  VODs are done: the next check saves them again, while Twitch still has
+  their sound.
 
 Saved audio:
 - **Compression no longer runs in Twitch's video player.** Saved audio is
@@ -15,12 +18,12 @@ Saved audio:
 - **Saves still survive removing the extension.** They stay in twitch.tv's
   storage, as in 1.x, and are upgraded in place: 1.x's older formats are
   converted to the current one (same sound, smaller).
-- **No more background twitch.tv/robots.txt tabs.** Auto-save, the menu's
-  saved list and the follows read run in a hidden twitch.tv page: a frame in
-  the background page (Firefox) or an offscreen document (Chrome). It shares
-  twitch.tv's storage. New permissions, with no install warning:
-  `declarativeNetRequestWithHostAccess` (to allow framing that one page) and,
-  in Chrome only, `offscreen`.
+- **The background Twitch tab explains itself.** The twitch.tv/robots.txt tab
+  that auto-save (and the menu, with no Twitch tab open) opens now shows a
+  VOD Unmuter page instead of Twitch's robots.txt text: what it's saving,
+  progress, what was saved, why the tab is open, and that it closes by
+  itself. (A hidden frame was tried instead, but some Firefox setups give it
+  no origin, and Twitch's video playlists then refuse it.)
 - **Firefox: asks for access to twitch.tv when it's missing.** Firefox can
   leave a Manifest V3 extension without its host permissions. Nothing worked
   then, and the menu opened a new robots.txt tab every time. The menu and the

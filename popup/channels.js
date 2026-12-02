@@ -44,7 +44,7 @@ function renderFollowed(on, followed, autoChannels, autoState) {
   let text;
   if (!followed || !followed.at) text = 'Channels you follow: not read yet';
   else if (followed.error && !logins.length) text = `Channels you follow: ${followed.error}`;
-  else text = `Channels you follow: ${logins.length}` + (recent.length ? ` · ${recent.length} with a recent VOD` : '') +
+  else text = `Channels you follow: ${logins.length}${followed.partial ? '+ (the 100 most recent: open a Twitch tab to read the rest)' : ''}` + (recent.length ? ` · ${recent.length} with a recent VOD` : '') +
     (followed.error ? ` · last read failed: ${followed.error}` : ` · read ${ago(followed.at)}`);
   $('followedSummary').textContent = text;
   $('followedSummary').classList.toggle('status-bad', !!followed && !!followed.error);

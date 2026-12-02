@@ -42,20 +42,23 @@ export function followedIsStale(followed, force) {
 export async function refreshFollowed(target) {
   const old = await getFollowed();
   let reply = await sendTo(target, { vu: 'storage', action: 'follows' }, 70000);
-  // The hidden page may not see Twitch's login cookie (a frame, not a tab):
-  // ask an open Twitch tab instead, if there is one.
-  if (target && target.host && reply && reply.loggedOut) {
-    const tabs = await api.tabs.query({ url: ['https://www.twitch.tv/*'] }).catch(() => []);
+  // Past 100 channels Twitch wants its own integrity token, which only a tab
+  // running Twitch's site has (not our robots.txt tab): ask another open
+  // Twitch tab, if any.
+  if (target && target.tab && reply && reply.partial) {
+    const tabs = (await api.tabs.query({ url: ['https://www.twitch.tv/*'] }).catch(() => []))
+      .filter((t) => t.id !== target.tab.id && !/\/robots\.txt/.test(t.url || ''));
     if (tabs.length) {
-      log('info', 'channels you follow: the hidden Twitch page is not logged in, asking an open Twitch tab');
-      reply = (await send(tabs[0].id, { vu: 'storage', action: 'follows' })) || reply;
+      log('info', 'channels you follow: more than 100, asking an open Twitch tab for the rest');
+      const fromTab = await send(tabs[0].id, { vu: 'storage', action: 'follows' });
+      if (fromTab && Array.isArray(fromTab.logins) && fromTab.logins.length >= (reply.logins || []).length) reply = fromTab;
     }
   }
   const next = reply && Array.isArray(reply.logins)
-    ? { logins: reply.logins.filter((l) => /^[a-z0-9_]{2,25}$/.test(l)), at: Date.now(), nextAt: Date.now() + REFRESH_HOURS * 36e5, error: null }
+    ? { logins: reply.logins.filter((l) => /^[a-z0-9_]{2,25}$/.test(l)), at: Date.now(), nextAt: Date.now() + (reply.partial ? RETRY_MINUTES * 6e4 : REFRESH_HOURS * 36e5), error: null, partial: !!reply.partial }
     : { logins: old.logins || [], at: Date.now(), nextAt: Date.now() + RETRY_MINUTES * 6e4, error: (reply && reply.error) || 'the Twitch tab did not answer' };
   if (next.error) log('warn', `channels you follow: could not read the list: ${next.error}${old.logins.length ? ` (kept the previous one: ${old.logins.length} channel(s))` : ''}`);
-  else log('info', `channels you follow: ${next.logins.length}`);
+  else log('info', `channels you follow: ${next.logins.length}${next.partial ? ' (the 100 most recent: open a Twitch tab to read the rest)' : ''}`);
   await api.storage.local.set({ followedChannels: next });
   return next;
 }

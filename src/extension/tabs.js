@@ -1,8 +1,11 @@
-// Background: the Twitch page auto-save and the menu's requests run in: the
-// hidden one (twitch-host.js), or, if it can't be used, a Twitch tab.
+// Background: the Twitch tab auto-save runs in: an open one, or our own
+// twitch.tv/robots.txt tab (shown as a VOD Unmuter page: ui/work-page.js).
 import { api, session } from './state.js';
 import { hasTwitchAccess } from '../common/access.js';
-import { askHost, hostConnected, hostReady } from './twitch-host.js';
+
+// The page our own tab opens: the "#vod-unmuter-work" part makes the
+// extension show its own page there instead of Twitch's robots.txt text.
+export const WORK_URL = 'https://www.twitch.tv/robots.txt#vod-unmuter-work';
 
 const TWITCH_TABS = ['https://www.twitch.tv/*'];
 
@@ -16,20 +19,18 @@ export async function waitForLoad(tabId) {
   return false;
 }
 
-// Where to run: { host: true } (the hidden page), { tab, opened } (a Twitch
-// tab: an open one, or a small background one we open when `openIfNone`),
-// { noAccess: true } (Firefox: the extension isn't allowed on twitch.tv, so
-// no page of it would answer), or null.
+// Where to run: { tab, opened } (a Twitch tab: an open one, or our own one,
+// opened when `openIfNone`), { noAccess: true } (Firefox: the extension isn't
+// allowed on twitch.tv, so no page of it would answer), or null.
 export async function pickTarget(openIfNone) {
   if (!(await hasTwitchAccess(api))) return { noAccess: true };
-  if (await hostReady()) return { host: true };
   return pickTab(openIfNone);
 }
 
 // Sends a bridge.js message to a target from pickTarget().
-export function sendTo(target, message, timeoutMs) {
-  if (!target || target.noAccess) return Promise.resolve(null);
-  return target.host ? askHost(message, timeoutMs) : send(target.tab.id, message);
+export function sendTo(target, message) {
+  if (!target || !target.tab) return Promise.resolve(null);
+  return send(target.tab.id, message);
 }
 
 export async function pickTab(openIfNone) {
@@ -44,7 +45,7 @@ export async function pickTab(openIfNone) {
     return { tab: tabs[0], opened: false };
   }
   if (!openIfNone) return null;
-  const tab = await api.tabs.create({ url: 'https://www.twitch.tv/robots.txt', active: false });
+  const tab = await api.tabs.create({ url: WORK_URL, active: false });
   await session.set({ autoTab: tab.id });
   await waitForLoad(tab.id);
   return { tab, opened: true };
@@ -62,10 +63,6 @@ export async function send(tabId, message) {
 }
 
 export async function isTabStillBusy() {
-  if (hostConnected()) {
-    const r = await askHost({ vu: 'autoPing' }, 5000);
-    if (r && r.busy) return true;
-  }
   const tabs = await api.tabs.query({ url: TWITCH_TABS }).catch(() => []);
   for (const tab of tabs) {
     try {

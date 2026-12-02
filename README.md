@@ -248,9 +248,9 @@ on this computer only.
   channel**). Each one says how much is saved and why the rest isn't (e.g.
   "94 / 108 parts saved · 14 deleted by Twitch before saving"), with buttons
   to **📌 pin** it (never deleted automatically), **⤓ export** it, or **✕**
-  delete it. **Delete all** and **Back up…** are at the top. It works with
-  no Twitch tab open: the extension reads it through a hidden twitch.tv page
-  (see *Where it runs* below). No tab opens.
+  delete it. **Delete all** and **Back up…** are at the top. With no Twitch
+  tab open, the extension opens its own small twitch.tv tab in the
+  background for it (see *Where it runs* below), and closes it a minute later.
 - Saves older than your **Delete saved audio after** setting are removed
   automatically.
 
@@ -282,24 +282,26 @@ ended less than 36 hours ago**, and saves their muted parts without you
 playing them. Live streams are included because Twitch mutes them while
 they're still live; they're re-checked until they end.
 
-- **Where it runs:** in a hidden twitch.tv page (`twitch.tv/robots.txt`, a
-  tiny text page) inside the extension: a frame in its background page in
-  Firefox, an offscreen document in Chrome. It has to be a www.twitch.tv page,
-  because Twitch only gives the original files to those and saved audio lives
-  in twitch.tv's storage. No tab opens, and it closes a minute after its last
-  job. Twitch forbids framing that page, so the extension removes that one
-  header for that one address, and only for its own requests. If the hidden
-  page can't be used, a Twitch tab is used instead (*Open a Twitch tab if
-  needed* lets it open one).
+- **Where it runs:** in a Twitch tab, because Twitch only gives the original
+  files to www.twitch.tv pages and saved audio lives in twitch.tv's storage.
+  If no Twitch tab is open, it opens `twitch.tv/robots.txt` (Twitch's
+  smallest page) in the background, and closes it when done. That tab shows
+  a VOD Unmuter page: what it's saving, progress, what was saved, and why the
+  tab is open. Turn off *Open a Twitch tab if needed* to only use tabs you
+  already have open.
 - **Firefox: "Allow" button.** Firefox lets you refuse or take back the
   extension's access to twitch.tv. Without it nothing works, so the menu shows
   an **Allow** button at the top until access is given.
 - **Channels I follow** (off by default): also auto-saves every channel you
-  follow on Twitch. The list is read with your Twitch login in a Twitch tab,
-  every 6 hours (and on **Check now**, at most every 5 minutes), and kept in
+  follow on Twitch. The list is read with your Twitch login, the same way
+  Twitch's own Following page reads it, every 6 hours (and on **Check
+  now**, at most every 5 minutes), and kept in
   the extension's storage on this device. Unfollowed channels are dropped at
   the next read. The popup shows how many you follow and the ones with a
-  recent VOD. Channels you added by hand stay in their own list.
+  recent VOD. Channels you added by hand stay in their own list. Past 100
+  followed channels, Twitch only gives the rest to its own site: the
+  extension then reads them from an open Twitch tab (until then, the 100 most
+  recently followed are auto-saved).
 - **Subscriber-only VODs:** saved if you're logged in to Twitch in this
   browser with a subscribed account, the same way the player gets access.
   Without a subscription, they're saved if

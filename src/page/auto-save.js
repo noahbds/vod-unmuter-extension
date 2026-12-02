@@ -3,7 +3,7 @@
 import { scope } from '../shared/scope.js';
 import { IS_PAGE, realFetch } from '../shared/state.js';
 import { log } from '../shared/logger.js';
-import { gql } from '../common/twitch.js';
+import { CLIENT_ID, gql } from '../common/twitch.js';
 import { evictVodState } from '../recovery/recovery-state.js';
 import { maybeSaveAll } from '../recovery/save-jobs.js';
 import { compressJob } from '../recovery/compress-jobs.js';
@@ -19,15 +19,31 @@ function twitchLogin() {
 
 // ------------------------------------------------------------ followed channels
 // "Auto-save channels I follow": the list of channels the viewer follows,
-// read with their own Twitch login. Twitch may ask for an integrity token for
-// this query: the page's own requests to Twitch carry one, so the latest
-// headers Twitch sent are kept (in memory, never stored) and reused here.
+// read with their own Twitch login.
+//
+// Twitch answers "service error" to hand-written queries for follows (any
+// follows field, logged in or not: measured 2026-12), and only serves them
+// through the saved ("persisted") query its own Following page sends,
+// ChannelFollows. Its id changes when Twitch updates its site: the id below
+// was current in 2026-12, and the page remembers the newest one it sees
+// Twitch send (twitch.tv localStorage). Twitch may also ask for an integrity
+// token: the latest headers Twitch's own requests carried are kept (in
+// memory, never stored) and reused then.
+const FOLLOWS_OP = 'ChannelFollows';
+const FOLLOWS_HASH = 'eecf815273d3d949e5cf0085cc5084cd8a1b5b7b6f7990cf43cb0beadf546907';
+const FOLLOWS_HASH_KEY = 'vod-unmuter-follows-hash';
 const INTEGRITY_HEADERS = ['client-integrity', 'x-device-id', 'client-session-id', 'client-version'];
 let twitchHeaders = null;
-function noteTwitchHeaders(input, init) {
+function noteTwitchRequest(input, init) {
   try {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input && input.url;
     if (!url || !url.startsWith('https://gql.twitch.tv/')) return;
+    if (init && typeof init.body === 'string' && init.body.includes(FOLLOWS_OP)) {
+      for (const op of [].concat(JSON.parse(init.body))) {
+        const hash = op && op.operationName === FOLLOWS_OP && op.extensions && op.extensions.persistedQuery && op.extensions.persistedQuery.sha256Hash;
+        if (hash && /^[0-9a-f]{64}$/.test(hash)) scope.localStorage.setItem(FOLLOWS_HASH_KEY, hash);
+      }
+    }
     const h = new Headers((init && init.headers) || (input instanceof Request ? input.headers : undefined));
     if (!h.get('client-integrity')) return;
     twitchHeaders = {};
@@ -37,23 +53,20 @@ function noteTwitchHeaders(input, init) {
 if (IS_PAGE) {
   const wrapped = scope.fetch;
   scope.fetch = function (input, init) {
-    noteTwitchHeaders(input, init);
+    noteTwitchRequest(input, init);
     return wrapped.apply(this, arguments);
   };
 }
 
 const FOLLOWS_PAGES = 20; // 2,000 channels
-const PAGE = 100;
-const PIECE = 10;
 
-// One GQL request with the viewer's login. Twitch may ask for an integrity
-// token: then it's sent again with the page's own Twitch headers.
-async function ask(token, query) {
+// One GQL request (`body`: { query } or a persisted operation) with the
+// viewer's login; sent again with Twitch's own headers if it asks for an
+// integrity token.
+async function askTwitch(token, body) {
   const once = async (extra) => {
-    const r = await gql(query, {
-      token,
-      fetchImpl: (url, init) => realFetch.call(scope, url, extra ? Object.assign({}, init, { headers: Object.assign({}, init.headers, extra) }) : init),
-    });
+    const headers = Object.assign({ 'Client-ID': CLIENT_ID, Authorization: 'OAuth ' + token }, extra || {});
+    const r = await realFetch.call(scope, 'https://gql.twitch.tv/gql', { method: 'POST', headers, body: JSON.stringify(body) });
     if (!r.ok) throw new Error('Twitch answered ' + r.status);
     return r.json();
   };
@@ -65,76 +78,53 @@ async function ask(token, query) {
 }
 const firstError = (reply) => (reply && reply.errors && reply.errors[0] && reply.errors[0].message) || 'no list';
 
-// Twitch's follows list (the query its own "Following" page makes), with
-// `fields` for each edge. Errors for single channels (deleted or suspended
-// ones: "service error") come with the rest of the data: that data is kept.
-// When they wipe the whole page instead, null is returned.
-async function followsSlice(token, me, first, after, fields) {
-  const query = `query { user(login: ${JSON.stringify(me)}) { follows(first: ${first}${after ? ', after: ' + JSON.stringify(after) : ''}) { edges { ${fields} } pageInfo { hasNextPage } } } }`;
-  let reply = await ask(token, query);
-  // "service error" is often temporary: once more, after a moment.
-  if (!(reply.data && reply.data.user && reply.data.user.follows)) {
-    await new Promise((r) => setTimeout(r, 1500));
-    reply = await ask(token, query);
+// One page of follows (at most 100: Twitch's limit), with Twitch's own query
+// (the newest id seen, then the built-in one). Pages after the first need an
+// integrity token (measured 2026-12): askTwitch adds Twitch's own headers
+// when this page has seen them (a Twitch tab; the extension's hidden page
+// doesn't load Twitch's site, so it never has them).
+async function followsPage(token, cursor) {
+  let saved = null;
+  try { saved = scope.localStorage.getItem(FOLLOWS_HASH_KEY); } catch (e) { /* ignore */ }
+  let last = null;
+  for (const hash of [...new Set([saved, FOLLOWS_HASH].filter(Boolean))]) {
+    const variables = Object.assign({ limit: 100, order: 'DESC' }, cursor ? { cursor } : {});
+    last = await askTwitch(token, { operationName: FOLLOWS_OP, variables, extensions: { persistedQuery: { version: 1, sha256Hash: hash } } });
+    const conn = last.data && last.data.user && last.data.user.follows;
+    if (conn) return conn;
+    if (last.data && 'user' in last.data && !last.data.user) return { loggedOut: true };
   }
-  const conn = reply.data && reply.data.user && reply.data.user.follows;
-  if (!conn && reply.errors) log('info', '@auto-save', `follows (${first} after ${after ? 'a cursor' : 'the start'}): ${firstError(reply)}`);
-  return conn || null;
+  throw new Error(firstError(last));
 }
 
-// A page whose channels can't all be read: its cursors alone (no channel
-// lookup, so nothing to fail), then its channels in pieces, then one by one,
-// skipping only the ones Twitch can't give.
-async function readBrokenPage(token, me, after, logins) {
-  const cursors = await followsSlice(token, me, PAGE, after, 'cursor');
-  if (!cursors) throw new Error('Twitch could not list the channels you follow (service error)');
-  const list = (cursors.edges || []).map((e) => e && e.cursor);
-  let skipped = 0;
-  const take = (conn) => { for (const e of (conn && conn.edges) || []) if (e && e.node && e.node.login) logins.push(e.node.login.toLowerCase()); };
-  for (let i = 0; i < list.length; i += PIECE) {
-    const from = i === 0 ? after : list[i - 1];
-    const n = Math.min(PIECE, list.length - i);
-    const piece = await followsSlice(token, me, n, from, 'cursor node { login }');
-    if (piece) { take(piece); continue; }
-    for (let j = i; j < i + n; j++) {
-      const one = await followsSlice(token, me, 1, j === 0 ? after : list[j - 1], 'cursor node { login }');
-      if (one) take(one); else skipped++;
-    }
-  }
-  if (skipped) log('info', '@auto-save', `follows: ${skipped} channel(s) Twitch can't give (deleted or suspended?) skipped`);
-  return { hasNextPage: !!(cursors.pageInfo && cursors.pageInfo.hasNextPage), last: list[list.length - 1] };
-}
-
-// Resolves to { logins } or { error, loggedOut? }.
+// Resolves to { logins, partial? } or { error, loggedOut? }. `partial`: more
+// than 100 channels and no integrity token here: only the 100 most recently
+// followed (a Twitch tab can read the rest).
 async function readFollows() {
   const token = twitchLogin();
   if (!token) return { error: 'not logged in to Twitch', loggedOut: true };
   const logins = [];
+  let partial = false;
   try {
-    const who = await ask(token, 'query { currentUser { login } }');
-    const me = who.data && who.data.currentUser && who.data.currentUser.login;
-    if (!me) return who.errors ? { error: firstError(who) } : { error: 'not logged in to Twitch', loggedOut: true };
-    let after = null;
+    let cursor = null;
     for (let i = 0; i < FOLLOWS_PAGES; i++) {
-      const conn = await followsSlice(token, me, PAGE, after, 'cursor node { login }');
-      let more, last;
-      if (conn) {
-        const edges = conn.edges || [];
-        for (const e of edges) if (e && e.node && e.node.login) logins.push(e.node.login.toLowerCase());
-        more = conn.pageInfo && conn.pageInfo.hasNextPage;
-        last = edges.length && edges[edges.length - 1] && edges[edges.length - 1].cursor;
-      } else {
-        ({ hasNextPage: more, last } = await readBrokenPage(token, me, after, logins));
+      let conn;
+      try { conn = await followsPage(token, cursor); } catch (e) {
+        if (i > 0 && /integrity|check this page/i.test(String(e && e.message))) { partial = true; break; }
+        throw e;
       }
-      if (!more || !last) break;
-      after = last;
+      if (conn.loggedOut) return { error: 'not logged in to Twitch', loggedOut: true };
+      const edges = conn.edges || [];
+      for (const e of edges) if (e && e.node && e.node.login) logins.push(e.node.login.toLowerCase());
+      cursor = edges.length && edges[edges.length - 1] && edges[edges.length - 1].cursor;
+      if (!conn.pageInfo || !conn.pageInfo.hasNextPage || !cursor) break;
     }
   } catch (e) {
     log('warn', '@auto-save', 'could not read the channels you follow:', (e && e.message) || String(e));
     return { error: (e && e.message) || String(e) };
   }
-  log('info', '@auto-save', `you follow ${logins.length} channel(s)`);
-  return { logins: [...new Set(logins)] };
+  log('info', '@auto-save', `you follow ${logins.length}${partial ? '+' : ''} channel(s)${partial ? ' (only the 100 most recent could be read here)' : ''}`);
+  return { logins: [...new Set(logins)], partial };
 }
 
 // ------------------------------------------------------------ TwitchNoSub
@@ -191,6 +181,16 @@ self.onmessage = async (e) => {
 }
 
 // ------------------------------------------------------------ auto-save
+// A request that failed says which step and which server, so a blocked or
+// unreachable server shows in the menu and the log.
+async function step(name, url, run) {
+  try { return await run(); } catch (e) {
+    let host = '';
+    try { host = new URL(url).host; } catch (x) { /* ignore */ }
+    throw new Error(`${(e && e.message) || e} (${name}${host ? ', ' + host : ''})`);
+  }
+}
+
 // Saves a VOD's muted parts without playing it (for the channels in the
 // popup's auto-save list). Runs in a twitch.tv page, because that's where
 // saved audio lives and where the viewer is logged in.
@@ -202,18 +202,18 @@ async function autoSave(vodId, meta) {
     // Subscriber-only VODs need the viewer's Twitch login, exactly like the
     // player sends it. It only ever goes to Twitch.
     const login = twitchLogin();
-    const reply = await gql('query($id: ID!) { videoPlaybackAccessToken(id: $id, params: {platform: "web", playerBackend: "mediaplayer", playerType: "site"}) { value signature } }', {
+    const reply = await step('access token', 'https://gql.twitch.tv/gql', () => gql('query($id: ID!) { videoPlaybackAccessToken(id: $id, params: {platform: "web", playerBackend: "mediaplayer", playerType: "site"}) { value signature } }', {
       variables: { id: String(vodId) }, token: login, fetchImpl: (url, init) => realFetch.call(scope, url, init),
-    }).then((r) => r.json());
+    }).then((r) => r.json()));
     const tok = reply && reply.data && reply.data.videoPlaybackAccessToken;
     let masterUrl, mr, viaTns = false;
     if (tok) {
       const qs = `?sig=${tok.signature}&token=${encodeURIComponent(tok.value)}&allow_source=true&allow_audio_only=true&player_backend=mediaplayer`;
       masterUrl = `https://usher.ttvnw.net/vod/v2/${vodId}.m3u8${qs}&supported_codecs=av1,h265,h264`;
-      mr = await realFetch.call(scope, masterUrl);
+      mr = await step('VOD playlist', masterUrl, () => realFetch.call(scope, masterUrl));
       if (!mr.ok && mr.status !== 403) {
         masterUrl = `https://usher.ttvnw.net/vod/${vodId}.m3u8${qs}`;
-        mr = await realFetch.call(scope, masterUrl);
+        mr = await step('VOD playlist', masterUrl, () => realFetch.call(scope, masterUrl));
       }
     }
     let master = mr && mr.ok ? await mr.text() : null;
@@ -244,7 +244,7 @@ async function autoSave(vodId, meta) {
     const first = master.split('\n').map((l) => l.trim()).find((l) => l && l[0] !== '#' && !l.includes('/audio_only/'));
     if (!first) throw new Error('no video in this VOD');
     const mediaUrl = new URL(first, masterUrl).href;
-    let text = await realFetch.call(scope, mediaUrl).then((r) => r.text());
+    let text = await step('quality playlist', mediaUrl, () => realFetch.call(scope, mediaUrl).then((r) => r.text()));
     // Fetched straight from the video servers (no usher), muted parts are
     // listed under their "-unmuted" name, which is refused: TwitchNoSub
     // renames them to "-muted" for its player, do the same here.
@@ -258,9 +258,21 @@ async function autoSave(vodId, meta) {
     if (info.channel) job.channel = String(info.channel);
     if (info.streamedAt) job.streamedAt = Number(info.streamedAt);
     out.vodKey = job.vodKey;
-    await job.checked;
-    await maybeSaveAll(job);
-    await compressJob(job);
+    // Parts saved so far, for our own tab's page (ui/work-page.js).
+    const progress = () => {
+      try {
+        scope.dispatchEvent(new CustomEvent('vod-unmuter-work', { detail: {
+          type: 'parts', saved: job.segs.filter((s) => job.saved.has(s.num)).length, restorable: job.segs.filter((s) => s.source).length,
+        } }));
+      } catch (e) { /* ignore */ }
+    };
+    const ticker = setInterval(progress, 1000);
+    try {
+      await job.checked;
+      progress();
+      await maybeSaveAll(job);
+      await compressJob(job);
+    } finally { clearInterval(ticker); }
     out.restorable = job.segs.filter((s) => s.source).length;
     out.saved = job.segs.filter((s) => job.saved.has(s.num)).length;
     out.bytes = job.savedBytes;

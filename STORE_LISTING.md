@@ -102,18 +102,6 @@ Optional, off by default: when the user turns on "Notifications" in the extensio
 Runs the auto-save check every 20 minutes, only when the user has added channels to auto-save. Twitch deletes the original audio of muted VOD parts about a day after a stream, so the extension must check periodically for new VODs of those channels and save their audio in time, even when the user doesn't open them.
 ```
 
-### Justification de declarativeNetRequestWithHostAccess
-
-```
-Saved audio is stored in twitch.tv's browser storage, so the extension reads and writes it through a hidden twitch.tv page (https://www.twitch.tv/robots.txt) framed in its offscreen document instead of opening a visible tab. Twitch sends X-Frame-Options on that page: one session rule removes that header (and CSP) only for that exact URL and only for requests made by the extension itself (tabId -1). No other request is changed.
-```
-
-### Justification de offscreen
-
-```
-The offscreen document holds the hidden twitch.tv frame above (reason IFRAME_SCRIPTING), so auto-save and the menu's saved-audio list work without opening a visible Twitch tab. It is closed a minute after its last task.
-```
-
 ### Justification de l'autorisation d'accès à l'hôte
 
 ```
@@ -209,7 +197,7 @@ Why some code looks unusual:
 - src/hook.js runs in the page (content script, world MAIN) and must also run inside Twitch's video player, which is a Web Worker created from a Blob. It wraps window.Worker and window.Blob to prepend its own code to the player worker: a second bundle (src/hook/worker-entry.js, without the page-only modules of src/page/) that src/hook.js carries as a string. Nothing else is changed in Twitch's code.
 - It fetches Twitch's own files (playlists and 10-second video segments from Twitch's CDN) to find the original, unmuted audio, and splices that audio into the muted segments (MPEG-TS packets, in JavaScript).
 - gql.twitch.tv is called with Twitch's public web client id (the one twitch.tv itself uses) to list recent VODs of the channels the user adds to auto-save. For subscriber-only VODs, the user's Twitch "auth-token" cookie is read in the twitch.tv page and sent only to gql.twitch.tv to get a playback token, exactly like Twitch's player.
-- Auto-save and the menu's saved-audio list run in a hidden https://www.twitch.tv/robots.txt frame inside an offscreen document (Chrome) or the background page (Firefox), because saved audio is in twitch.tv's storage and Twitch only serves the original files to www.twitch.tv pages. A session declarativeNetRequest rule removes X-Frame-Options / CSP only for that URL and only for requests without a tab (tabId -1). If it can't be used, a background tab is opened instead.
+- Auto-save, and the menu's saved-audio list when no Twitch tab is open, may open https://www.twitch.tv/robots.txt#vod-unmuter-work in a background tab (and close it when done), because Twitch only serves the original files to www.twitch.tv pages and saved audio is in twitch.tv's storage. The extension replaces that page's text with its own status page (what it's saving, progress, why the tab is open).
 - Saved audio lives in twitch.tv's IndexedDB (so it survives removing the extension). The page script starts a small worker from a Blob (src/store/worker-entry.js, bundled into src/hook.js as a string) that owns that database and re-encodes saved audio to AAC with WebCodecs, so neither the page nor Twitch's video player worker is slowed down by it. The page talks to it over a MessageChannel.
 - No remote code, no eval, no analytics. Data stays in the browser (see the privacy policy).
 ```

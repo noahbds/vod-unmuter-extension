@@ -18,6 +18,9 @@ const GQL_BATCH = 15;
 export async function findWork(channels, state, force) {
   const now = Date.now();
   const work = [];
+  // Channels with nothing to do get one summary line, not one line each
+  // (with "Channels I follow" there can be hundreds).
+  const quiet = { none: 0, done: 0, waiting: 0 };
   for (let start = 0; start < channels.length; start += GQL_BATCH) {
     const batch = channels.slice(start, start + GQL_BATCH);
     let data = null, batchErr = null;
@@ -60,9 +63,17 @@ export async function findWork(channels, state, force) {
         notes.push(`${what}: to save`);
         work.push(v.id);
       }
-      log('info', `${ch.name}: ${notes.length ? notes.join(' · ') : `no VOD ended in the last ${WINDOW_HOURS} h (Twitch deletes the originals within about a day)`}`);
+      if (!notes.length) quiet.none++;
+      else if (notes.some((n) => /: to save$/.test(n))) log('info', `${ch.name}: ${notes.join(' · ')}`);
+      else if (notes.every((n) => /: done \(/.test(n))) quiet.done++;
+      else quiet.waiting++;
     });
   }
+  const parts = [];
+  if (quiet.done) parts.push(`${quiet.done} with their recent VODs already saved`);
+  if (quiet.waiting) parts.push(`${quiet.waiting} tried a moment ago (again after ${RETRY_MINUTES} min, or later for subscriber-only VODs)`);
+  if (quiet.none) parts.push(`${quiet.none} with no VOD in the last ${WINDOW_HOURS} h`);
+  if (parts.length) log('info', `other channels: ${parts.join(', ')}`);
   // Forget VODs older than Twitch's 60-day limit.
   for (const [id, v] of Object.entries(state.vods)) {
     if (now - new Date(v.createdAt).getTime() > 61 * 864e5) delete state.vods[id];

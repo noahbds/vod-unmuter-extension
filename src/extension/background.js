@@ -3,17 +3,17 @@
 // Auto-save: every 20 minutes, look at the channels in the popup's auto-save
 // list (and, with "Channels I follow" on, the channels the viewer follows:
 // followed.js). For each VOD that is live or ended less than 36 hours ago
-// (Twitch deletes the originals within about a day), ask a twitch.tv page to
-// save its muted parts: a hidden one (twitch-host.js), or, if that can't be
-// used, a Twitch tab (an open one, or a small background one closed when done).
+// (Twitch deletes the originals within about a day), ask a twitch.tv tab to
+// save its muted parts: an open one, or our own background one
+// (twitch.tv/robots.txt, shown as a VOD Unmuter page: ui/work-page.js), closed
+// when done.
 //
 // The saving itself happens in the page (hook.js), because saved audio lives
 // in twitch.tv's browser storage and subscriber-only VODs need the viewer's
 // Twitch login.
 //
 // Its parts: state.js (logging, saved state), twitch-vods.js (which VODs to
-// save), twitch-host.js (the hidden Twitch page), tabs.js (where to run),
-// results.js (results, badge, notifications),
+// save), tabs.js (where to run), results.js (results, badge, notifications),
 // menu-relay.js (the popup's saved-audio requests, sent to a Twitch page),
 // followed.js (the channels the viewer follows).
 // Every event listener is registered here, when the worker starts.
@@ -21,7 +21,6 @@ import { DEFAULTS } from '../common/settings.js';
 import { api, log, session, updateState } from './state.js';
 import { findWork } from './twitch-vods.js';
 import { isTabStillBusy, pickTarget, sendTo } from './tabs.js';
-import { hostAutoFinished } from './twitch-host.js';
 import { recordResult, refreshBadge } from './results.js';
 import { askTwitchTab, closeMenuTab, menuTabRemoved } from './menu-relay.js';
 import { autoList, currentAutoList, followedIsStale, getFollowed, refreshFollowed } from './followed.js';
@@ -115,12 +114,12 @@ async function check(force) {
     await updateState((state) => { state.note = 'Waiting for a Twitch tab to be open'; });
     return { ok: false, noTab: true };
   }
-  const where = picked.host ? 'the hidden Twitch page' : `tab ${picked.tab.id}`;
-  log('info', `auto-save: saving ${work.length} VOD(s) (${work.join(', ')}) in ` + (picked.host ? 'the hidden Twitch page' :
+  const where = `tab ${picked.tab.id}`;
+  log('info', `auto-save: saving ${work.length} VOD(s) (${work.join(', ')}) in ` + (
     picked.opened ? `a background tab opened for it (tab ${picked.tab.id}, twitch.tv/robots.txt, closed when done)` : `an open Twitch tab (tab ${picked.tab.id}, ${picked.tab.active ? 'the one you are looking at' : 'not the one you are looking at'})`));
   await updateState((state) => { for (const id of work) if (state.vods[id]) state.vods[id].running = true; });
   await session.set({ autoBusyUntil: Date.now() + BUSY_MINUTES * 6e4 });
-  const reply = await sendTo(picked, { vu: 'autosave', vodIds: work, titles, meta }, 15000);
+  const reply = await sendTo(picked, { vu: 'autosave', vodIds: work, titles, meta });
   if (!reply || !reply.accepted) {
     log('warn', `auto-save: ${where} ${reply && reply.busy ? 'is still busy with an earlier run' : 'did not answer for 10 s (its page may not have loaded)'}: tried again next run`);
     await session.set({ autoBusyUntil: 0 });
@@ -161,7 +160,6 @@ api.storage.onChanged.addListener(async (changes, area) => {
 api.runtime.onStartup.addListener(refreshBadge);
 
 async function finished(sender) {
-  if (!sender || !sender.tab) hostAutoFinished();
   const { autoQueued } = await session.get({ autoQueued: false });
   await session.set({ autoBusyUntil: 0, autoQueued: false });
   if (autoQueued) {
@@ -171,6 +169,7 @@ async function finished(sender) {
   }
   const { autoTab } = await session.get({ autoTab: null });
   if (sender && sender.tab && sender.tab.id === autoTab) {
+    await new Promise((r) => setTimeout(r, 3000)); // its page says "All done" for a moment
     await api.tabs.remove(autoTab).catch(() => {});
     await session.set({ autoTab: null });
   }
@@ -181,7 +180,6 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg) return undefined;
   if (msg.vu === 'autosaveDone') { recordResult(msg.result); return undefined; }
   if (msg.vu === 'autosaveFinished') { finished(sender); return undefined; }
-  if (msg.vu === 'keepalive') return undefined; // the hidden page, during a long auto-save
   if (msg.vu === 'autoCheckNow') { check(true).then(sendResponse); return true; }
   // The popup: saved audio (it lives in twitch.tv's storage: a Twitch tab answers).
   if (msg.vu === 'menu' && msg.request) { askTwitchTab(msg.request, msg.open !== false).then(sendResponse); return true; }

@@ -26,9 +26,7 @@
   "permissions": [
     "notifications",
     "storage",
-    "alarms",
-    "declarativeNetRequestWithHostAccess",
-    "offscreen"
+    "alarms"
   ],
   "host_permissions": [
     "https://www.twitch.tv/*",

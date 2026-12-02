@@ -338,7 +338,7 @@ Owning the storage (5.1), and converting 1.x's data on the way in, means its lay
 ## Phase 7 — 2.0 features (after the refactor)
 
 Candidates from the review, in suggested order:
-1. ~~Auto-save followed channels (read follows via GQL with the user's own Twitch login).~~ Done: setting `autoFollowed`, `extension/followed.js` (list in storage.local `followedChannels`, read every 6 h in the auto-save tab), `page/auto-save.js readFollows()` (`currentUser.follows`, retried with the page's own integrity headers if Twitch asks).
+1. ~~Auto-save followed channels (read follows via GQL with the user's own Twitch login).~~ Done: setting `autoFollowed`, `extension/followed.js` (list in storage.local `followedChannels`, read every 6 h in the auto-save tab), `page/auto-save.js readFollows()`: Twitch's persisted `ChannelFollows` query (hand-written follows queries all answer "service error", 2026-12). Page 1 (100) needs only the login; later pages need Twitch's integrity headers, taken from Twitch's own requests in a tab, so our robots.txt tab reads the 100 most recent and asks another open Twitch tab for the rest. The query id is updated from Twitch's own requests (twitch.tv localStorage `vod-unmuter-follows-hash`).
 2. Badges on channel video pages: saved / "~N h left to save" / gone.
 3. Recover from clips that overlap muted parts. First measure whether clips of muted moments keep their sound.
 4. Export restored audio as a standard audio file.
