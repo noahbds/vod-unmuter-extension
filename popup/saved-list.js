@@ -1,5 +1,9 @@
-// Popup: the Saved audio tab. Saved audio lives in twitch.tv's own storage:
-// a Twitch tab reads and changes it (see shared.js ask).
+// Popup: the Saved audio tab. Saved audio lives in twitch.tv's own storage,
+// which only a Twitch page can read. So the list shown first is the
+// extension's copy of it ("savedCache", details only: kept up to date by
+// every www.twitch.tv page, see page/store-relay.js and bridge.js), then a
+// fresher one from an already open Twitch tab, if any. Viewing never opens a
+// tab; deleting, pinning and compressing do when none is open (shared.js ask).
 import { gql } from '../src/common/twitch.js';
 import { h as el, mb } from '../src/common/dom.js';
 import { $, api, ask, BACKUP_URL } from './shared.js';
@@ -64,6 +68,14 @@ export function render(reply) {
   deadBox.hidden = true;
   $('deleteAll').hidden = true;
   $('savedCount').textContent = '';
+  if (reply.never) {
+    // No copy yet (first run, or an update from 1.x before any Twitch page
+    // was opened): read it once, on request.
+    $('savedFilter').hidden = true;
+    box.append(el('p', { class: 'muted' }, 'Saved audio is kept in twitch.tv\'s storage. Open any Twitch page once and it shows up here.'),
+      el('button', { type: 'button', onclick: async (e) => { e.target.disabled = true; e.target.textContent = 'Reading…'; render(await ask('list')); } }, 'Read it now'));
+    return;
+  }
   if (reply.error) {
     $('savedFilter').hidden = true;
     box.append(el('p', { class: 'muted' }, reply.noAccess
@@ -94,6 +106,7 @@ export function render(reply) {
       ? el('small', { class: 'note' }, `Browser storage quota here is ${mb(quotaBytes)}.`) : null,
   ].filter(Boolean);
   storage.append(...storageNodes);
+  if (reply.cached && reply.at) storage.append(el('small', { class: 'note', title: 'The extension\'s copy of the list, from the last Twitch page it saw' }, `Updated ${ago(reply.at)}`));
 
   if (!allVods.length) {
     box.append(el('p', { class: 'muted' }, $('saveAudio').checked
@@ -187,16 +200,29 @@ export function render(reply) {
 
 $('savedFilter').addEventListener('input', () => { if (lastReply) render(lastReply); });
 
+const ago = (t) => {
+  const m = Math.round((Date.now() - t) / 6e4);
+  return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 48 * 60 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`;
+};
+
 // The saved VODs and the storage quota, as render() wants them.
 const readList = () => ask('list');
+const readCopy = async () => {
+  const { savedCache } = await api.storage.local.get({ savedCache: null });
+  return savedCache ? Object.assign({ cached: true }, savedCache) : null;
+};
 
 // Deletes or pins saved VODs (open Twitch tabs are told by the page that
 // does it), and gives the new list.
 const change = (what, vodKeys, pinned) => (vodKeys.length ? ask(what, { vodKeys, pinned: !!pinned }) : readList());
 
 export async function loadSaved() {
-  const reply = await readList();
-  render(reply);
+  const copy = await readCopy();
+  if (copy) render(copy);
+  // A fresher list from a Twitch tab that's already open (never opens one).
+  const live = await ask('list', null, false);
+  const reply = live && Array.isArray(live.vods) ? live : copy || (live && live.noAccess ? live : { never: true });
+  if (reply !== copy) render(reply);
   if (reply && Array.isArray(reply.vods) && reply.vods.length) {
     await checkDeletedVods(reply.vods);
     if (deletedVodIds.size) render(reply);
@@ -205,7 +231,7 @@ export async function loadSaved() {
 
 $('deleteAll').addEventListener('click', async () => {
   if (!confirm('Delete all saved audio? VODs whose originals Twitch already deleted will be muted again.')) return;
-  render(await change('delete', ((await readList()).vods || []).map((v) => v.vod)));
+  render(await change('delete', ((lastReply && lastReply.vods) || []).map((v) => v.vod)));
 });
 
 // Export / import happen on a twitch.tv page, where the saved audio lives.
@@ -214,8 +240,14 @@ $('backup').addEventListener('click', () => {
   window.close();
 });
 
-// Saved audio is read when its tab is shown (with no Twitch tab open, that
-// opens one in the background: only when it's really wanted).
+// The copy changed (a Twitch page saved or deleted something): show it,
+// unless a fresher answer from a tab is on screen.
+api.storage.onChanged.addListener((changes, area) => {
+  if (area !== 'local' || !changes.savedCache || !loaded || (lastReply && !lastReply.cached && !lastReply.never)) return;
+  readCopy().then((copy) => { if (copy) render(copy); });
+});
+
+// Saved audio is read when its tab is shown.
 let loaded = false;
 document.addEventListener('vu-tab', (e) => { if (e.detail === 'saved' && !loaded) { loaded = true; loadSaved(); } });
 // (tabs.js ran first: the Saved tab may already be the one shown.)

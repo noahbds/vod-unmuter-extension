@@ -18,6 +18,10 @@ Saved audio:
 - **Saves still survive removing the extension.** They stay in twitch.tv's
   storage, as in 1.x, and are upgraded in place: 1.x's older formats are
   converted to the current one (same sound, smaller).
+- **The Saved tab opens without a Twitch tab again** (as in 1.7): the menu
+  shows the extension's copy of the saved list (details only, no audio),
+  kept up to date by Twitch pages, then a fresher one from an open Twitch
+  tab. Only deleting, pinning or compressing opens a Twitch tab.
 - **The background Twitch tab explains itself.** The twitch.tv/robots.txt tab
   that auto-save (and the menu, with no Twitch tab open) opens now shows a
   VOD Unmuter page instead of Twitch's robots.txt text: what it's saving,

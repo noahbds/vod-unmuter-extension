@@ -248,9 +248,12 @@ on this computer only.
   channel**). Each one says how much is saved and why the rest isn't (e.g.
   "94 / 108 parts saved · 14 deleted by Twitch before saving"), with buttons
   to **📌 pin** it (never deleted automatically), **⤓ export** it, or **✕**
-  delete it. **Delete all** and **Back up…** are at the top. With no Twitch
-  tab open, the extension opens its own small twitch.tv tab in the
-  background for it (see *Where it runs* below), and closes it a minute later.
+  delete it. **Delete all** and **Back up…** are at the top. It opens
+  instantly, with no Twitch tab: the extension keeps a copy of the list
+  (details only, no audio), which Twitch pages update when saved audio
+  changes ("Updated 5 min ago"). Deleting, pinning or compressing with no
+  Twitch tab open opens the extension's own small twitch.tv tab for a moment
+  (see *Where it runs* below).
 - Saves older than your **Delete saved audio after** setting are removed
   automatically.
 

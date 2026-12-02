@@ -91,10 +91,19 @@ function dispatch(q) {
   send({ id, fn: q.fn, args: q.args });
 }
 
+// Page: calls that change saved audio (the page's own, and the player
+// workers' that page/store-relay.js passes on), so the extension's copy of
+// the saved list (the menu's) can be refreshed.
+const CHANGES = new Set(['putRecord', 'deleteSavedSegments', 'deleteSavedVods', 'updateVodInfo', 'expireSaved', 'makeRoom',
+  'addRecords', 'mergeVods', 'importSaved', 'compressVod', 'compressVods']);
+let onChange = null;
+export function onSavedChange(fn) { onChange = fn; }
+
 // Asks the host to run `fn(...args)`. Resolves to its result, or undefined
 // when storage is unavailable. `onProgress(done, total)`: for long tasks.
 export function callStore(fn, args = [], onProgress) {
-  return new Promise((resolve, reject) => {
+  return new Promise((done, reject) => {
+    const resolve = (v) => { done(v); if (onChange && IS_PAGE && CHANGES.has(fn)) { try { onChange(fn); } catch (e) { /* ignore */ } } };
     const q = { fn, args, resolve, reject, onProgress, at: Date.now() };
     if (unavailable) resolve(undefined);
     else if (send) dispatch(q);

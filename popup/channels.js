@@ -1,6 +1,6 @@
 // Popup: the Auto-save tab.
 import { h as el } from '../src/common/dom.js';
-import { $, api, ask } from './shared.js';
+import { $, api } from './shared.js';
 import { bindChannelForm } from './channel-form.js';
 
 const ago = (t) => {
@@ -82,7 +82,7 @@ export async function renderChannels() {
       }, '✕')));
   }
   // Channels whose VODs you saved, but that aren't auto-saved: one click to add.
-  const saved = (await ask('list', null, false)).vods || []; // only from an open Twitch tab
+  const saved = ((await api.storage.local.get({ savedCache: null })).savedCache || {}).vods || []; // the extension's copy of the list
   const counts = new Map();
   for (const v of saved) if (v.channel) counts.set(v.channel, (counts.get(v.channel) || 0) + 1);
   const suggestions = [...counts].filter(([c]) => !autoChannels.includes(c) && !followedLogins.includes(c)).sort((a, b) => b[1] - a[1]).slice(0, 4);

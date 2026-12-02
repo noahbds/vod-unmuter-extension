@@ -3,6 +3,7 @@
 //  - relay the popup's saved-audio requests (list, delete, pin, compress,
 //    diagnostic report) and the background's "channels I follow" request to
 //    the page, because saved audio lives in twitch.tv's own browser storage;
+//  - keep the extension's copy of the saved list ("savedCache"), for the menu;
 //  - restore settings from a backup file (the backup page, on twitch.tv);
 //  - run auto-saves asked for by the background script (background.js).
 import { DEFAULTS, SETTING_KEYS } from '../common/settings.js';
@@ -53,10 +54,19 @@ window.addEventListener('message', (ev) => {
   if (ev.data.type === 'getSettings') send();
   if (ev.data.type === 'addAutoChannel' && typeof ev.data.login === 'string') addAutoChannel(ev.data.login.toLowerCase());
   if (ev.data.type === 'applyBackupSettings' && window === window.top) applyBackupSettings(ev.data.settings, ev.data.autoChannels);
+  if (ev.data.type === 'savedList' && window === window.top) cacheSavedList(ev.data);
 });
 api.storage.onChanged.addListener((changes, area) => { if (area === 'sync' || changes.followedChannels) send(); });
 send();
 
+
+// The extension's copy of the saved list ("savedCache": details only, no
+// audio): the menu shows it without needing a Twitch tab. Only www.twitch.tv
+// (saved audio lives in its storage; player.twitch.tv's is another one).
+function cacheSavedList(reply) {
+  if (location.hostname !== 'www.twitch.tv' || !reply || !Array.isArray(reply.vods)) return;
+  api.storage.local.set({ savedCache: { at: Date.now(), vods: reply.vods, quota: reply.quota || null } }).catch(() => {});
+}
 
 // Ask the page (MAIN world) something and wait for its answer.
 function askPage(request, timeoutMs) {
@@ -85,7 +95,7 @@ function onExtensionMessage(msg, sender, sendResponse) {
   if (msg.vu === 'storage') {
     askPage({ action: msg.action, vodKeys: msg.vodKeys, pinned: msg.pinned, quality: msg.quality },
       msg.action === 'diag' ? 4000 : msg.action === 'compress' ? 5 * 60 * 1000 : msg.action === 'follows' ? 60000 : 15000)
-      .then(sendResponse);
+      .then((reply) => { cacheSavedList(reply); sendResponse(reply); });
     return true; // answer asynchronously
   }
 

@@ -3,8 +3,11 @@
 // Starts the storage worker (src/store/worker-entry.js, carried as a string:
 // __VU_STORE_WORKER__) on the page's own origin, connects the hook to it,
 // and answers the player workers' storage requests (storage/client.js) on
-// this tab's own BroadcastChannel.
-import { callStore, connectStore, STORE_CHANNEL } from '../storage/client.js';
+// this tab's own BroadcastChannel. On www.twitch.tv it also keeps the
+// extension's copy of the saved list up to date (the menu shows it without a
+// Twitch tab): a few seconds after the page opens, and after saved audio
+// changes.
+import { callStore, connectStore, onSavedChange, STORE_CHANNEL } from '../storage/client.js';
 import { log } from '../shared/logger.js';
 
 function startStoreWorker() {
@@ -24,8 +27,35 @@ function startStoreWorker() {
   }
 }
 
+// The saved list (details only, no audio) for bridge.js, which keeps it in
+// the extension's storage ("savedCache"). Changes come in bursts while
+// saving: sent once things settle (3 s), at least every 15 s.
+const SETTLE_MS = 3000;
+const MAX_WAIT_MS = 15000;
+function startSavedListCopy() {
+  if (location.hostname !== 'www.twitch.tv' || window !== window.top) return;
+  let timer = null, firstChange = 0;
+  async function sendList() {
+    timer = null;
+    firstChange = 0;
+    const vods = await callStore('listSaved').catch(() => undefined);
+    if (!Array.isArray(vods)) return; // storage unavailable here
+    let quota = null;
+    try { quota = (await navigator.storage.estimate()).quota; } catch (e) { /* ignore */ }
+    window.postMessage({ source: 'vod-unmuter-page', type: 'savedList', vods, quota }, location.origin);
+  }
+  onSavedChange(() => {
+    const now = Date.now();
+    if (!firstChange) firstChange = now;
+    clearTimeout(timer);
+    timer = setTimeout(sendList, Math.max(0, Math.min(SETTLE_MS, firstChange + MAX_WAIT_MS - now)));
+  });
+  setTimeout(sendList, 4000);
+}
+
 export function startStoreRelay() {
   startStoreWorker();
+  startSavedListCopy();
   let ch = null;
   try { ch = new BroadcastChannel(STORE_CHANNEL); } catch (e) { return; }
   ch.addEventListener('message', async (ev) => {
