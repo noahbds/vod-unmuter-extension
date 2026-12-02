@@ -27,7 +27,7 @@
 // build then boots them in a sandbox (scripts/verify-bundles.mjs) and stops
 // if anything is wrong. Every other file is copied as it is.
 //
-// This file can also be imported (the unit tests do): it only builds when run.
+// This file can also be imported: it only builds when run.
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';

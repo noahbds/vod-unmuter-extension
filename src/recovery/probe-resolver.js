@@ -36,7 +36,9 @@ export function makeLimiter(max, recoverMs = 5000) {
   };
   limited.limit = () => limit;
   // A new ceiling (back-off still halves below it).
-  limited.setMax = (n) => { max = n; limit = n; next(); };
+  // (Unchanged: keep any back-off in progress, e.g. a second auto-saved VOD
+  // starting while Twitch asked to slow down.)
+  limited.setMax = (n) => { if (n === max) return; max = n; limit = n; next(); };
   return limited;
 }
 const limited = makeLimiter(MAX_PARALLEL);

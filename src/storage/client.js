@@ -71,7 +71,7 @@ if (!IS_PAGE) {
   } else unavailable = true;
 } else {
   const t = setTimeout(() => giveUp(`the storage worker didn't answer in ${WAIT_MS / 1000} s`), WAIT_MS);
-  if (t && t.unref) t.unref(); // (Node, in the unit tests)
+  if (t && t.unref) t.unref(); // (Node)
 }
 
 function dispatch(q) {

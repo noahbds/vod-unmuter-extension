@@ -9,7 +9,7 @@
 // cut exactly at its own start (see media/aac-encode.js reencode).
 import { log } from './log.js';
 import { audioRange, idb } from './db.js';
-import { listSaved, loadRecord, putRecord } from './saved-db.js';
+import { listSaved, loadRecord, putRecord, savedChanged } from './saved-db.js';
 import { adtsInfo, splitAdts } from '../media/adts-muxer.js';
 import { decodeFrames, encoderDelay, reencode } from '../media/aac-encode.js';
 import { inflate } from '../media/deflate.js';
@@ -35,7 +35,20 @@ async function savedNums(vod) {
 // formats are packed losslessly). Parts already AAC at this bitrate or lower
 // are left alone. Returns { changed, freed, count, info (the VOD's record
 // after), quotaExceeded? }.
-export async function compressVod(vod, kbps, onProgress) {
+// One Twitch tab at a time compresses (Web Locks, shared by every tab's
+// storage worker): two would decode and encode at once for nothing. The
+// other tabs hear about the new sizes once, at the end.
+export function compressVod(vod, kbps, onProgress) {
+  const run = async () => {
+    const r = await compressOne(vod, kbps, onProgress);
+    if (r.changed) savedChanged();
+    return r;
+  };
+  const locks = typeof navigator !== 'undefined' && navigator.locks;
+  return locks ? locks.request('vod-unmuter-compress', run) : run();
+}
+
+async function compressOne(vod, kbps, onProgress) {
   const nums = await savedNums(vod);
   const numSet = new Set(nums);
   const count = { aac: 0, lossless: 0, already: 0, kept: 0, failed: 0 };
@@ -69,7 +82,7 @@ export async function compressVod(vod, kbps, onProgress) {
       prev = { num, frames };
     }
     if (next && recBytes(next) < recBytes(rec)) {
-      const res = await putRecord(vod, num, next, true);
+      const res = await putRecord(vod, num, next, true, false);
       if (res && res.quotaExceeded) return { changed: count.aac + count.lossless, freed, count, info, quotaExceeded: true };
       if (res) info = res;
       freed += recBytes(rec) - recBytes(next);

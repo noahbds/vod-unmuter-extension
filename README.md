@@ -28,7 +28,6 @@ after Twitch deletes it.
 - [Other ways to get the audio back](#other-ways-to-get-the-audio-back)
 - [Privacy](#privacy)
 - [Troubleshooting](#troubleshooting)
-- [Testing](#testing)
 - [Project files](#project-files)
 
 ---
@@ -528,52 +527,18 @@ extension. Firefox: `about:debugging`, *This Firefox*, then *Inspect*.
 
 ---
 
-## Testing
-
-Unit tests (no browser, no network, under a second; Node 22 or later) cover
-the code that needs no Twitch: MPEG-TS and ADTS parsing and splicing, saved
-audio accounting, backup files, what the UI is told, and the built
-`src/hook.js` run in a fake page and player worker:
-
-```bash
-npm run test:unit
-```
-
-They are in the repository (`test/unit/`) and run on every push (GitHub
-Actions). The browser tests run the real extension on live Twitch VODs (found at run
-time, since VODs age), in Chrome for Testing and Firefox.
-
-```bash
-cd test
-npm install
-npx playwright install chromium   # once
-node twitch-check.cjs             # does Twitch still work as expected? (20 s)
-node run.cjs --quick              # main tests (≈ 4 min)
-node run.cjs                      # everything, Chromium + Firefox (≈ 15 min)
-node run.cjs two-tabs backup      # only some tests
-```
-
-Every test also fails if the extension writes a warning or an error to the
-console (page or player) that the test doesn't expect. See
-[RELEASE.md](RELEASE.md) for the release checklist.
-
----
-
 ## Project files
 
 ```
 CHANGELOG.md           What changed in each version
 RELEASE.md             Release checklist
-test/unit/             Unit tests (tracked; CI runs them)
-test/                  Browser tests (run.cjs), Twitch change detector
-                       (twitch-check.cjs), test fixtures: local only
 build.mjs              Builds dist/ for Chrome and Firefox (folders + zips, and
                        a source zip): bundles every script with esbuild,
                        then checks the page and worker bundles
 scripts/               verify-bundles.mjs: boots the bundles in a fake page and
-                       player worker (used by the build and the unit tests)
+                       player worker (used by the build)
 manifest.json          Extension manifest (Manifest V3, Chrome + Firefox)
-package.json           npm scripts (build, lint, start:*, tests) and web-ext
+package.json           npm scripts (build, lint, start:*) and web-ext
 web-ext-config.mjs     web-ext settings (lint, run)
 .github/workflows/     CI: build and lint on every push and pull request
 src/hook/              Bundle entries of src/hook.js, which runs in the page

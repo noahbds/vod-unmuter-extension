@@ -142,6 +142,14 @@ export function renderBadge() {
     if (button !== prevBtn) ui.badge.replaceChildren(button);
     return;
   }
+  // The panel is closed (not hovered, focused or pinned): its contents (one
+  // row per muted part) aren't rebuilt on every progress tick. It's marked
+  // stale and rebuilt when it opens (seekbar.js: mouseenter / focusin).
+  const prevPanel = ui.badge.querySelector && ui.badge.querySelector('.vu-panel');
+  const open = ui.pinned || typeof ui.badge.matches !== 'function' || ui.badge.matches(':hover') ||
+    (typeof document !== 'undefined' && ui.badge.contains && ui.badge.contains(document.activeElement));
+  ui.panelStale = button === prevBtn && !!prevPanel && !open;
+  if (ui.panelStale) return;
 
   const inner = h('div', { class: 'vu-panel-inner' },
     checking
@@ -190,7 +198,6 @@ export function renderBadge() {
       : null,
     h('div', { style: 'margin-top:8px' }, diagButton()));
 
-  const prevPanel = ui.badge.querySelector && ui.badge.querySelector('.vu-panel');
   if (button === prevBtn && prevPanel) {
     prevPanel.replaceChildren(inner);
   } else {

@@ -19,9 +19,9 @@ export function invalidateSavedTotal() { cachedTotalBytes = null; cachedTotalAt 
 const totalChannel = (() => { try { return new BroadcastChannel('vod-unmuter-saved-total'); } catch (e) { return null; } })();
 if (totalChannel) {
   totalChannel.onmessage = () => invalidateSavedTotal();
-  if (typeof totalChannel.unref === 'function') totalChannel.unref(); // Node (unit tests): don't keep the process alive
+  if (typeof totalChannel.unref === 'function') totalChannel.unref(); // Node: don't keep the process alive
 }
-function savedChanged() {
+export function savedChanged() {
   try { if (totalChannel) totalChannel.postMessage(1); } catch (e) { /* ignore */ }
 }
 
@@ -67,8 +67,9 @@ export async function loadRecord(vod, num) {
 
 // Adds a segment (or replaces it, for compression). Returns the VOD's
 // record with its totals, undefined when it was already saved (and not
-// `replace`), or { quotaExceeded } when storage is full.
-export async function putRecord(vod, num, rec, replace) {
+// `replace`), or { quotaExceeded } when storage is full. `notify` false:
+// the caller tells the other tabs once it's done with a batch (savedChanged).
+export async function putRecord(vod, num, rec, replace, notify = true) {
   const bytes = recBytes(rec);
   const key = vod + '|' + num;
   try {
@@ -90,7 +91,7 @@ export async function putRecord(vod, num, rec, replace) {
       };
     });
     if (res && cachedTotalBytes !== null) cachedTotalBytes = Math.max(0, cachedTotalBytes + delta);
-    if (res) savedChanged();
+    if (res && notify) savedChanged();
     return res;
   } catch (e) {
     if (isQuota(e)) return { quotaExceeded: true };
@@ -125,7 +126,6 @@ export async function deleteSavedSegments(vod, nums) {
 export async function deleteSavedVods(vodList) {
   if (!vodList || !vodList.length) return;
   invalidateSavedTotal();
-  savedChanged();
   await idb(['audio', 'parts', 'vods'], 'readwrite', (audio, parts, vods) => {
     for (const vod of vodList) {
       audio.delete(audioRange(vod));
@@ -133,6 +133,9 @@ export async function deleteSavedVods(vodList) {
       vods.delete(vod);
     }
   });
+  // After the write: another tab re-counting now sees the deletion.
+  invalidateSavedTotal();
+  savedChanged();
 }
 
 // Changes fields of a saved VOD's record (not its audio). Returns false

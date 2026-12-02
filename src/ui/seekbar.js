@@ -81,6 +81,16 @@ function syncVodId() {
 
 function updateUi() {
   syncVodId();
+  // Not a VOD (a live stream, the directory…): nothing to show, so nothing
+  // to watch either: no player lookup, no observer.
+  if (!ui.vodId) {
+    observePlayer(null);
+    if (ui.badge) ui.badge.remove();
+    if (ui.bars) ui.bars.remove();
+    if (ui.tip) ui.tip.remove();
+    document.documentElement.classList.remove('vu-recolor');
+    return;
+  }
 
   const player = findPlayer();
   observePlayer(player);
@@ -119,6 +129,10 @@ export function startUiLoop() {
   const style = h('style', { id: 'vod-unmuter-style' }, UI_CSS);
   (document.head || document.documentElement).append(style);
   ui.badge = h('div', { class: 'vu-ctrl' });
+  // A closed panel isn't kept up to date (panel.js): bring it up to date as it opens.
+  const openPanel = () => { if (ui.panelStale) renderBadge(); };
+  ui.badge.addEventListener('mouseenter', openPanel);
+  ui.badge.addEventListener('focusin', openPanel);
   ui.bars = h('div', { class: 'vu-bars' });
   ui.tip = h('div', { class: 'vu-tip' });
 
@@ -234,6 +248,7 @@ export function startUiLoop() {
 
   let lastWatched = null;
   setInterval(() => {
+    if (!ui.vodId) { lastWatched = null; return; }
     const v = document.querySelector('video');
     const isVod = v && ui.state && ui.state.total && Number.isFinite(v.duration) && Math.abs(v.duration - ui.state.total) < 120;
     if (v && ui.vodId && isVod) {
@@ -255,6 +270,7 @@ export function startUiLoop() {
 
   for (const type of ['timeupdate', 'seeked']) {
     document.addEventListener(type, (e) => {
+      if (!ui.vodId) return;
       if (e.target && e.target.tagName === 'VIDEO') {
         ui.currentTime = e.target.currentTime;
         highlightCurrentRange();

@@ -1,10 +1,10 @@
 // Runs the built bundles in fake page and player-worker globals that have only
 // standard JavaScript plus the web APIs listed here, and checks that they boot
 // the way Twitch will run them. Used by build.mjs (the build stops if a check
-// fails) and by the unit tests.
+// fails).
 import vm from 'node:vm';
 
-// What the page exposes, used by ui.js, bridge.js (through the page) and the tests.
+// What the page exposes, used by ui.js, bridge.js (through the page).
 const STORE_API = ['list', 'remove', 'removeMany', 'expire', 'exportSaved', 'importSaved', 'readBackupHeader', 'clearGone', 'compressSaved', 'pin'];
 const DEBUG_API = ['jobs', 'renditions', 'scanTs', 'extractAudio', 'spliceAudio', 'listSaved', 'loadRecord', 'recordToAudio', 'muxAdts', 'splitAdts', 'packetsToAdts'];
 // Functions that only exist in the page's modules (src/page/): the player

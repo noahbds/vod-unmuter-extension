@@ -12,7 +12,7 @@ import { scope } from '../shared/scope.js';
 import { log } from './log.js';
 import { idb } from './db.js';
 import { goneMerge } from './gone-db.js';
-import { putRecord } from './saved-db.js';
+import { putRecord, savedChanged } from './saved-db.js';
 import { currentRecord } from '../storage/records.js';
 
 const req = (r) => new Promise((resolve, reject) => { r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error); });
@@ -62,8 +62,9 @@ async function convertOldFormats() {
     const vod = String(key).slice(0, at), num = Number(String(key).slice(at + 1));
     const rec = await idb('audio', 'readonly', (audio, out) => { const r = audio.get(key); r.onsuccess = () => { out.value = r.result; }; });
     const next = await currentRecord(rec);
-    if (next !== rec && (await putRecord(vod, num, next, true))) converted++;
+    if (next !== rec && (await putRecord(vod, num, next, true, false))) converted++;
   }
+  if (converted) savedChanged();
   if (keys.length) log('info', `converted ${converted} saved part(s) from 1.x's older formats (same sound, smaller)`);
 }
 
