@@ -4,10 +4,15 @@
 import { gql, isTwitchLogin } from '../src/common/twitch.js';
 import { VU_AUTO_CHECK_NOW } from '../src/common/protocol.js';
 
+// twitch.tv pages whose address starts with a word that isn't a channel
+// (a pasted VOD link, twitch.tv/videos/123, names no channel).
+const NOT_CHANNELS = new Set(['videos', 'directory', 'moderator', 'settings', 'subscriptions', 'inventory', 'wallet', 'drops',
+  'search', 'downloads', 'jobs', 'turbo', 'prime', 'friends', 'messages', 'payments', 'popout', 'embed', 'p', 'u']);
+
 export function parseChannelLogin(raw) {
   const text = String(raw || '').trim();
   const login = (text.match(/twitch\.tv\/([A-Za-z0-9_]+)/) || [null, text.replace(/^@/, '')])[1].toLowerCase();
-  return isTwitchLogin(login) ? login : null;
+  return isTwitchLogin(login) && !NOT_CHANNELS.has(login) ? login : null;
 }
 
 export function parseChannelLogins(raw) {

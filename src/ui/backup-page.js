@@ -172,9 +172,11 @@ export async function renderBackupPage() {
       if (hasCfg) {
         const chCount = Array.isArray(head.autoChannels) ? head.autoChannels.length : 0;
         restoreCfgLabel = `Also restore settings${chCount ? ` and ${chCount} auto-save channel${chCount === 1 ? '' : 's'}` : ''}`;
-        restoreCfg = true;
-        restoreConfigBtn.setAttribute('aria-pressed', 'true');
-        restoreConfigBtn.textContent = '✓ ' + restoreCfgLabel;
+        // Off until asked: a file from someone else would replace your
+        // settings (how long saves are kept, the storage limit…).
+        restoreCfg = false;
+        restoreConfigBtn.setAttribute('aria-pressed', 'false');
+        restoreConfigBtn.textContent = '+ ' + restoreCfgLabel;
         restoreConfigBtn.hidden = false;
       }
       importButton.disabled = false;

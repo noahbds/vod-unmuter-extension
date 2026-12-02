@@ -29,6 +29,17 @@ export function hookPlayerWorkers(hookSource) {
     if (ArrayBuffer.isView(p)) return utf8.decode(p);
     return null;
   };
+  // Only Blobs that can be a worker's code are read: no type, or a script
+  // type, and not huge. Images, video and other data made into Blobs on
+  // twitch.tv are left alone (decoding them would only make garbage).
+  const MAX_CODE_BYTES = 16e6;
+  const mayBeCode = (list, options) => {
+    const type = String((options && options.type) || '').toLowerCase();
+    if (type && !/javascript|ecmascript/.test(type)) return false;
+    let bytes = 0;
+    for (const p of list) bytes += typeof p === 'string' ? p.length : p && p.byteLength !== undefined ? p.byteLength : p && p.size !== undefined ? p.size : 0;
+    return bytes <= MAX_CODE_BYTES;
+  };
 
   const OriginalBlob = window.Blob;
   window.Blob = class extends OriginalBlob {
@@ -36,7 +47,7 @@ export function hookPlayerWorkers(hookSource) {
       let text = null;
       try {
         const list = parts ? Array.from(parts) : [];
-        const decoded = list.length ? list.map(partToText) : [];
+        const decoded = list.length && mayBeCode(list, options) ? list.map(partToText) : [];
         if (decoded.length && decoded.every((s) => s !== null)) {
           text = decoded.join('');
           if (isPlayerWorkerCode(text) && !text.includes(MARK)) { parts = [hookSource].concat(list); text = hookSource + text; }
@@ -79,7 +90,9 @@ export function hookPlayerWorkers(hookSource) {
           }
           // Already hooked by (a)? Then leave it alone.
           if (text !== undefined && !text.includes(MARK)) code = hookSource + text;
-        } else {
+        } else if (isPlayerWorkerCode(src)) {
+          // Only the player's worker: wrapping makes the worker's own
+          // address a blob: one, which would break relative URLs in others.
           const href = JSON.stringify(new URL(src, location.href).href);
           code = hookSource + (isModule ? `import ${href};` : `importScripts(${href});`);
         }

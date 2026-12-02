@@ -48,6 +48,29 @@ Saved audio:
   survive removing the extension); 1.x's older formats are converted to the
   current one (same sound, smaller).
 
+Fixes:
+- **An ad during a VOD hid the counter and seek bar colors.** Twitch's ad
+  playlists have no muted part, and were taken for a VOD without any.
+- **Memory on long sessions.** VODs played in several qualities were never
+  freed (the qualities not playing stayed "unfinished"); notes about VODs
+  with nothing muted are capped too.
+- **Less work on twitch.tv.** Only Blobs that can hold a worker's code are
+  read (not images or video), and only Twitch's player worker is wrapped:
+  other workers keep their own address.
+- **Marathon VODs**: past 26.5 hours (the MPEG-TS clock wraps), borrowed
+  sound was refused as "not the same part".
+- **The "…" badge stayed for up to 45 minutes** when the tab running an
+  auto-save was closed.
+- **Settings from a backup file** are checked (known settings, values the
+  menu offers), and "Also restore settings" starts off: a file from someone
+  else can't shorten how long your saves are kept.
+- **TwitchNoSub compatibility** loads only TwitchNoSub's own patch file.
+- Smaller: the seek bar no longer redraws on every player change for a VOD
+  it can't color; a stray byte pattern no longer drops the rest of a part's
+  sound when compressing; the first part of a VOD no longer asks for a
+  part "-1"; a pasted VOD link no longer adds a channel called "videos";
+  WebCodecs audio buffers are released right away.
+
 Under the hood:
 - **Real modules, built with esbuild.** The hook, the in-player UI and the
   extension scripts are now bundled by esbuild from ES modules, replacing the

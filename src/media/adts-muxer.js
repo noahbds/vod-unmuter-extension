@@ -25,14 +25,19 @@ export function packetsToAdts(packets) {
   }
   return concat(parts);
 }
+const isSync = (es, i) => es[i] === 0xff && (es[i + 1] & 0xf6) === 0xf0;
 export function splitAdts(es) {
   const frames = [];
   for (let i = 0; i + 7 <= es.length;) {
-    if (es[i] !== 0xff || (es[i + 1] & 0xf6) !== 0xf0) { i++; continue; }
+    if (!isSync(es, i)) { i++; continue; }
     const len = ((es[i + 3] & 3) << 11) | (es[i + 4] << 3) | (es[i + 5] >> 5);
-    if (len < 7 || i + len > es.length) break;
-    frames.push(es.subarray(i, i + len));
-    i += len;
+    // A real frame ends where the next one starts (or at the end). Anything
+    // else is a stray 0xFFF inside the data: look further instead of giving
+    // up on the rest of the part.
+    const end = i + len;
+    if (len < 7 || end > es.length || (end + 1 < es.length && !isSync(es, end))) { i++; continue; }
+    frames.push(es.subarray(i, end));
+    i = end;
   }
   return frames;
 }

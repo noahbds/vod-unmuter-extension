@@ -1,7 +1,7 @@
 // Hook module (page and player worker): see src/hook/core.js.
 
 import { scope } from '../shared/scope.js';
-import { HAS_MUTED_RE, jobName, MUTED_RE } from '../shared/constants.js';
+import { capSize, HAS_MUTED_RE, jobName, MUTED_RE } from '../shared/constants.js';
 import { INSTANCE, IS_PAGE, mp4Dirs, ORIGIN, playlists, post, realFetch, renditions, RESTRICTED, segments, settings, vodIdsByBase } from '../shared/state.js';
 import { log, shortUrl } from '../shared/logger.js';
 import { currentJob, forgetCurrent, jobs, switchVod } from '../recovery/recovery-state.js';
@@ -182,6 +182,9 @@ export async function handleOther(input, init, url) {
     let entry = playlists.get(playlistUrl);
     const text = await res.clone().text();
     if (text.includes('#EXT-X-STREAM-INF')) { readMaster(text, playlistUrl); return res; }
+    // Stitched ad playlists (/v1/playlist/…) and playlists listing no file
+    // are not the VOD: they must not make the player's VOD look unmuted.
+    if (/\/v\d+\/playlist\//.test(playlistUrl) || !text.includes('#EXTINF')) return res;
     const clean = playlistUrl.split('?')[0];
     const vodBase = clean.slice(0, clean.lastIndexOf('/', clean.lastIndexOf('/') - 1) + 1);
     if (!HAS_MUTED_RE.test(text)) {
@@ -195,10 +198,11 @@ export async function handleOther(input, init, url) {
         forgetCurrent(entry.job);
         return res;
       }
-      if (!IS_PAGE && !unmutedNoted.has(vodBase) && text.includes('#EXTINF')) {
+      if (!IS_PAGE && !unmutedNoted.has(vodBase)) {
         // Said once per VOD: if Twitch shows muted parts anyway, this line
         // tells a bug report what the playlist looked like.
         unmutedNoted.add(vodBase);
+        capSize(unmutedNoted);
         const files = text.split('\n').map((l) => l.trim()).filter((l) => l && l[0] !== '#');
         log('info', `playlist ${playlistUrl}: no muted part in it (${files.length} files, e.g. ${files.slice(0, 2).map(shortUrl).join(', ') || 'none'})`);
       }
@@ -207,7 +211,7 @@ export async function handleOther(input, init, url) {
     }
     if (RESTRICTED) {
       const muted = (text.match(/-muted\.(ts|mp4)/g) || []).length;
-      if (!restrictedNoted.has(vodBase)) { restrictedNoted.add(vodBase); log('info', `VOD ${vodBase}: ${muted} muted parts not checked: Twitch only gives their original sound to www.twitch.tv, not to ${ORIGIN}`); }
+      if (!restrictedNoted.has(vodBase)) { restrictedNoted.add(vodBase); capSize(restrictedNoted); log('info', `VOD ${vodBase}: ${muted} muted parts not checked: Twitch only gives their original sound to www.twitch.tv, not to ${ORIGIN}`); }
       post({ type: 'restricted', vod: vodBase, muted, origin: ORIGIN });
       return res;
     }

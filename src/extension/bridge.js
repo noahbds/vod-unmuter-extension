@@ -6,7 +6,7 @@
 //  - keep the extension's copy of the saved list ("savedCache"), for the menu;
 //  - restore settings from a backup file (the backup page, on twitch.tv);
 //  - run auto-saves asked for by the background script (background.js).
-import { DEFAULTS, SETTING_KEYS } from '../common/settings.js';
+import { cleanSettings, DEFAULTS } from '../common/settings.js';
 import { BADGE_CSS, WHERE_CSS } from '../common/log-style.js';
 import { isTwitchLogin } from '../common/twitch.js';
 import {
@@ -41,10 +41,9 @@ async function addAutoChannel(login) {
 
 // The backup page restores settings and auto-save channels from a file.
 async function applyBackupSettings(incoming, channels) {
-  const patch = {};
-  if (incoming && typeof incoming === 'object') {
-    for (const k of SETTING_KEYS) if (k in incoming) patch[k] = incoming[k];
-  }
+  // Checked: any script on twitch.tv can post this message, and a backup
+  // file can come from someone else.
+  const patch = cleanSettings(incoming);
   if (Array.isArray(channels) && channels.length) {
     const valid = channels.map((c) => String(c || '').toLowerCase()).filter(isTwitchLogin);
     if (valid.length) {

@@ -59,7 +59,10 @@ function observePlayer(player) {
   if (!player) return;
   ui.observer = new MutationObserver(() => {
     if (ui.rafPending || !ui.state) return;
-    if ((ui.badge && ui.badge.isConnected || !settings.badge) && (ui.bars && ui.bars.isConnected || !settings.recolor)) return;
+    // Bars only exist for a VOD whose parts were checked (not "restricted",
+    // "unreachable"…): don't redraw on every player change waiting for them.
+    const wantBars = settings.recolor && (ui.state.type === 'result' || ui.state.type === 'checking') && !!ui.state.ranges && ui.state.total > 0;
+    if ((ui.badge && ui.badge.isConnected || !settings.badge) && (ui.bars && ui.bars.isConnected || !wantBars)) return;
     ui.rafPending = true;
     requestAnimationFrame(() => { ui.rafPending = false; updateUi(); });
   });

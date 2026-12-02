@@ -84,10 +84,14 @@ export function onCloseAlarm(alarm) {
 }
 
 // A tab was closed (by hand, or by us): forget it if it was ours, and any
-// auto-save that was running in it.
+// auto-save that was running in it (ours, or a Twitch tab of the viewer's).
+// True when an auto-save was running there.
 export async function tabClosed(tabId) {
-  const { ownTab } = await session.get({ ownTab: null });
-  if (tabId === ownTab) await session.set({ ownTab: null, autoBusyUntil: 0 });
+  const { ownTab, autoTab } = await session.get({ ownTab: null, autoTab: null });
+  if (tabId === ownTab) await session.set({ ownTab: null });
+  if (tabId !== autoTab) return false;
+  await session.set({ autoTab: null, autoBusyUntil: 0 });
+  return true;
 }
 
 // Is an auto-save still running in some Twitch tab?

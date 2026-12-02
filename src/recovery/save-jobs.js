@@ -78,11 +78,12 @@ export function storageFullFor(vod) {
 // normally (it isn't muted), so it is still on Twitch: saved with the first
 // part of a muted stretch, so that compressing it later (in the storage
 // host, without network) joins seamlessly. null when no quality has it.
-async function fetchLead(job, num) {
+async function fetchLead(job, num, query = '') {
+  if (num <= 0) return null; // the VOD's first part: nothing plays before it
   for (const dir of saveDirs(job)) {
     try {
       const ext = await renditionExt(job, dir);
-      const r = await realFetch.call(scope, job.vodBase + dir + '/' + (num - 1) + ext);
+      const r = await realFetch.call(scope, job.vodBase + dir + '/' + (num - 1) + ext + query);
       if (!r.ok) continue;
       const bytes = new Uint8Array(await r.arrayBuffer());
       let frames = null;
@@ -116,7 +117,7 @@ export async function saveFromBytes(seg, bytes, dir, isMp4) {
     if (!audio) return;
     pack = () => packLossless(audio);
   }
-  const lead = startsStretch(job, seg.num) ? await fetchLead(job, seg.num) : null;
+  const lead = startsStretch(job, seg.num) ? await fetchLead(job, seg.num, seg.query || '') : null;
   const info = await serially(async () => {
     if (job.limitReached || job.saved.has(seg.num)) return null;
     const rec = await pack();

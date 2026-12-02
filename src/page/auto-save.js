@@ -31,7 +31,9 @@ const TNS_PATCH_KEY = 'tns_internal_patch_url';
 function twitchNoSubPatch() {
   try {
     const url = scope.localStorage.getItem(TNS_PATCH_KEY);
-    return /^(chrome|moz|safari-web)-extension:\/\/[^/]+\//.test(url || '') ? url : null;
+    // Only TwitchNoSub's own patch file: localStorage can be written by any
+    // script on twitch.tv, so nothing else is loaded from it.
+    return /^(chrome|moz|safari-web)-extension:\/\/[^/]+\/src\/patch_amazonworker\.js$/.test(url || '') ? url : null;
   } catch (e) { return null; }
 }
 

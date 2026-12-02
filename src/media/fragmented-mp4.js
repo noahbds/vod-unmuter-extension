@@ -1,6 +1,7 @@
 // Hook module (page and player worker): see src/hook/core.js. Pure: no state, no browser APIs.
 
 import { ADTS_RATES, adtsInfo, concat, wrapAdts } from './adts-muxer.js';
+import { PTS_WRAP, wrappedGap } from './transport-stream.js';
 
 // ------------------------------------------------------------ fragmented MP4
 // VODs streamed in HEVC/AV1 come as fragmented MP4: one "init-0.mp4" per
@@ -273,7 +274,9 @@ export function spliceMp4Audio(target, targetInitBytes, audio) {
   const end = last.time + last.samples.reduce((n, s) => n + s.duration, 0);
   const aLast = audio.samples[audio.samples.length - 1];
   const aEnd = aLast.time + aLast.duration;
-  if (Math.abs(start - audio.start) > 0.1 * ts || Math.abs((end - start) - (aEnd - audio.start)) > 0.1 * ts) return null;
+  // (A copy taken from a .ts quality has a 33-bit time that wrapped after
+  // 26.5 hours; the MP4's own doesn't wrap.)
+  if (wrappedGap(start, audio.start, Math.round((PTS_WRAP * ts) / 90000)) > 0.1 * ts || Math.abs((end - start) - (aEnd - audio.start)) > 0.1 * ts) return null;
   // Donor times on the target's clock.
   const shift = start - audio.start;
   // (A saved copy has no sample flags: the target's defaults are used.)

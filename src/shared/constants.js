@@ -84,3 +84,9 @@ export const ALL_GONE_AFTER_H = 32;
 // by one: none of the 71 VODs we measured that ended more than 32 hours
 // ago had any original left. A part that is played is still checked then.
 export const SKIP_REST_AFTER_H = 36;
+
+// Keeps a Set or Map of per-VOD notes from growing for ever (a long session
+// opens many VODs): the oldest entries go first.
+export function capSize(c, max = 50) {
+  while (c.size > max) c.delete(c.keys().next().value);
+}

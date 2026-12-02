@@ -4,7 +4,7 @@
 // player plays, and freeing the memory of old VODs. What the UI is told
 // about them: ui-report.js.
 
-import { PLAYING_MS } from '../shared/constants.js';
+import { capSize, PLAYING_MS } from '../shared/constants.js';
 import { dirExts, INSTANCE, IS_PAGE, known, mp4Dirs, mp4Inits, playlists, post, renditions, segments, vodIdsByBase } from '../shared/state.js';
 import { maybeSaveAll } from './save-jobs.js';
 import { sendState } from './ui-report.js';
@@ -27,13 +27,15 @@ export const isCurrent = (job) => !job.auto &&
 const MAX_KEPT_VODS = 3;
 
 // Frees memory held for a VOD folder (playlists, known URLs, MP4 init buffers,
-// segment hooks, and idle jobs). Active saving/compressing jobs are never touched.
+// segment hooks, and idle jobs). Jobs still checking, saving or compressing
+// are never touched. A paused job (a quality the player loaded but doesn't
+// play) never finishes its check, so it counts as idle.
 export function evictVodState(vodBase, forceJob) {
   if (!vodBase) return;
   for (let i = jobs.length - 1; i >= 0; i--) {
     const j = jobs[i];
     if (j.vodBase !== vodBase) continue;
-    if (j !== forceJob && (!j.finished || j.saving || j.compressing || j === currentJob)) return;
+    if (j !== forceJob && ((!j.finished && !j.paused) || j.saving || j.compressing || j === currentJob)) return;
   }
   for (let i = jobs.length - 1; i >= 0; i--) {
     const j = jobs[i];
@@ -62,6 +64,9 @@ function pruneOldVods() {
     if (b && !seen.includes(b)) seen.push(b);
   }
   for (const b of seen.slice(MAX_KEPT_VODS)) evictVodState(b);
+  // VODs with nothing muted have no job, so nothing above frees what their
+  // master playlist taught us: keep only the most recent ones.
+  for (const m of [renditions, vodIdsByBase, mp4Dirs]) capSize(m);
 }
 
 // The player opened another VOD (Twitch changes pages without reloading).

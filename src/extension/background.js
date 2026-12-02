@@ -131,11 +131,11 @@ async function check(force) {
     ? `our background tab (${where}, twitch.tv/robots.txt, closed when done)`
     : `an open Twitch tab (${where}, ${picked.tab.active ? 'the one you are looking at' : 'not the one you are looking at'})`));
   await updateState((state) => { for (const id of work) if (state.vods[id]) state.vods[id].running = true; });
-  await session.set({ autoBusyUntil: Date.now() + BUSY_MINUTES * 6e4 });
+  await session.set({ autoBusyUntil: Date.now() + BUSY_MINUTES * 6e4, autoTab: picked.tab.id });
   const reply = await sendTo(picked, { vu: VU_AUTOSAVE, vodIds: work, titles, meta });
   if (!reply || !reply.accepted) {
     log('warn', `auto-save: ${where} ${reply && reply.busy ? 'is still busy with an earlier run' : 'did not answer for 10 s (its page may not have loaded)'}: tried again next run`);
-    await session.set({ autoBusyUntil: 0 });
+    await session.set({ autoBusyUntil: 0, autoTab: null });
     await updateState((s) => {
       for (const id of work) if (s.vods[id]) s.vods[id].running = false;
       s.note = reply && reply.busy ? '' : 'Could not reach the Twitch tab';
@@ -169,7 +169,7 @@ api.runtime.onStartup.addListener(refreshBadge);
 
 async function finished(sender) {
   const { autoQueued } = await session.get({ autoQueued: false });
-  await session.set({ autoBusyUntil: 0, autoQueued: false });
+  await session.set({ autoBusyUntil: 0, autoQueued: false, autoTab: null });
   if (autoQueued) {
     log('info', 'auto-save run finished; running the queued follow-up check now');
     const res = await check(true);
@@ -191,4 +191,13 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   return undefined;
 });
 
-api.tabs.onRemoved.addListener((tabId) => { tabClosed(tabId).catch(() => {}); });
+// The tab running an auto-save was closed: that run is over (the VODs it
+// didn't get to are tried again next run), so the badge stops saying "…".
+api.tabs.onRemoved.addListener((tabId) => {
+  tabClosed(tabId).then(async (wasRunning) => {
+    if (!wasRunning) return;
+    log('info', `auto-save: its Twitch tab (${tabId}) was closed; the rest is tried again next run`);
+    await updateState((s) => { for (const v of Object.values(s.vods || {})) v.running = false; });
+    refreshBadge();
+  }).catch(() => {});
+});

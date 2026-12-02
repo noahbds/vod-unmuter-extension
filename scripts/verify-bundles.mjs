@@ -119,13 +119,17 @@ export async function sandboxCheck(code, opts = {}) {
   const storeCode = await page.rec.blobs.get(store.url).text();
   if (!storeCode.startsWith('/* __vodUnmuterHooked */') || storeCode.includes('installUnmuteHook') || storeCode.includes('self.__vodUnmuterTab')) fail('the storage worker must run only the storage code');
   const others = () => page.rec.workers.filter((x) => x !== store);
-  // b. A Worker made from a URL gets the hook too; one already hooked is left alone.
-  page.run('new Worker("https://www.twitch.tv/player-worker.js")');
+  // b. The player's worker made from a URL gets the hook too; other workers
+  // and one already hooked are left alone.
+  const playerUrl = 'https://assets.twitch.tv/assets/amazon-ivs-wasmworker.min-1.js';
+  page.run(`new Worker(${JSON.stringify(playerUrl)})`);
   const wrapped = await page.rec.blobs.get(others()[0].url).text();
-  if (!wrapped.endsWith('importScripts("https://www.twitch.tv/player-worker.js");')) fail('a Worker from a URL was not wrapped');
+  if (!wrapped.endsWith(`importScripts(${JSON.stringify(playerUrl)});`)) fail('the player\'s Worker from a URL was not wrapped');
+  page.run('new Worker("https://www.twitch.tv/other-worker.js")');
+  if (others()[1].url !== 'https://www.twitch.tv/other-worker.js') fail('a Worker that isn\'t the player\'s was wrapped');
   const hookedUrl = page.run('URL.createObjectURL')(blob);
   page.run(`new Worker(${JSON.stringify(hookedUrl)})`);
-  if (others()[1].url !== hookedUrl) fail('an already hooked worker was hooked twice');
+  if (others()[2].url !== hookedUrl) fail('an already hooked worker was hooked twice');
 
   const worker = makeSandbox('worker', opts);
   const ownFetch = worker.global.fetch;

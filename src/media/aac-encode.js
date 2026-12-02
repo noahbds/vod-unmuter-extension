@@ -32,8 +32,7 @@ export async function decodeFrames(frames, info) {
   frames.forEach((f, i) => dec.decode(new scope.EncodedAudioChunk({
     type: 'key', timestamp: Math.round((i * 1024 * 1e6) / info.sampleRate), data: f,
   })));
-  await dec.flush();
-  dec.close();
+  try { await dec.flush(); } finally { try { dec.close(); } catch (e) { /* already closed */ } }
   if (failed) throw failed;
   return out.map((parts) => {
     const ch = new Float32Array(parts.reduce((n, b) => n + b.length, 0));
@@ -62,9 +61,15 @@ async function encodePcm(chans, info, kbps) {
   const n = chans[0].length;
   const planar = new Float32Array(n * info.channels);
   chans.forEach((c, i) => planar.set(c, i * n));
-  enc.encode(new scope.AudioData({ format: 'f32-planar', sampleRate: info.sampleRate, numberOfFrames: n, numberOfChannels: info.channels, timestamp: 0, data: planar }));
-  await enc.flush();
-  enc.close();
+  // AudioData holds native memory until closed (Chrome warns otherwise).
+  const data = new scope.AudioData({ format: 'f32-planar', sampleRate: info.sampleRate, numberOfFrames: n, numberOfChannels: info.channels, timestamp: 0, data: planar });
+  try {
+    enc.encode(data);
+    await enc.flush();
+  } finally {
+    data.close();
+    try { enc.close(); } catch (e) { /* already closed */ }
+  }
   if (failed) throw failed;
   return frames;
 }
