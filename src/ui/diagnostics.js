@@ -1,8 +1,9 @@
-// UI module (page MAIN world): see src/ui.js.
+// UI module (page MAIN world): see src/ui/entry.js.
 // Diagnostic report builder and self-check for bug reports.
 
 import { agoText, h } from './dom.js';
 import { settings, ui } from './state.js';
+import { CHANNEL } from '../common/protocol.js';
 
 export function browserName(uaString) {
   const ua = uaString || (typeof navigator !== 'undefined' ? navigator.userAgent : '');
@@ -20,7 +21,7 @@ function collectReplies(timeoutMs) {
       const d = ev.data;
       if (d && d.type === 'diag-reply' && d.id === id && (!d.tab || d.tab === window.__vodUnmuterTab)) replies.push(d);
     };
-    const ch = new BroadcastChannel('vod-unmuter');
+    const ch = new BroadcastChannel(CHANNEL);
     ch.addEventListener('message', listen);
     ch.postMessage({ type: 'diag-request', id });
     setTimeout(() => { ch.close(); resolve(replies); }, timeoutMs);
@@ -49,7 +50,7 @@ export async function buildDiag() {
     `- Version: ${settings.version || '?'} · ${browserName()} · ${new Date().toISOString()}`,
     `- Page: ${host}${ui.vodId ? ' · VOD ' + ui.vodId : ''}`,
     `- Settings: restore ${settings.enabled ? 'on' : 'off'}, saving ${settings.saveAudio ? 'on' : 'off'} (${settings.saveMode}, ${settings.saveQuality}, limit ${settings.maxStorageMB} MB, keep ${settings.keepDays} days), ` +
-      `counter ${settings.badge ? 'on' : 'off'}, green bar ${settings.recolor ? 'on' : 'off'}, skip muted ${settings.skipMuted ? 'on' : 'off'}, debug ${settings.debug ? 'on' : 'off'}, ${(settings.autoChannels || []).length} auto-save channel(s)`,
+      `counter ${settings.badge ? 'on' : 'off'}, green bar ${settings.recolor ? 'on' : 'off'}, skip muted ${settings.skipMuted ? 'on' : 'off'}, debug ${settings.debug ? 'on' : 'off'}, ${(settings.autoChannels || []).length} auto-save channel(s)${settings.autoFollowed ? ` + ${(settings.followedLogins || []).length} followed` : ''}`,
     st.type === 'result'
       ? `- Result: ${st.quality} · ${st.restored}/${st.muted} unmuted · ${reasons}` + (st.endedAt ? ` · stream ended ${agoText(Date.now() - st.endedAt)}` : '') +
         ` · saved ${sv.saved || 0}/${sv.savable || 0}` + (sv.limitReached ? ' (limit reached)' : '')

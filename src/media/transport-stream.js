@@ -1,6 +1,14 @@
-// Hook module (page and player worker): see src/hook.js. Pure: no state, no browser APIs.
+// Hook module (page and player worker): see src/hook/core.js. Pure: no state, no browser APIs.
 
 // ------------------------------------------------------------ MPEG-TS
+// PTS (90 kHz) is a 33-bit clock: it starts again from 0 every 26.5 hours.
+export const PTS_WRAP = 2 ** 33;
+// How far apart two times are on a clock that wraps every `wrap` ticks.
+export function wrappedGap(a, b, wrap) {
+  const d = (((a - b) % wrap) + wrap) % wrap;
+  return Math.min(d, wrap - d);
+}
+
 // Finds the audio stream of a .ts segment and the timestamp it starts at.
 export function scanTs(buf) {
   const PKT = 188;
@@ -64,8 +72,10 @@ export function spliceAudio(target, audio) {
   const PKT = 188;
   const t = scanTs(target);
   if (!t || !audio || t.audioType !== audio.type) return null;
-  // Same segment? Audio must start at the same time (within 0.1 s).
-  if (t.pts >= 0 && audio.pts >= 0 && Math.abs(t.pts - audio.pts) > 9000) return null;
+  // Same segment? Audio must start at the same time (within 0.1 s). PTS is
+  // a 33-bit clock: it wraps after 26.5 hours (marathon streams), and a copy
+  // made from an MP4 quality has an unwrapped time.
+  if (t.pts >= 0 && audio.pts >= 0 && wrappedGap(t.pts, audio.pts, PTS_WRAP) > 9000) return null;
   const src = audio.packets;
   const count = Math.floor(src.length / PKT);
   if (!count) return null;

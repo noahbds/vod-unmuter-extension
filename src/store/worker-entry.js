@@ -1,0 +1,19 @@
+// Bundle entry: the storage worker. build.mjs bundles it into a string that
+// the page's hook carries (__VU_STORE_WORKER__) and starts as a Worker of
+// the page (page/store-relay.js).
+//
+// It runs on the page's own origin (www.twitch.tv), so saved audio lives in
+// twitch.tv's storage, as in 1.x: it stays when the extension is removed or
+// reinstalled. (It goes when twitch.tv's site data is cleared: backups are the
+// safety net for that.) Being a worker, compression to AAC (compress-db.js)
+// never slows the page or Twitch's video player down.
+//
+// The page hands it one end of a MessageChannel; serve.js answers on it.
+import { serve } from './serve.js';
+import { maintain } from './maintenance.js';
+
+self.addEventListener('message', (ev) => {
+  if (!ev.data || ev.data.type !== 'vod-unmuter-store' || !ev.ports || !ev.ports[0]) return;
+  serve(ev.ports[0]);
+});
+maintain();

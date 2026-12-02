@@ -1,8 +1,9 @@
-// UI module (page MAIN world): see src/ui.js.
+// UI module (page MAIN world): see src/ui/entry.js.
 // Verdicts, reasons, source descriptions and seek bar tooltip lines.
 
 import { agoText, h, plural } from './dom.js';
 import { settings, ui } from './state.js';
+import { PAGE_ADD_AUTO_CHANNEL, postToBridge } from '../common/protocol.js';
 
 export const REPO = 'https://github.com/noahbds/vod-unmuter-extension';
 const WHY_URL = REPO + '#how-long-twitch-keeps-the-original-audio';
@@ -60,7 +61,8 @@ export function verdictLines(st) {
     }
     if (st.save && !st.save.enabled) text += ' Saving is off in the extension menu, so nothing is kept for later.';
     const channelName = st.channel;
-    const followed = channelName && (settings.autoChannels || []).includes(channelName);
+    const followed = channelName && ((settings.autoChannels || []).includes(channelName) ||
+      (settings.autoFollowed && (settings.followedLogins || []).includes(channelName)));
     if (followed && settings.saveAudio) text += ` Auto-save is on for ${channelName}: its next VODs are saved in time.`;
     const canSuggest = channelName && settings.saveAudio && !followed;
     lines.push({ tone: 'bad', text, why: true, suggest: canSuggest ? channelName : null });
@@ -78,7 +80,7 @@ export function verdictBox(st) {
     l.suggest ? h('div', null, h('button', {
       class: 'vu-link', onclick: (e) => {
         e.stopPropagation();
-        window.postMessage({ source: 'vod-unmuter-page', type: 'addAutoChannel', login: l.suggest }, location.origin);
+        postToBridge(window, PAGE_ADD_AUTO_CHANNEL, { login: l.suggest });
         e.target.replaceWith(h('span', { class: 'vu-ok-c' }, `✓ New VODs from ${l.suggest} will be saved in time (auto-save).`));
       },
     }, `Auto-save ${l.suggest}'s next VODs`)) : null)));

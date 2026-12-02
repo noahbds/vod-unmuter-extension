@@ -1,11 +1,7 @@
-// Hook module, page only (cut out of the player worker's copy): see src/hook.js.
-
-import { IS_PAGE, post } from '../shared/state.js';
-import { log } from '../shared/logger.js';
-import { audioRange, idb, recBytes, vodInfo } from './idb.js';
-import { clearGone } from './gone-cache.js';
-import { deleteSavedVod, deleteSavedVods, expireSaved, invalidateSavedTotal, listSaved, noteStorageFull, updateVodInfo } from './saved-audio.js';
-import { compressSaved } from '../recovery/save-compress-jobs.js';
+// Storage worker: backup files (export and import), run next to the database.
+import { log } from './log.js';
+import { audioRange, idb } from './db.js';
+import { addRecords, listSaved } from './saved-db.js';
 
 // ---- backup files ------------------------------------------------------
 // One file holds any number of saved VODs:
@@ -64,7 +60,8 @@ export async function readBackupHeader(file) {
   return { head, dataStart: magicLen + 4 + headLen };
 }
 
-// Adds what is in the file. Segments already saved here are kept as they are.
+// Adds what is in the file. Segments already saved here are kept as they
+// are. Returns { vods, added, skipped, bytes, vodKeys, storageFull? }.
 export async function importSaved(file, onProgress) {
   const { head, dataStart } = await readBackupHeader(file);
   const vodMeta = new Map(head.vods.filter((v) => v && typeof v.vod === 'string').map((v) => [v.vod, v]));
@@ -89,78 +86,18 @@ export async function importSaved(file, onProgress) {
       if (!(rec.data instanceof Uint8Array || rec.packets instanceof Uint8Array)) { batchBad++; continue; }
       batch.push({ key: entry.key, vod: m[1], rec });
     }
-    let batchAdded = 0, batchSkipped = batchBad, batchBytes = 0;
-    const batchVods = new Set();
-    try {
-      await idb(['audio', 'vods'], 'readwrite', (audio, vods) => {
-        const totals = new Map(); // vod -> { segments, bytes } added in this batch
-        let pendingChecks = batch.length;
-        const finish = () => {
-          for (const [vod, add] of totals) {
-            const r = vods.get(vod);
-            r.onsuccess = () => {
-              const meta = vodMeta.get(vod) || {};
-              const info = r.result || Object.assign(vodInfo(vod), {
-                channel: meta.channel || vodInfo(vod).channel, streamedAt: meta.streamedAt || vodInfo(vod).streamedAt,
-                vod, savedAt: Date.now(), segments: 0, bytes: 0, // "saved" = imported now, so it isn't expired at once
-              });
-              if (meta.vodId && !info.vodId) info.vodId = meta.vodId;
-              if (meta.title && !info.title) info.title = meta.title;
-              if (meta.pinned) info.pinned = true;
-              if (meta.muted && !info.muted) { info.muted = meta.muted; info.restorable = meta.restorable || 0; }
-              info.segments += add.segments;
-              info.bytes += add.bytes;
-              vods.put(info);
-            };
-          }
-        };
-        if (!pendingChecks) return;
-        for (const item of batch) {
-          const k = audio.getKey(item.key);
-          k.onsuccess = () => {
-            if (k.result === undefined) {
-              audio.put(item.rec, item.key);
-              if (!totals.has(item.vod)) totals.set(item.vod, { segments: 0, bytes: 0 });
-              const t = totals.get(item.vod);
-              t.segments++;
-              t.bytes += recBytes(item.rec);
-              batchAdded++;
-              batchBytes += recBytes(item.rec);
-            } else batchSkipped++;
-            batchVods.add(item.vod);
-            if (--pendingChecks === 0) finish();
-          };
-        }
-      });
-    } catch (e) {
-      if (e && e.name === 'QuotaExceededError') {
-        noteStorageFull(e);
-        hitQuota = true;
-        break;
-      }
-      throw e;
-    }
-    result.added += batchAdded;
-    result.skipped += batchSkipped;
-    result.bytes += batchBytes;
-    for (const v of batchVods) result.vods.add(v);
+    const r = await addRecords(batch, vodMeta);
+    if (r.quotaExceeded) { hitQuota = true; break; }
+    result.added += r.added;
+    result.skipped += r.skipped + batchBad;
+    result.bytes += r.bytes;
+    for (const v of r.vods) result.vods.add(v);
     if (onProgress) onProgress(Math.min(i + BATCH, head.audio.length), head.audio.length);
   }
-  invalidateSavedTotal();
-  for (const vod of result.vods) post({ type: 'savedChanged', vodKey: vod });
   log('info', `backup file read${Number.isFinite(head.exported) ? ` (made ${new Date(head.exported).toISOString().slice(0, 16).replace('T', ' ')} UTC)` : ''}: ${result.added} part(s) added, ` +
     `${(result.bytes / 1e6).toFixed(1)} MB, ${result.vods.size} VOD(s) · ${result.skipped} skipped (already saved here, or damaged entries)` +
-    (hitQuota ? ' · stopped: browser storage is full' : ''));
-  const out = { vods: result.vods.size, added: result.added, skipped: result.skipped, bytes: result.bytes };
+    (hitQuota ? ' · stopped: storage is full' : ''));
+  const out = { vods: result.vods.size, added: result.added, skipped: result.skipped, bytes: result.bytes, vodKeys: [...result.vods] };
   if (hitQuota) out.storageFull = true;
   return out;
-}
-
-// Only the page instance manages the database for the popup / UI.
-if (IS_PAGE) {
-  scope.__vodUnmuterStore = {
-    list: listSaved, remove: deleteSavedVod, removeMany: deleteSavedVods, expire: expireSaved,
-    exportSaved, importSaved, readBackupHeader, clearGone, compressSaved,
-    pin: (vod, pinned) => updateVodInfo(vod, { pinned: !!pinned }),
-  };
 }

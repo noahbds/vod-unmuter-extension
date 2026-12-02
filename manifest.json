@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Twitch VOD Unmuter",
-  "version": "1.7.0",
+  "version": "2.0.0",
   "description": "Restores the sound in muted parts of Twitch VODs, and saves it so they stay unmuted after Twitch deletes the originals.",
   "icons": {
     "16": "icons/icon-16.png",
@@ -38,7 +38,18 @@
     {
       "matches": [
         "https://www.twitch.tv/*",
-        "https://m.twitch.tv/*",
+        "https://m.twitch.tv/*"
+      ],
+      "js": [
+        "src/hook.js",
+        "src/ui.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN",
+      "all_frames": false
+    },
+    {
+      "matches": [
         "https://player.twitch.tv/*"
       ],
       "js": [
@@ -52,7 +63,16 @@
     {
       "matches": [
         "https://www.twitch.tv/*",
-        "https://m.twitch.tv/*",
+        "https://m.twitch.tv/*"
+      ],
+      "js": [
+        "src/bridge.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": false
+    },
+    {
+      "matches": [
         "https://player.twitch.tv/*"
       ],
       "js": [

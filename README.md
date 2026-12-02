@@ -28,16 +28,16 @@ after Twitch deletes it.
 - [Other ways to get the audio back](#other-ways-to-get-the-audio-back)
 - [Privacy](#privacy)
 - [Troubleshooting](#troubleshooting)
-- [Testing](#testing)
 - [Project files](#project-files)
 
 ---
 
 ## Install
 
-First build it (needs [Node.js](https://nodejs.org) 18 or newer, nothing else):
+First build it (needs [Node.js](https://nodejs.org) 22 or newer):
 
 ```bash
+npm ci
 node build.mjs
 ```
 
@@ -47,8 +47,8 @@ This creates, in `dist/`:
 |---|---|
 | `dist/chrome/` | Chrome, Edge, Brave, Opera: *Load unpacked* |
 | `dist/firefox/` | Firefox: *Load Temporary Add-on* |
-| `twitch-vod-unmuter-chrome-1.7.0.zip` | Upload to the Chrome Web Store |
-| `twitch-vod-unmuter-firefox-1.7.0.zip` | Upload to addons.mozilla.org (signing) |
+| `twitch-vod-unmuter-chrome-2.0.0.zip` | Upload to the Chrome Web Store |
+| `twitch-vod-unmuter-firefox-2.0.0.zip` | Upload to addons.mozilla.org (signing) |
 
 The two builds differ only in `manifest.json` (Chrome runs the background
 script as a service worker, Firefox as a background page).
@@ -162,6 +162,7 @@ Click the extension's icon in the toolbar.
 | **Storage limit** | 1 GB | 250 MB to 5 GB, or no limit. When full, the oldest saved VODs are deleted first |
 | **Delete saved audio after** | 60 days | 7 days, 30 days, 60 days, 6 months or never. Twitch keeps VODs at most 60 days |
 | **Auto-save channels** | none | Channels whose new VODs are saved without playing them. See [below](#auto-save-channels) |
+| **Channels I follow** | Off | Also auto-saves every channel you follow on Twitch. See [below](#auto-save-channels) |
 | **Open a Twitch tab if needed** | On | Lets auto-save open a small background Twitch tab when none is open |
 
 ---
@@ -230,11 +231,14 @@ a VOD you never opened in time.
 **Where it's saved:** in your browser's storage for `twitch.tv` (IndexedDB),
 on this computer only.
 
-- Clearing your browser data / cookies for twitch.tv **also deletes saved
-  audio**.
+- Removing or reinstalling the extension **doesn't** delete it.
+- Clearing your browser data / cookies for twitch.tv **does**: keep a backup
+  (see below) if you do that.
 - Private / incognito windows don't keep it.
 - It's separate per site: `www.twitch.tv` and `m.twitch.tv` each have their
   own.
+- Saves from 1.x stay where they are; 2.0 updates them in place the first
+  time you open a Twitch page.
 
 **Managing it:**
 - In the **player**: hover the counter → *Saved on this computer* → *Delete
@@ -243,17 +247,20 @@ on this computer only.
   channel**). Each one says how much is saved and why the rest isn't (e.g.
   "94 / 108 parts saved · 14 deleted by Twitch before saving"), with buttons
   to **📌 pin** it (never deleted automatically), **⤓ export** it, or **✕**
-  delete it. **Delete all** and **Back up…** are at the top. With no Twitch
-  tab open, the list still shows (read-only). The popup needs an open Twitch tab,
-  because the audio lives in twitch.tv's storage.
+  delete it. **Delete all** and **Back up…** are at the top. It opens
+  instantly, with no Twitch tab: the extension keeps a copy of the list
+  (details only, no audio), which Twitch pages update when saved audio
+  changes ("Updated 5 min ago"). Deleting, pinning or compressing with no
+  Twitch tab open opens the extension's own small twitch.tv tab for a moment
+  (see *Where it runs* below).
 - Saves older than your **Delete saved audio after** setting are removed
   automatically.
 
 ### Backup and moving to another browser
 
 Saved audio exists only in this browser, and it's the only copy left once
-Twitch deletes the originals. **Back up…** in the popup opens a page on
-twitch.tv where you can:
+Twitch deletes the originals. **Back up…** in the popup (or *Export to a
+file* in the counter's panel) opens a page on twitch.tv where you can:
 
 - **Export:** pick VODs and download them as one `.vodunmuter` file (same size
   as in storage, e.g. 31 MB for 253 segments).
@@ -261,6 +268,8 @@ twitch.tv where you can:
   (Chrome ↔ Firefox works). Segments already saved are kept as they are.
   Imported VODs count as saved on the import day for *Delete saved audio
   after*. VODs open in other tabs use the imported sound right away.
+- **Compress lossless saves:** re-encode them to your *Saved quality*
+  (Chrome; Firefox has no AAC encoder).
 
 The page is `https://www.twitch.tv/robots.txt#vod-unmuter-backup`: it has to be
 on twitch.tv because that's where the audio is stored.
@@ -275,11 +284,26 @@ ended less than 36 hours ago**, and saves their muted parts without you
 playing them. Live streams are included because Twitch mutes them while
 they're still live; they're re-checked until they end.
 
-- **Where it runs:** in an open Twitch tab, because saved audio lives in
-  twitch.tv's storage and subscriber-only VODs need your Twitch login. If no
-  Twitch tab is open, it opens `twitch.tv/robots.txt` (a tiny text page) in the
-  background and closes it when done. Turn off *Open a Twitch tab if needed*
-  to only use tabs you already have open.
+- **Where it runs:** in a Twitch tab, because Twitch only gives the original
+  files to www.twitch.tv pages and saved audio lives in twitch.tv's storage.
+  If no Twitch tab is open, it opens `twitch.tv/robots.txt` (Twitch's
+  smallest page) in the background, and closes it when done. That tab shows
+  a VOD Unmuter page: what it's saving, progress, what was saved, and why the
+  tab is open. Turn off *Open a Twitch tab if needed* to only use tabs you
+  already have open.
+- **Firefox: "Allow" button.** Firefox lets you refuse or take back the
+  extension's access to twitch.tv. Without it nothing works, so the menu shows
+  an **Allow** button at the top until access is given.
+- **Channels I follow** (off by default): also auto-saves every channel you
+  follow on Twitch. The list is read with your Twitch login, the same way
+  Twitch's own Following page reads it, every 6 hours (and on **Check
+  now**, at most every 5 minutes), and kept in
+  the extension's storage on this device. Unfollowed channels are dropped at
+  the next read. The popup shows how many you follow and the ones with a
+  recent VOD. Channels you added by hand stay in their own list. Past 100
+  followed channels, Twitch only gives the rest to its own site: the
+  extension then reads them from an open Twitch tab (until then, the 100 most
+  recently followed are auto-saved).
 - **Subscriber-only VODs:** saved if you're logged in to Twitch in this
   browser with a subscribed account, the same way the player gets access.
   Without a subscription, they're saved if
@@ -414,7 +438,9 @@ and another browser extension saves recovered parts as files
 - Its only network requests go to Twitch: the same servers the player already
   uses for the VOD's video files, and Twitch's API to list a channel's VODs.
 - For subscriber-only VODs, auto-save asks Twitch for access with your
-  existing Twitch login, exactly as the player does. The login is read in the
+  existing Twitch login, exactly as the player does. With *Channels I
+  follow* on, the same login is used to read the list of channels you
+  follow. The login is read in the
   Twitch page and only ever sent to Twitch. If TwitchNoSub is installed,
   auto-save runs TwitchNoSub's own code for those VODs; it only talks to
   Twitch too.
@@ -437,10 +463,6 @@ every quality. Only a copy saved earlier can help then.
 - The VOD has no muted parts: the counter only appears when there are some.
 - Reload the extension (↻ in `chrome://extensions`) and then the Twitch tab.
 
-**The popup says "Open any Twitch page"**
-Saved audio lives in twitch.tv's storage, so the popup needs a Twitch tab to
-read it.
-
 **"Storage limit reached" in the counter's panel**
 The VOD doesn't fit in your limit. Raise *Storage limit*, choose a smaller
 *Saved quality*, or delete older saves in the popup.
@@ -456,8 +478,9 @@ turn that setting on.
 
 **Saved audio disappeared**
 It's deleted along with twitch.tv's site data (clearing cookies / browsing
-data, some privacy extensions or cleaners), and after the *Delete saved audio
-after* delay. Use **Back up…** in the popup to keep a copy in a file.
+data, some privacy extensions or cleaners), after the *Delete saved audio
+after* delay, and when the storage limit is reached. Removing the extension
+doesn't delete it. Use **Back up…** in the popup to keep a copy in a file.
 
 **Checking takes a long time**
 The first visit checks every muted segment in every quality: about a minute
@@ -504,68 +527,45 @@ extension. Firefox: `about:debugging`, *This Firefox*, then *Inspect*.
 
 ---
 
-## Testing
-
-Unit tests (no browser, no network, under a second; Node 22 or later) cover
-the code that needs no Twitch: MPEG-TS and ADTS parsing and splicing, saved
-audio accounting, backup files, what the UI is told, and the built
-`src/hook.js` run in a fake page and player worker:
-
-```bash
-cd test && npm run test:unit
-```
-
-The browser tests run the real extension on live Twitch VODs (found at run
-time, since VODs age), in Chrome for Testing and Firefox.
-
-```bash
-cd test
-npm install
-npx playwright install chromium   # once
-node twitch-check.cjs             # does Twitch still work as expected? (20 s)
-node run.cjs --quick              # main tests (≈ 4 min)
-node run.cjs                      # everything, Chromium + Firefox (≈ 15 min)
-node run.cjs two-tabs backup      # only some tests
-```
-
-Every test also fails if the extension writes a warning or an error to the
-console (page or player) that the test doesn't expect. See
-[RELEASE.md](RELEASE.md) for the release checklist.
-
----
-
 ## Project files
 
 ```
 CHANGELOG.md           What changed in each version
 RELEASE.md             Release checklist
-test/                  Browser tests (run.cjs), Twitch change detector
-                       (twitch-check.cjs), unit tests (unit/), test fixtures
-build.mjs              Builds dist/ for Chrome and Firefox (folders + zips):
-                       puts src/hook.js together from its modules, checks it
+build.mjs              Builds dist/ for Chrome and Firefox (folders + zips, and
+                       a source zip): bundles every script with esbuild,
+                       then checks the page and worker bundles
+scripts/               verify-bundles.mjs: boots the bundles in a fake page and
+                       player worker (used by the build)
 manifest.json          Extension manifest (Manifest V3, Chrome + Firefox)
-package.json           npm scripts (build, lint, start:*, tests) and web-ext
+package.json           npm scripts (build, lint, start:*) and web-ext
 web-ext-config.mjs     web-ext settings (lint, run)
 .github/workflows/     CI: build and lint on every push and pull request
-src/hook.js            Runs in the page and in the player's worker. A template:
-                       the build replaces its "// @include" lines with:
-  shared/              constants, shared state, logging
+src/hook/              Bundle entries of src/hook.js, which runs in the page
+                       and in the player's worker: core.js (both),
+                       worker-entry.js (the worker's copy), page-entry.js
+  shared/              constants, shared state, logging, scope (window/self)
   media/               MPEG-TS (find, extract, splice audio), ADTS <-> TS,
                        compression (deflate, AAC re-encoding with WebCodecs)
-  storage/             IndexedDB: saved audio, deleted-files cache, backups
-  recovery/            checking muted parts, what the UI is told, saving,
-                       auto-save
-  player/              playlist and segment requests, channel messages,
-                       getting the hook into the player's worker
-  messaging/           the page's side of bridge.js
-src/ui.js              Counter, panel, seek bar colors, hover details, backup
-                       page. A template put together from:
-  ui/                  dom, state, backup-page, diagnostics, explanations,
-                       panel, seekbar
-src/bridge.js          Passes settings, popup and auto-save requests to the page
-src/background.js      Auto-save timer: finds recent VODs, picks a Twitch tab
+  storage/             the hook's side of saved audio and the deleted-files
+                       cache (asks src/store/)
+src/store/             The storage worker: a worker each Twitch page starts
+                       (on twitch.tv's origin) that owns the IndexedDB: saved
+                       audio, deleted files, backups, compression to AAC
+  recovery/            checking muted parts, what the UI is told, saving
+  player/              playlist and segment requests, channel messages
+  page/                page only, never in the worker: backups, auto-save,
+                       getting the hook into the player's worker, the page's
+                       side of bridge.js
+  ui/                  src/ui.js (entry.js): counter, panel, seek bar colors,
+                       hover details, backup page
+src/extension/         bridge.js: passes settings, popup and auto-save requests
+                       to the page; background.js: auto-save timer, finds recent
+                       VODs, picks a Twitch tab
+src/common/            Shared by every part: settings defaults, Twitch API,
+                       DOM helpers, log style
 popup/                 Settings, saved-audio manager, first-run page, shared
-                       channel input helper (channel-form.js)
+                       channel input helper
 icons/                 Extension icons (16, 32, 48, 128 px)
 art/                   Logo sources (SVG), 512 px logo, store images (1280x800,
                        440x280); original-*: alternative logo without Twitch's shape

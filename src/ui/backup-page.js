@@ -1,8 +1,9 @@
-// UI module (page MAIN world): see src/ui.js.
+// UI module (page MAIN world): see src/ui/entry.js.
 // Full-page backup & restore UI at https://www.twitch.tv/robots.txt#vod-unmuter-backup.
 
 import { h, mb } from './dom.js';
 import { settings } from './state.js';
+import { PAGE_APPLY_BACKUP_SETTINGS, postToBridge } from '../common/protocol.js';
 
 export function isBackupPage(loc) {
   const l = loc || (typeof location !== 'undefined' ? location : null);
@@ -93,7 +94,6 @@ export async function renderBackupPage() {
           exportStatus.textContent = res.changed
             ? `Compressed ${res.changed} segment${res.changed === 1 ? '' : 's'}, freed ${mb(res.freed)}.`
             : 'Already compressed (nothing smaller to make).';
-          window.postMessage({ source: 'vod-unmuter-page', type: 'refreshSavedCache' }, location.origin);
           await drawExport();
         } catch (e) {
           exportStatus.textContent = 'Compression failed: ' + ((e && e.message) || e);
@@ -172,9 +172,11 @@ export async function renderBackupPage() {
       if (hasCfg) {
         const chCount = Array.isArray(head.autoChannels) ? head.autoChannels.length : 0;
         restoreCfgLabel = `Also restore settings${chCount ? ` and ${chCount} auto-save channel${chCount === 1 ? '' : 's'}` : ''}`;
-        restoreCfg = true;
-        restoreConfigBtn.setAttribute('aria-pressed', 'true');
-        restoreConfigBtn.textContent = '✓ ' + restoreCfgLabel;
+        // Off until asked: a file from someone else would replace your
+        // settings (how long saves are kept, the storage limit…).
+        restoreCfg = false;
+        restoreConfigBtn.setAttribute('aria-pressed', 'false');
+        restoreConfigBtn.textContent = '+ ' + restoreCfgLabel;
         restoreConfigBtn.hidden = false;
       }
       importButton.disabled = false;
@@ -192,17 +194,13 @@ export async function renderBackupPage() {
       const out = await store.importSaved(f, (done, total) => { importStatus.textContent = `Importing… ${done} / ${total}`; });
       const appliedCfg = !!(loadedHead && !restoreConfigBtn.hidden && restoreCfg);
       if (appliedCfg) {
-        window.postMessage({
-          source: 'vod-unmuter-page', type: 'applyBackupSettings',
-          settings: loadedHead.settings || null, autoChannels: loadedHead.autoChannels || null,
-        }, location.origin);
+        postToBridge(window, PAGE_APPLY_BACKUP_SETTINGS, { settings: loadedHead.settings || null, autoChannels: loadedHead.autoChannels || null });
       }
       importStatus.className = out.storageFull ? 'bad' : 'ok';
       importStatus.textContent = `Imported ${out.added} segments (${mb(out.bytes)}) for ${out.vods} VOD${out.vods === 1 ? '' : 's'}` +
         (out.skipped ? `; ${out.skipped} were already here.` : '.') +
         (appliedCfg ? ' Restored settings.' : '') +
         (out.storageFull ? ' Stopped early: browser storage for twitch.tv is full.' : ' Open VODs pick it up right away.');
-      window.postMessage({ source: 'vod-unmuter-page', type: 'refreshSavedCache' }, location.origin);
       drawExport();
     } catch (e) {
       importStatus.className = 'bad';

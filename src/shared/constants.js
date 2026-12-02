@@ -1,7 +1,7 @@
-// Hook module (page and player worker): see src/hook.js. Pure: no state, no browser APIs.
+// Hook module (page and player worker): see src/hook/core.js. Pure: no state, no browser APIs.
 
 export const TAG = '[VOD Unmuter]';
-export const CHANNEL = 'vod-unmuter';
+export { CHANNEL } from '../common/protocol.js';
 
 export const PLAYING_MS = 10 * 60 * 1000; // "playing" = downloaded a segment of it in the last 10 min
 
@@ -40,11 +40,6 @@ export const stretches = (segs, max = 6) => {
   }
   const text = runs.slice(0, max).map((r) => `${fmtTime(r.start)}–${fmtTime(r.end)} (${r.n} part${r.n > 1 ? 's' : ''})`).join(', ');
   return runs.length > max ? `${text} and ${runs.length - max} more stretches` : text;
-};
-// The same for a part known only by its number.
-export const partOf = (job, num) => {
-  const seg = (job.byNum && job.byNum.get(num)) || job.segs.find((s) => s.num === num);
-  return seg ? partName(seg) : `part ${num}`;
 };
 // A file a muted part's sound can come from, e.g. 'Source original file',
 // '720p60 "-unmuted" backup' (source: see probe-resolver.js).
@@ -89,3 +84,9 @@ export const ALL_GONE_AFTER_H = 32;
 // by one: none of the 71 VODs we measured that ended more than 32 hours
 // ago had any original left. A part that is played is still checked then.
 export const SKIP_REST_AFTER_H = 36;
+
+// Keeps a Set or Map of per-VOD notes from growing for ever (a long session
+// opens many VODs): the oldest entries go first.
+export function capSize(c, max = 50) {
+  while (c.size > max) c.delete(c.keys().next().value);
+}

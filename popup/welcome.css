@@ -9,3 +9,4 @@ body.page { width: auto; padding: 0 16px; font-size: 15px; line-height: 1.55; }
 .page .add input { flex: 1; font: inherit; padding: 6px 10px; border-radius: 6px; border: 1px solid var(--line); background: var(--field); color: var(--fg); }
 .page .add button { font-size: 14px; padding: 6px 14px; }
 .page .small { font-size: 13px; }
+.page .access { margin-top: 12px; }

@@ -1,0 +1,153 @@
+// Runs in the extension's isolated world. Its jobs:
+//  - hand the popup's settings to the page scripts (hook.js / ui.js);
+//  - relay the popup's saved-audio requests (list, delete, pin, compress,
+//    diagnostic report) and the background's "channels I follow" request to
+//    the page, because saved audio lives in twitch.tv's own browser storage;
+//  - keep the extension's copy of the saved list ("savedCache"), for the menu;
+//  - restore settings from a backup file (the backup page, on twitch.tv);
+//  - run auto-saves asked for by the background script (background.js).
+import { cleanSettings, DEFAULTS } from '../common/settings.js';
+import { BADGE_CSS, WHERE_CSS } from '../common/log-style.js';
+import { isTwitchLogin } from '../common/twitch.js';
+import {
+  ACTION_AUTOSAVE, ACTION_COMPRESS, ACTION_DIAG, ACTION_FOLLOWS, fromPage, PAGE_ADD_AUTO_CHANNEL, PAGE_APPLY_BACKUP_SETTINGS,
+  PAGE_GET_SETTINGS, PAGE_SAVED_LIST, PAGE_STORAGE_REPLY, postToPage, VU_AUTO_CHECK_NOW, VU_AUTO_PING, VU_AUTOSAVE,
+  VU_AUTOSAVE_DONE, VU_AUTOSAVE_FINISHED, VU_STORAGE,
+} from '../common/protocol.js';
+
+const api = globalThis.browser || globalThis.chrome;
+
+async function send() {
+  let settings = DEFAULTS;
+  try { settings = await api.storage.sync.get(DEFAULTS); } catch (e) { /* use defaults */ }
+  // "Auto-save channels I follow": the list the background read last.
+  let followedLogins = [];
+  try {
+    if (settings.autoFollowed) followedLogins = ((await api.storage.local.get({ followedChannels: null })).followedChannels || {}).logins || [];
+  } catch (e) { /* ignore */ }
+  let version = '';
+  try { version = api.runtime.getManifest().version; } catch (e) { /* ignore */ }
+  postToPage(window, { settings: Object.assign({}, settings, { version, followedLogins }) });
+}
+
+// The counter's panel offers to auto-save the channel of a VOD whose
+// originals are already gone.
+async function addAutoChannel(login) {
+  if (!isTwitchLogin(login)) return;
+  const { autoChannels } = await api.storage.sync.get({ autoChannels: [] });
+  if (!autoChannels.includes(login)) await api.storage.sync.set({ autoChannels: autoChannels.concat(login) });
+  try { await api.runtime.sendMessage({ vu: VU_AUTO_CHECK_NOW }); } catch (e) { /* background asleep */ }
+}
+
+// The backup page restores settings and auto-save channels from a file.
+async function applyBackupSettings(incoming, channels) {
+  // Checked: any script on twitch.tv can post this message, and a backup
+  // file can come from someone else.
+  const patch = cleanSettings(incoming);
+  if (Array.isArray(channels) && channels.length) {
+    const valid = channels.map((c) => String(c || '').toLowerCase()).filter(isTwitchLogin);
+    if (valid.length) {
+      const { autoChannels } = await api.storage.sync.get({ autoChannels: [] });
+      patch.autoChannels = [...new Set(autoChannels.concat(valid))];
+    }
+  }
+  if (Object.keys(patch).length) await api.storage.sync.set(patch);
+}
+
+// The extension's copy of the saved list ("savedCache": details only, no
+// audio): the menu shows it without needing a Twitch tab. Only www.twitch.tv
+// (saved audio lives in its storage; player.twitch.tv's is another one).
+function cacheSavedList(reply) {
+  if (location.hostname !== 'www.twitch.tv' || !reply || !Array.isArray(reply.vods)) return;
+  api.storage.local.set({ savedCache: { at: Date.now(), vods: reply.vods, quota: reply.quota || null } }).catch(() => {});
+}
+
+window.addEventListener('message', (ev) => {
+  if (!fromPage(ev, window)) return;
+  const d = ev.data;
+  if (d.type === PAGE_GET_SETTINGS) send();
+  if (d.type === PAGE_ADD_AUTO_CHANNEL && typeof d.login === 'string') addAutoChannel(d.login.toLowerCase());
+  if (d.type === PAGE_APPLY_BACKUP_SETTINGS && window === window.top) applyBackupSettings(d.settings, d.autoChannels);
+  if (d.type === PAGE_SAVED_LIST && window === window.top) cacheSavedList(d);
+});
+api.storage.onChanged.addListener((changes, area) => { if (area === 'sync' || changes.followedChannels) send(); });
+send();
+
+// Ask the page (MAIN world) something and wait for its answer.
+function askPage(request, timeoutMs) {
+  return new Promise((resolve) => {
+    const id = Math.random().toString(36).slice(2);
+    const done = (reply) => {
+      window.removeEventListener('message', onReply);
+      clearTimeout(timer);
+      resolve(reply);
+    };
+    const onReply = (ev) => {
+      if (fromPage(ev, window) && ev.data.type === PAGE_STORAGE_REPLY && ev.data.id === id) done(ev.data.reply);
+    };
+    const timer = setTimeout(() => done({ error: 'timeout' }), timeoutMs);
+    window.addEventListener('message', onReply);
+    postToPage(window, { request: Object.assign({ id }, request) });
+  });
+}
+
+let autoBusy = false;
+function onExtensionMessage(msg, sender, sendResponse) {
+  if (!msg) return undefined;
+
+  // Popup (through the background): saved audio.
+  if (msg.vu === VU_STORAGE) {
+    askPage({ action: msg.action, vodKeys: msg.vodKeys, pinned: msg.pinned, quality: msg.quality },
+      msg.action === ACTION_DIAG ? 4000 : msg.action === ACTION_COMPRESS ? 5 * 60 * 1000 : msg.action === ACTION_FOLLOWS ? 60000 : 15000)
+      .then((reply) => { cacheSavedList(reply); sendResponse(reply); });
+    return true; // answer asynchronously
+  }
+
+  if (msg.vu === VU_AUTO_PING) {
+    sendResponse({ busy: autoBusy });
+    return undefined;
+  }
+
+  // Background: save these VODs. Answer at once, then report each VOD and
+  // the end as separate messages (saving can take minutes).
+  if (msg.vu === VU_AUTOSAVE) {
+    if (autoBusy) { sendResponse({ accepted: false, busy: true }); return undefined; }
+    autoBusy = true;
+    sendResponse({ accepted: true });
+    // Two VODs at a time in the extension's own tab; one in a Twitch tab
+    // the viewer uses, so a stream they watch keeps most of the connection
+    // (page/auto-save.js also asks for fewer parts at once there).
+    const AUTOSAVE_AT_ONCE = location.pathname === '/robots.txt' ? 2 : 1;
+    console.log('%c[VOD Unmuter]%c %s%c %s', BADGE_CSS, WHERE_CSS, 'bridge', '',
+      `auto-save asked by the extension: ${(msg.vodIds || []).length} VOD(s) to save in this tab, ${AUTOSAVE_AT_ONCE} at a time (${(msg.vodIds || []).join(', ')})`);
+    (async () => {
+      const ids = msg.vodIds || [];
+      let next = 0;
+      // A VOD spends much of its time waiting on Twitch (token, playlists,
+      // checking which parts are still there): two at a time overlap that.
+      // Writing to storage stays one part at a time (recovery/save-jobs.js).
+      const worker = async () => {
+        while (next < ids.length) {
+          const i = next++;
+          const vodId = ids[i];
+          const title = (msg.titles && msg.titles[vodId]) || '';
+          const meta = (msg.meta && msg.meta[vodId]) || { title };
+          // index / total: shown by our own tab's page (ui/work-page.js).
+          const result = await askPage({ action: ACTION_AUTOSAVE, vodId, title, meta, index: i, total: ids.length }, 30 * 60 * 1000);
+          try { await api.runtime.sendMessage({ vu: VU_AUTOSAVE_DONE, result: Object.assign({ vodId }, result) }); } catch (e) { /* background asleep */ }
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(AUTOSAVE_AT_ONCE, ids.length) }, worker));
+      autoBusy = false;
+      postToPage(window, { work: { type: 'finished' } });
+      try { await api.runtime.sendMessage({ vu: VU_AUTOSAVE_FINISHED }); } catch (e) { /* ignore */ }
+    })();
+    return undefined;
+  }
+  return undefined;
+}
+
+// Only the main page answers the extension.
+if (window === window.top) {
+  api.runtime.onMessage.addListener(onExtensionMessage);
+}

@@ -1,29 +1,72 @@
-// Hook module (page and player worker): see src/hook.js.
+// Hook module (page and player worker): see src/hook/core.js.
 
+import { scope } from '../shared/scope.js';
 import { FALLBACK_DIRS, fileLabel, fmtTime, isMiss, jobName, MAX_PARALLEL, partName, prettyQuality, SAVE_PARALLEL, sleep, SUFFIXES } from '../shared/constants.js';
 import { dirExts, known, mp4Dirs, mp4Inits, pending, realFetch, renditions } from '../shared/state.js';
 import { log } from '../shared/logger.js';
 import { markMissing } from '../storage/gone-cache.js';
-import { jobOf, reasonOf } from './recovery-state.js';
+import { jobOf } from './recovery-state.js';
+import { reasonOf } from './ui-report.js';
 
 // ------------------------------------------------------------ probing
-export function makeLimiter(max) {
-  let active = 0;
+// Runs at most `max` tasks at once, in order. When Twitch says "too many
+// requests" (429) or is overloaded (503), `slowDown()` halves how many run at
+// once; once it has answered normally for `recoverMs` (no 429/503 in that
+// time), the next answer puts it back to `max` at once (an outage ends all
+// at once: climbing back slowly only made checks take longer).
+export function makeLimiter(max, recoverMs = 5000) {
+  let active = 0, limit = max, lastBusy = 0;
   const waiting = [];
-  return (task) => new Promise((resolve, reject) => {
-    const run = () => {
+  const next = () => { while (active < limit && waiting.length) waiting.shift()(); };
+  const limited = (task) => new Promise((resolve, reject) => {
+    waiting.push(() => {
       active++;
-      task().then(resolve, reject).finally(() => {
-        active--;
-        const next = waiting.shift();
-        if (next) next();
-      });
-    };
-    if (active < max) run(); else waiting.push(run);
+      task().then(resolve, reject).finally(() => { active--; next(); });
+    });
+    next();
   });
+  limited.slowDown = () => {
+    lastBusy = Date.now();
+    if (limit <= 1) return false;
+    limit = Math.max(1, Math.floor(limit / 2));
+    return true;
+  };
+  limited.calm = () => {
+    if (limit < max && Date.now() - lastBusy >= recoverMs) { limit = max; next(); }
+  };
+  limited.limit = () => limit;
+  // A new ceiling (back-off still halves below it).
+  // (Unchanged: keep any back-off in progress, e.g. a second auto-saved VOD
+  // starting while Twitch asked to slow down.)
+  limited.setMax = (n) => { if (n === max) return; max = n; limit = n; next(); };
+  return limited;
 }
 const limited = makeLimiter(MAX_PARALLEL);
 export const saveLimited = makeLimiter(SAVE_PARALLEL);
+
+// Auto-save in a Twitch tab the viewer uses (not the extension's own tab):
+// nobody is waiting on it, so it takes a smaller share of the connection,
+// leaving room for the stream being watched.
+const GENTLE_CHECKS = 12;
+const GENTLE_SAVES = 2;
+export function setGentle(on) {
+  limited.setMax(on ? GENTLE_CHECKS : MAX_PARALLEL);
+  saveLimited.setMax(on ? GENTLE_SAVES : SAVE_PARALLEL);
+}
+
+// Twitch is rate limiting or overloaded: fewer requests at once, and wait as
+// long as it asks (Retry-After, at most 30 s) before trying again.
+export const isBusy = (status) => status === 429 || status === 503;
+let lastBusyLog = 0;
+export async function backOff(limiter, response, attempt) {
+  const slower = limiter.slowDown();
+  if (Date.now() - lastBusyLog > 10000) {
+    lastBusyLog = Date.now();
+    log('info', `Twitch answered ${response.status} (too busy): ${slower ? `now ${limiter.limit()} request(s) at a time` : 'already one request at a time'}, waiting before trying again`);
+  }
+  const asked = Number(response.headers && response.headers.get('Retry-After'));
+  await sleep(Math.min(30000, asked > 0 ? asked * 1000 : 300 * (attempt + 1))); // same pace as other retries unless Twitch asks for more
+}
 
 // HEAD requests are unreliable on Twitch's CDN (they sometimes fail CORS
 // even for files that exist), so probe with GET and abort the body.
@@ -43,6 +86,11 @@ async function probeOnce(url) {
       ctrl.abort(); // never download the body, found or not
       note.ms += Date.now() - t0;
       note.tries.push(r.status);
+      if (isBusy(r.status)) {
+        await backOff(limited, r, attempt);
+        continue;
+      }
+      limited.calm();
       if (r.ok) { known.set(url, true); return true; }
       if (isMiss(r.status)) { markMissing(url, jobOf(url)); return false; }
     } catch (e) { ctrl.abort(); note.ms += Date.now() - t0; note.tries.push('network error'); /* network hiccup: retry */ }

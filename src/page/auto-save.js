@@ -1,12 +1,24 @@
-// Hook module, page only (cut out of the player worker's copy): see src/hook.js.
+// Hook module, page only (never in the player worker): see src/hook/page-entry.js.
+//
+// Auto-save: saves a VOD's muted parts without playing it, when the
+// background asks (extension/background.js). The channels you follow are read
+// by follows.js.
 
+import { scope } from '../shared/scope.js';
 import { IS_PAGE, realFetch } from '../shared/state.js';
 import { log } from '../shared/logger.js';
-import { evictVodState } from './recovery-state.js';
-import { compressJob, maybeSaveAll } from './save-compress-jobs.js';
+import { gql } from '../common/twitch.js';
+import { twitchLogin } from './twitch-login.js';
+import { readFollows } from './follows.js';
+import { evictVodState } from '../recovery/recovery-state.js';
+import { maybeSaveAll } from '../recovery/save-jobs.js';
+import { compressJob } from '../recovery/compress-jobs.js';
 import { readMaster, rewritePlaylist } from '../player/playlist-handler.js';
+import { setGentle } from '../recovery/probe-resolver.js';
+import { WORK_EVENT } from '../common/protocol.js';
 
-if (IS_PAGE) scope.__vodUnmuterAuto = { save: (vodId, meta) => autoSave(vodId, meta) };
+// page-bridge.js answers the extension's auto-save and follows requests with these.
+if (IS_PAGE) scope.__vodUnmuterAuto = { save: (vodId, meta) => autoSave(vodId, meta), follows: () => readFollows() };
 
 // ------------------------------------------------------------ TwitchNoSub
 // TwitchNoSub (another extension) plays subscriber-only VODs without a
@@ -20,7 +32,9 @@ const TNS_PATCH_KEY = 'tns_internal_patch_url';
 function twitchNoSubPatch() {
   try {
     const url = scope.localStorage.getItem(TNS_PATCH_KEY);
-    return /^(chrome|moz|safari-web)-extension:\/\/[^/]+\//.test(url || '') ? url : null;
+    // Only TwitchNoSub's own patch file: localStorage can be written by any
+    // script on twitch.tv, so nothing else is loaded from it.
+    return /^(chrome|moz|safari-web)-extension:\/\/[^/]+\/src\/patch_amazonworker\.js$/.test(url || '') ? url : null;
   } catch (e) { return null; }
 }
 
@@ -62,6 +76,16 @@ self.onmessage = async (e) => {
 }
 
 // ------------------------------------------------------------ auto-save
+// A request that failed says which step and which server, so a blocked or
+// unreachable server shows in the menu and the log.
+async function step(name, url, run) {
+  try { return await run(); } catch (e) {
+    let host = '';
+    try { host = new URL(url).host; } catch (x) { /* ignore */ }
+    throw new Error(`${(e && e.message) || e} (${name}${host ? ', ' + host : ''})`);
+  }
+}
+
 // Saves a VOD's muted parts without playing it (for the channels in the
 // popup's auto-save list). Runs in a twitch.tv page, because that's where
 // saved audio lives and where the viewer is logged in.
@@ -69,28 +93,25 @@ async function autoSave(vodId, meta) {
   const info = typeof meta === 'string' ? { title: meta } : (meta || {});
   const out = { vodId: String(vodId), ok: false };
   let job = null;
+  // In a Twitch tab the viewer uses (maybe watching a stream): fewer
+  // requests at once. In the extension's own tab: full speed.
+  setGentle(scope.location.pathname !== '/robots.txt');
   try {
-    const headers = { 'Client-ID': 'kimne78kx3ncx6brgo4mv6wki5h1ko' };
     // Subscriber-only VODs need the viewer's Twitch login, exactly like the
     // player sends it. It only ever goes to Twitch.
-    const login = (scope.document.cookie.match(/(?:^|;\s*)auth-token=([^;]+)/) || [])[1];
-    if (login) headers.Authorization = 'OAuth ' + decodeURIComponent(login);
-    const gql = await realFetch.call(scope, 'https://gql.twitch.tv/gql', {
-      method: 'POST', headers,
-      body: JSON.stringify({
-        query: 'query($id: ID!) { videoPlaybackAccessToken(id: $id, params: {platform: "web", playerBackend: "mediaplayer", playerType: "site"}) { value signature } }',
-        variables: { id: String(vodId) },
-      }),
-    }).then((r) => r.json());
-    const tok = gql && gql.data && gql.data.videoPlaybackAccessToken;
+    const login = twitchLogin();
+    const reply = await step('access token', 'https://gql.twitch.tv/gql', () => gql('query($id: ID!) { videoPlaybackAccessToken(id: $id, params: {platform: "web", playerBackend: "mediaplayer", playerType: "site"}) { value signature } }', {
+      variables: { id: String(vodId) }, token: login, fetchImpl: (url, init) => realFetch.call(scope, url, init),
+    }).then((r) => r.json()));
+    const tok = reply && reply.data && reply.data.videoPlaybackAccessToken;
     let masterUrl, mr, viaTns = false;
     if (tok) {
       const qs = `?sig=${tok.signature}&token=${encodeURIComponent(tok.value)}&allow_source=true&allow_audio_only=true&player_backend=mediaplayer`;
       masterUrl = `https://usher.ttvnw.net/vod/v2/${vodId}.m3u8${qs}&supported_codecs=av1,h265,h264`;
-      mr = await realFetch.call(scope, masterUrl);
+      mr = await step('VOD playlist', masterUrl, () => realFetch.call(scope, masterUrl));
       if (!mr.ok && mr.status !== 403) {
         masterUrl = `https://usher.ttvnw.net/vod/${vodId}.m3u8${qs}`;
-        mr = await realFetch.call(scope, masterUrl);
+        mr = await step('VOD playlist', masterUrl, () => realFetch.call(scope, masterUrl));
       }
     }
     let master = mr && mr.ok ? await mr.text() : null;
@@ -121,7 +142,7 @@ async function autoSave(vodId, meta) {
     const first = master.split('\n').map((l) => l.trim()).find((l) => l && l[0] !== '#' && !l.includes('/audio_only/'));
     if (!first) throw new Error('no video in this VOD');
     const mediaUrl = new URL(first, masterUrl).href;
-    let text = await realFetch.call(scope, mediaUrl).then((r) => r.text());
+    let text = await step('quality playlist', mediaUrl, () => realFetch.call(scope, mediaUrl).then((r) => r.text()));
     // Fetched straight from the video servers (no usher), muted parts are
     // listed under their "-unmuted" name, which is refused: TwitchNoSub
     // renames them to "-muted" for its player, do the same here.
@@ -135,9 +156,21 @@ async function autoSave(vodId, meta) {
     if (info.channel) job.channel = String(info.channel);
     if (info.streamedAt) job.streamedAt = Number(info.streamedAt);
     out.vodKey = job.vodKey;
-    await job.checked;
-    await maybeSaveAll(job);
-    await compressJob(job);
+    // Parts saved so far, for our own tab's page (ui/work-page.js).
+    const progress = () => {
+      try {
+        scope.dispatchEvent(new CustomEvent(WORK_EVENT, { detail: {
+          type: 'parts', vodId: String(vodId), saved: job.segs.filter((s) => job.saved.has(s.num)).length, restorable: job.segs.filter((s) => s.source).length,
+        } }));
+      } catch (e) { /* ignore */ }
+    };
+    const ticker = setInterval(progress, 1000);
+    try {
+      await job.checked;
+      progress();
+      await maybeSaveAll(job);
+      await compressJob(job);
+    } finally { clearInterval(ticker); }
     out.restorable = job.segs.filter((s) => s.source).length;
     out.saved = job.segs.filter((s) => job.saved.has(s.num)).length;
     out.bytes = job.savedBytes;

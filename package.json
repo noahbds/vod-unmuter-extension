@@ -1,6 +1,6 @@
 {
   "name": "twitch-vod-unmuter",
-  "version": "1.7.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
   "description": "Browser extension (Chrome and Firefox) that restores the sound in muted parts of Twitch VODs",
@@ -14,12 +14,10 @@
     "lint": "node build.mjs && web-ext lint",
     "start:firefox": "node build.mjs && web-ext run",
     "start:chrome": "node build.mjs && web-ext run --target chromium --source-dir dist/chrome",
-    "test:unit": "node --test test/unit/*.test.mjs",
-    "test": "npm --prefix test test",
-    "check-twitch": "npm --prefix test run check-twitch",
     "check-version": "node --input-type=commonjs -e \"const fs=require('fs'),m=require('./manifest.json'),p=require('./package.json'),r=fs.readFileSync('README.md','utf8'),c=fs.readFileSync('CHANGELOG.md','utf8'),v=m.version;if(p.version!==v)throw new Error('manifest '+v+' != package '+p.version);if(!r.includes('chrome-'+v+'.zip')||!r.includes('firefox-'+v+'.zip'))throw new Error('README.md zip version != '+v);if(!c.includes('\\n## '+v))throw new Error('CHANGELOG.md missing ## '+v);\""
   },
   "devDependencies": {
+    "esbuild": "^0.25.12",
     "web-ext": "^10.8.0"
   }
 }

@@ -1,5 +1,9 @@
 // First-run page: sets expectations (the 13 to 32 hour window) and lets the
 // user add auto-save channels right away.
+import { bindChannelForm } from './channel-form.js';
+import { canEncodeAac } from '../src/media/aac-config.js';
+import { askTwitchAccess, hasTwitchAccess } from '../src/common/access.js';
+
 const api = globalThis.browser || globalThis.chrome;
 const $ = (id) => document.getElementById(id);
 
@@ -17,6 +21,10 @@ bindChannelForm({
 });
 
 (async () => {
-  $('firefoxNote').hidden = await checkAacSupport();
+  $('firefoxNote').hidden = await canEncodeAac();
 })();
 showChannels();
+hasTwitchAccess(api).then((ok) => { $('accessBanner').hidden = ok; });
+$('allowAccess').addEventListener('click', async () => {
+  if (await askTwitchAccess(api)) $('accessBanner').hidden = true;
+});

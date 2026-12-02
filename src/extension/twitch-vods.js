@@ -1,0 +1,122 @@
+// Background: which VODs of the auto-save channels may still have originals
+// to save (Twitch's API).
+import { gql as twitchGql } from '../common/twitch.js';
+import { hoursAgo, log } from './state.js';
+
+const WINDOW_HOURS = 36;      // after this, Twitch has deleted the originals
+const RETRY_MINUTES = 15;     // don't redo a VOD more often than this
+// A stream still live: Twitch keeps a muted part's original for about a day,
+// so every 2 hours is enough (and then once right after it ends). Checking
+// every run would open the Twitch tab every 20 minutes whenever one of the
+// channels is live, which with "Channels I follow" is nearly always.
+const LIVE_EVERY_MINUTES = 120;
+export const MUTE_LATE_HOURS = 12; // Twitch can still mute parts this long after a stream (results.js too)
+
+// Seconds of the VOD Twitch has muted, or null when Twitch didn't say.
+function mutedSecondsOf(v) {
+  const conn = v && v.muteInfo ? v.muteInfo.mutedSegmentConnection : undefined;
+  if (conn === undefined) return null;
+  return ((conn && conn.nodes) || []).reduce((sum, n) => sum + (Number(n && n.duration) || 0), 0);
+}
+
+async function gql(query) {
+  const r = await twitchGql(query);
+  if (!r.ok) throw new Error('Twitch answered ' + r.status);
+  return r.json();
+}
+
+const GQL_BATCH = 15;
+
+// VODs of the auto-save channels that may still have originals to save.
+// `saved` (vodId -> { segments, restorable, checkedAt }, from the extension's
+// copy of the saved list): a VOD whose restorable parts are all saved, checked
+// after its stream ended, needs no new check, even if auto-save never saw it
+// (saved while watching) or forgot it.
+export async function findWork(channels, state, force, saved = new Map()) {
+  const now = Date.now();
+  const work = [];
+  // Channels with nothing to do get one summary line, not one line each
+  // (with "Channels I follow" there can be hundreds).
+  const quiet = { none: 0, done: 0, waiting: 0 };
+  for (let start = 0; start < channels.length; start += GQL_BATCH) {
+    const batch = channels.slice(start, start + GQL_BATCH);
+    let data = null, batchErr = null;
+    try {
+      const fields = batch.map((login, idx) =>
+        `c${idx}: user(login: ${JSON.stringify(login)}) { displayName videos(first: 5, type: ARCHIVE, sort: TIME) { edges { node { id title createdAt lengthSeconds status muteInfo { mutedSegmentConnection { nodes { duration } } } } } } }`
+      ).join('\n');
+      const r = await gql(`query {\n${fields}\n}`);
+      data = r && r.data;
+    } catch (e) {
+      batchErr = e.message || String(e);
+    }
+    batch.forEach((login, idx) => {
+      const ch = state.channels[login] || (state.channels[login] = {});
+      ch.lastCheck = now;
+      if (batchErr) {
+        ch.error = batchErr;
+        log('warn', `${login}: could not list the channel's VODs on Twitch: ${ch.error} (the menu shows it; tried again next run)`);
+        return;
+      }
+      const user = data && data['c' + idx];
+      if (!user) {
+        ch.error = 'channel not found';
+        log('warn', `${login}: could not list the channel's VODs on Twitch: ${ch.error} (the menu shows it; tried again next run)`);
+        return;
+      }
+      ch.name = user.displayName || login;
+      ch.error = null;
+      const notes = [];
+      for (const { node: v } of (user.videos && user.videos.edges) || []) {
+        const live = v.status === 'RECORDING';
+        const endedAt = new Date(v.createdAt).getTime() + v.lengthSeconds * 1000;
+        const what = `VOD ${v.id} (${live ? 'still live' : 'ended ' + hoursAgo(endedAt)})`;
+        if (!live && now - endedAt > WINDOW_HOURS * 36e5) continue;
+        const rec = state.vods[v.id] || (state.vods[v.id] = { channel: login, createdAt: v.createdAt });
+        Object.assign(rec, { channel: login, createdAt: v.createdAt, title: v.title, live, endedAt: live ? null : endedAt });
+        const s = saved.get(String(v.id));
+        if (!rec.done && !live && s && s.restorable > 0 && s.segments >= s.restorable && s.checkedAt > endedAt) {
+          Object.assign(rec, { done: true, saved: s.segments, restorable: s.restorable, muted: s.muted || s.restorable, error: null });
+        }
+        if (rec.done) { notes.push(`${what}: done (${rec.saved || 0}/${rec.restorable || 0} saved)`); continue; }
+        // How much of it Twitch has muted, from Twitch's API (measured: it
+        // matches the muted parts of the VOD's playlist). It decides whether
+        // the Twitch tab is needed at all; null: not given, the tab checks.
+        const mutedSeconds = mutedSecondsOf(v);
+        rec.mutedSeconds = mutedSeconds;
+        if (mutedSeconds === 0) {
+          Object.assign(rec, { muted: 0, error: null });
+          if (!live && now - endedAt > MUTE_LATE_HOURS * 36e5) {
+            Object.assign(rec, { done: true, saved: 0, restorable: 0 });
+            notes.push(`${what}: done (nothing muted)`);
+          } else notes.push(`${what}: nothing muted yet (Twitch's API; asked again next run, no Twitch tab needed)`);
+          continue;
+        }
+        if (mutedSeconds !== null && rec.checkedMutedSeconds === mutedSeconds && !rec.error && (rec.saved || 0) >= (rec.restorable || 0) && rec.lastRun) {
+          notes.push(`${what}: no new muted part since ${hoursAgo(rec.lastRun)} (all saved)`);
+          continue;
+        }
+        // Without Twitch's mute info: a live stream every 2 hours.
+        if (!force && live && mutedSeconds === null && rec.lastRun && now - rec.lastRun < LIVE_EVERY_MINUTES * 6e4) { notes.push(`${what}: checked ${hoursAgo(rec.lastRun)}, again every ${LIVE_EVERY_MINUTES / 60} h while live`); continue; }
+        if (!force && rec.lastRun && now - rec.lastRun < RETRY_MINUTES * 6e4) { notes.push(`${what}: tried ${hoursAgo(rec.lastRun)}, again after ${RETRY_MINUTES} min`); continue; }
+        if (!force && rec.retryAfter && now < rec.retryAfter) { notes.push(`${what}: ${rec.error || 'nothing muted yet'}, checked again at ${new Date(rec.retryAfter).toLocaleTimeString()}`); continue; }
+        notes.push(`${what}: to save`);
+        work.push(v.id);
+      }
+      if (!notes.length) quiet.none++;
+      else if (notes.some((n) => /: to save$/.test(n))) log('info', `${ch.name}: ${notes.join(' · ')}`);
+      else if (notes.every((n) => /: done \(/.test(n))) quiet.done++;
+      else quiet.waiting++;
+    });
+  }
+  const parts = [];
+  if (quiet.done) parts.push(`${quiet.done} with their recent VODs done (saved, or nothing muted)`);
+  if (quiet.waiting) parts.push(`${quiet.waiting} with nothing to save right now (nothing muted yet, all saved so far, or checked a moment ago)`);
+  if (quiet.none) parts.push(`${quiet.none} with no VOD in the last ${WINDOW_HOURS} h`);
+  if (parts.length) log('info', `other channels: ${parts.join(', ')}`);
+  // Forget VODs older than Twitch's 60-day limit.
+  for (const [id, v] of Object.entries(state.vods)) {
+    if (now - new Date(v.createdAt).getTime() > 61 * 864e5) delete state.vods[id];
+  }
+  return work;
+}

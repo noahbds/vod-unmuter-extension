@@ -1,0 +1,203 @@
+// Background script (service worker in Chrome, event page in Firefox).
+//
+// Auto-save: every 20 minutes, look at the channels in the popup's auto-save
+// list (and, with "Channels I follow" on, the channels the viewer follows:
+// followed.js). For each VOD that is live or ended less than 36 hours ago
+// (Twitch deletes the originals within about a day), ask a twitch.tv tab to
+// save its muted parts: an open one, or our own background one
+// (twitch.tv/robots.txt, shown as a VOD Unmuter page: ui/work-page.js), closed
+// when done.
+//
+// The saving itself happens in the page (hook.js), because saved audio lives
+// in twitch.tv's browser storage and subscriber-only VODs need the viewer's
+// Twitch login.
+//
+// Its parts: state.js (logging, saved state), twitch-vods.js (which VODs to
+// save), tabs.js (where to run), results.js (results, badge, notifications),
+// menu-relay.js (the popup's saved-audio requests, sent to a Twitch page),
+// followed.js (the channels the viewer follows).
+// Every event listener is registered here, when the worker starts.
+import { DEFAULTS } from '../common/settings.js';
+import { api, log, session, updateState } from './state.js';
+import { findWork } from './twitch-vods.js';
+import { closeOwnTabLater, isTabStillBusy, onCloseAlarm, pickTab, sendTo, tabClosed } from './tabs.js';
+import { recordResult, refreshBadge } from './results.js';
+import { askTwitchTab } from './menu-relay.js';
+import { autoList, currentAutoList, followedIsStale, followedNeedsTab, getFollowed, refreshFollowed } from './followed.js';
+import { VU_AUTOSAVE, VU_AUTOSAVE_DONE, VU_AUTOSAVE_FINISHED, VU_AUTO_CHECK_NOW, VU_MENU } from '../common/protocol.js';
+
+const ALARM = 'vu-autosave';
+const EVERY_MINUTES = 20;
+const BUSY_MINUTES = 45;      // safety: forget a run that never reported back
+
+// ------------------------------------------------------------------ schedule
+function schedule() {
+  api.alarms.create(ALARM, { periodInMinutes: EVERY_MINUTES, delayInMinutes: 1 });
+}
+api.runtime.onInstalled.addListener((details) => {
+  schedule();
+  // First install: explain what the extension can and can't do, before
+  // anyone is disappointed by an old VOD that stays muted.
+  if (details && details.reason === 'install') api.tabs.create({ url: api.runtime.getURL('popup/welcome.html') }).catch(() => {});
+});
+api.runtime.onStartup.addListener(schedule);
+api.alarms.onAlarm.addListener((alarm) => { if (alarm.name === ALARM) check(false); });
+api.alarms.onAlarm.addListener(onCloseAlarm);
+
+// ------------------------------------------------------------------ check
+async function check(force) {
+  const settings = await api.storage.sync.get(DEFAULTS);
+  if (!settings.saveAudio || (!settings.autoChannels.length && !settings.autoFollowed)) {
+    if (force) log('info', `auto-save: nothing to do: ${!settings.saveAudio ? 'saving is off in the menu' : 'no channel in the auto-save list'}`);
+    return { ok: true, work: 0 };
+  }
+
+  const { autoBusyUntil } = await session.get({ autoBusyUntil: 0 });
+  if (autoBusyUntil > Date.now()) {
+    if (await isTabStillBusy()) {
+      if (force) await session.set({ autoQueued: true });
+      log('info', `auto-save: skipped, the previous run is still going (given up at ${new Date(autoBusyUntil).toLocaleTimeString()} if it never reports back)${force ? '; queued a follow-up check right after it finishes' : ''}`);
+      return { ok: false, busy: true, queued: !!force };
+    }
+    log('info', 'auto-save: clearing stale busy lock (no Twitch tab is running an auto-save)');
+    await session.set({ autoBusyUntil: 0 });
+    await updateState((s) => { for (const v of Object.values(s.vods || {})) v.running = false; });
+  }
+  await session.set({ autoQueued: false });
+
+  // The channels the viewer follows: read again every few hours, in a Twitch
+  // page that is there anyway (followed.js followedNeedsTab).
+  let picked = null;
+  let followed = settings.autoFollowed ? await getFollowed() : null;
+  let followedLater = false;
+  if (followed && followedIsStale(followed, force)) {
+    picked = await pickTab({ open: settings.autoOpenTab && followedNeedsTab(followed, force) });
+    if (picked && !picked.noAccess) followed = await refreshFollowed(picked);
+    else if (!picked && !followedNeedsTab(followed, force)) {
+      followedLater = true;
+      log('info', 'channels you follow: due for a re-read, done next time a Twitch tab is open (a tab is opened for it only after 24 h)');
+    }
+    else log('info', `auto-save: the channels you follow can't be read now: ${picked ? 'the extension isn\'t allowed on twitch.tv' : 'no Twitch page available'}`);
+  }
+  const channels = autoList(settings, followed);
+  if (!channels.length) {
+    if (picked && picked.opened) closeOwnTabLater(0);
+    log('info', 'auto-save: nothing to do: no channel in the auto-save list' + (followed ? ' and no followed channel known' : ''));
+    return { ok: true, work: 0 };
+  }
+  log('info', `auto-save run (${force ? 'asked now' : `every ${EVERY_MINUTES} min`}): looking at ${channels.length} channel(s)` +
+    (followed ? ` (${settings.autoChannels.length} added by hand, ${(followed.logins || []).length} followed)` : '') +
+    `: ${channels.length > 30 ? channels.slice(0, 30).join(', ') + ', …' : channels.join(', ')}`);
+
+  // What's already saved (the extension's copy of the saved list).
+  const { savedCache } = await api.storage.local.get({ savedCache: null });
+  const saved = new Map(((savedCache && savedCache.vods) || []).filter((v) => v.vodId).map((v) => [String(v.vodId), v]));
+  let work = [];
+  const titles = {};
+  const meta = {};
+  await updateState(async (state) => {
+    work = await findWork(channels, state, force, saved);
+    for (const id of work) {
+      const rec = state.vods[id];
+      if (!rec) continue;
+      if (rec.title) titles[id] = rec.title;
+      meta[id] = { title: rec.title || '', channel: rec.channel || '', streamedAt: rec.createdAt ? new Date(rec.createdAt).getTime() : null };
+    }
+    state.lastRun = Date.now();
+    state.note = '';
+  });
+  if (!work.length) {
+    if (picked && picked.opened) closeOwnTabLater(0);
+    log('info', 'auto-save: nothing to save now');
+    return { ok: true, work: 0 };
+  }
+
+  if (!picked) picked = await pickTab({ open: settings.autoOpenTab });
+  if (picked && picked.noAccess) {
+    log('warn', `auto-save: ${work.length} VOD(s) to save, waiting: the extension isn't allowed on twitch.tv (Firefox: open the menu and click Allow)`);
+    await updateState((state) => { state.note = 'The extension isn\'t allowed on twitch.tv: click Allow at the top of this menu'; });
+    return { ok: false, noAccess: true };
+  }
+  if (!picked) {
+    log('info', `auto-save: ${work.length} VOD(s) to save, waiting: no www.twitch.tv tab is open and "Open a Twitch tab if needed" is off in the menu`);
+    await updateState((state) => { state.note = 'Waiting for a Twitch tab to be open'; });
+    return { ok: false, noTab: true };
+  }
+  // The followed list was due but not worth a tab of its own: read it now
+  // that there is one (used from the next run).
+  if (followedLater) await refreshFollowed(picked);
+  const where = `tab ${picked.tab.id}`;
+  log('info', `auto-save: saving ${work.length} VOD(s) (${work.join(', ')}) in ` + (picked.opened
+    ? `our background tab (${where}, twitch.tv/robots.txt, closed when done)`
+    : `an open Twitch tab (${where}, ${picked.tab.active ? 'the one you are looking at' : 'not the one you are looking at'})`));
+  await updateState((state) => { for (const id of work) if (state.vods[id]) state.vods[id].running = true; });
+  await session.set({ autoBusyUntil: Date.now() + BUSY_MINUTES * 6e4, autoTab: picked.tab.id });
+  const reply = await sendTo(picked, { vu: VU_AUTOSAVE, vodIds: work, titles, meta });
+  if (!reply || !reply.accepted) {
+    log('warn', `auto-save: ${where} ${reply && reply.busy ? 'is still busy with an earlier run' : 'did not answer for 10 s (its page may not have loaded)'}: tried again next run`);
+    await session.set({ autoBusyUntil: 0, autoTab: null });
+    await updateState((s) => {
+      for (const id of work) if (s.vods[id]) s.vods[id].running = false;
+      s.note = reply && reply.busy ? '' : 'Could not reach the Twitch tab';
+    });
+    return { ok: false };
+  }
+  return { ok: true, work: work.length };
+}
+
+api.storage.onChanged.addListener(async (changes, area) => {
+  if (changes.autoState) refreshBadge();
+  // A channel was removed from auto-save (or unfollowed): forget its VODs
+  // and their errors.
+  if ((area === 'sync' && (changes.autoChannels || changes.autoFollowed)) || (area === 'local' && changes.followedChannels)) {
+    const list = await currentAutoList();
+    updateState((state) => {
+      const gone = Object.keys(state.channels).filter((c) => !list.includes(c));
+      if (gone.length) log('info', `removed from auto-save: ${gone.join(', ')} (their errors are forgotten; saved audio stays)`);
+      for (const c of Object.keys(state.channels)) if (!list.includes(c)) delete state.channels[c];
+      // Its VODs are forgotten too, except finished ones (small, dropped after
+      // 61 days): re-adding the channel, or turning "Channels I follow" off
+      // and on, then doesn't check them all again.
+      for (const [id, v] of Object.entries(state.vods)) if (v.channel && !list.includes(v.channel) && !v.done) delete state.vods[id];
+      if (!list.length) state.note = '';
+    }).then(refreshBadge);
+  }
+  // "Channels I follow" turned on: read the list and save now.
+  if (area === 'sync' && changes.autoFollowed && changes.autoFollowed.newValue) check(true);
+});
+api.runtime.onStartup.addListener(refreshBadge);
+
+async function finished(sender) {
+  const { autoQueued } = await session.get({ autoQueued: false });
+  await session.set({ autoBusyUntil: 0, autoQueued: false, autoTab: null });
+  if (autoQueued) {
+    log('info', 'auto-save run finished; running the queued follow-up check now');
+    const res = await check(true);
+    if (res && res.work > 0) return;
+  }
+  const { ownTab } = await session.get({ ownTab: null });
+  const ours = !!(sender && sender.tab && sender.tab.id === ownTab);
+  log('info', `auto-save run finished${ours ? '; closing the background tab' : ''}`);
+  if (ours) closeOwnTabLater(3); // its page says "All done" for a moment
+}
+
+api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (!msg) return undefined;
+  if (msg.vu === VU_AUTOSAVE_DONE) { recordResult(msg.result); return undefined; }
+  if (msg.vu === VU_AUTOSAVE_FINISHED) { finished(sender); return undefined; }
+  if (msg.vu === VU_AUTO_CHECK_NOW) { check(true).then(sendResponse); return true; }
+  // The popup: saved audio (it lives in twitch.tv's storage: a Twitch tab answers).
+  if (msg.vu === VU_MENU && msg.request) { askTwitchTab(msg.request, msg.open !== false).then(sendResponse); return true; }
+  return undefined;
+});
+
+// The tab running an auto-save was closed: that run is over (the VODs it
+// didn't get to are tried again next run), so the badge stops saying "…".
+api.tabs.onRemoved.addListener((tabId) => {
+  tabClosed(tabId).then(async (wasRunning) => {
+    if (!wasRunning) return;
+    log('info', `auto-save: its Twitch tab (${tabId}) was closed; the rest is tried again next run`);
+    await updateState((s) => { for (const v of Object.values(s.vods || {})) v.running = false; });
+    refreshBadge();
+  }).catch(() => {});
+});

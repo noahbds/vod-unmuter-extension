@@ -12,6 +12,11 @@
     <button type="button" id="statusDot" class="status-dot" data-goto="help" title="Checking…" aria-label="Status: checking"></button>
   </header>
 
+  <div id="accessBanner" class="access" hidden>
+    <span><strong>Firefox doesn't let the extension run on twitch.tv.</strong> Nothing works until you allow it.</span>
+    <button type="button" id="allowAccess">Allow</button>
+  </div>
+
   <nav role="tablist" aria-label="Sections">
     <button type="button" role="tab" id="tab-settings" aria-controls="panel-settings" data-tab="settings">Settings</button>
     <button type="button" role="tab" id="tab-auto" aria-controls="panel-auto" data-tab="auto">Auto-save</button>
@@ -98,12 +103,20 @@
     <p id="channelError" class="error" hidden></p>
     <div id="suggest" class="suggest" data-needs="saveAudio" hidden></div>
     <div id="channels" class="list" data-needs="saveAudio"></div>
+    <details id="followedBox" class="followed" data-needs="saveAudio" hidden>
+      <summary id="followedSummary"></summary>
+      <div id="followedList" class="list"></div>
+    </details>
     <p id="autoNote" class="note" hidden></p>
     <div class="row-actions" data-needs="saveAudio">
       <small class="muted">Checked every 20 minutes</small>
       <button type="button" id="checkNow">Check now</button>
     </div>
     <h2 data-needs="saveAudio">Options</h2>
+    <label class="row" data-needs="saveAudio" title="Reads the channels you follow with your Twitch login (it only goes to Twitch), every few hours">
+      <span><strong>Channels I follow</strong><small>Also auto-save every channel you follow on Twitch</small></span>
+      <input type="checkbox" id="autoFollowed">
+    </label>
     <label class="row" data-needs="saveAudio" title="When no Twitch tab is open, briefly open twitch.tv/robots.txt in the background to save">
       <span><strong>Open a Twitch tab if needed</strong></span>
       <input type="checkbox" id="autoOpenTab">
@@ -144,7 +157,6 @@
     </ul>
   </section>
 
-  <script src="channel-form.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

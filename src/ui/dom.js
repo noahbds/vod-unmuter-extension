@@ -1,4 +1,8 @@
-// UI module (page MAIN world): see src/ui.js. Pure formatting and DOM helpers.
+// UI module (page MAIN world): see src/ui/entry.js. Pure formatting and DOM helpers.
+
+import { h, mb } from '../common/dom.js';
+
+export { h, mb };
 
 export function currentVodId(loc) {
   const l = loc || (typeof location !== 'undefined' ? location : null);
@@ -14,22 +18,6 @@ export function currentVodId(loc) {
 export function cleanVodTitle(rawTitle) {
   const t = String(rawTitle || '').replace(/\s*-\s*Twitch\s*$/i, '').trim();
   return t && t.toLowerCase() !== 'twitch' ? t : '';
-}
-
-export function h(tag, attrs, ...children) {
-  const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs || {})) {
-    if (v == null || v === false) continue;
-    if (k === 'class') el.className = v;
-    else if (k === 'style') el.style.cssText = v;
-    else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
-    else el.setAttribute(k, v);
-  }
-  for (const c of children.flat(Infinity)) {
-    if (c == null || c === false) continue;
-    el.append(c instanceof Node ? c : document.createTextNode(String(c)));
-  }
-  return el;
 }
 
 export function speakerIcon(on) {
@@ -65,7 +53,6 @@ export function span(s) {
   if (s < 3600) return `${Math.floor(s / 60)}m ${pad(s % 60)}s`;
   return `${Math.floor(s / 3600)}h ${pad((s % 3600) / 60)}m`;
 }
-export const mb = (bytes) => `${(bytes / 1e6).toFixed(bytes < 1e7 ? 1 : 0)} MB`;
 export const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 export function agoText(ms) {
@@ -185,3 +172,10 @@ export const UI_CSS = `
   }
   .vu-toast .vu-link { margin-top: 0; font-weight: 600; }
 `;
+
+// Twitch's video player on this page (the one with a seek bar, if several).
+export function findPlayer() {
+  const players = document.querySelectorAll('[data-a-target="video-player"]');
+  for (const p of players) if (p.querySelector('.seekbar-bar')) return p;
+  return players[0] || null;
+}

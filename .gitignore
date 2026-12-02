@@ -9,9 +9,6 @@ web-ext-artifacts/
 # Dependencies
 node_modules/
 
-# Local only: browser tests use live Twitch VODs (see README "Testing")
-/test
-
 # OS and editor files
 .DS_Store
 Thumbs.db

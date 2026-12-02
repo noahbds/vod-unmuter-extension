@@ -1,10 +1,12 @@
-// Hook module (page and player worker): see src/hook.js.
+// Hook module (page and player worker): see src/hook/core.js.
 
+import { scope } from './scope.js';
 import { CHANNEL } from './constants.js';
+import { defaultSettings } from '../common/settings.js';
 
 // State shared by every part of the hook, one copy per hook instance (the
-// page, and each player worker). `scope` is installUnmuteHook's argument:
-// `self` in the player worker, `window` in the page (see src/hook.js).
+// page, and each player worker). `scope` (shared/scope.js) is
+// `self` in the player worker, `window` in the page.
 
 export const IS_PAGE = typeof scope.document !== 'undefined'; // vs. the player worker
 export const WHERE = IS_PAGE ? 'page' : 'player';
@@ -23,7 +25,7 @@ try { ORIGIN = scope.location.origin; } catch (e) { /* ignore */ }
 export const RESTRICTED = /^https:\/\/(player|m)\.twitch\.tv$/.test(ORIGIN);
 
 export const realFetch = scope.fetch;
-export let settings = { enabled: true, saveAudio: true, saveMode: 'whole', keepDays: 60, saveQuality: 'high', maxStorageMB: 1000, debug: false, skipMuted: false };
+export let settings = defaultSettings();
 // "whole": save every muted part. "unplayed": save the parts not watched
 // yet, and drop a part's saved copy once it has been watched through.
 // (Older versions had "watched"; it now means "unplayed".)

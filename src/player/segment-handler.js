@@ -1,5 +1,6 @@
-// Hook module (page and player worker): see src/hook.js.
+// Hook module (page and player worker): see src/hook/core.js.
 
+import { scope } from '../shared/scope.js';
 import { fileLabel, isMiss, jobName, notAhead, partName, prettyQuality, requestFor, SUFFIXES } from '../shared/constants.js';
 import { known, realFetch, saveMode, savingOn, segments } from '../shared/state.js';
 import { describeArg, log } from '../shared/logger.js';
@@ -9,9 +10,10 @@ import { adtsToMp4Audio, extractMp4Audio, mp4AudioToAdts, spliceMp4Audio } from 
 import { markMissing } from '../storage/gone-cache.js';
 import { loadRecord, loadSaved, recordToFrames } from '../storage/saved-audio.js';
 import { donorSources, donorUrlFor, loadInit, probe } from '../recovery/probe-resolver.js';
-import { jobOf, jobs, noteActivity, scheduleResult } from '../recovery/recovery-state.js';
+import { jobOf, jobs, noteActivity } from '../recovery/recovery-state.js';
+import { scheduleResult } from '../recovery/ui-report.js';
 import { retryUnknown } from '../recovery/scan-scheduler.js';
-import { saveFromBytes } from '../recovery/save-compress-jobs.js';
+import { saveFromBytes } from '../recovery/save-jobs.js';
 import { handleOther } from './playlist-handler.js';
 
 // ------------------------------------------------------------ segments

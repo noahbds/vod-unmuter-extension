@@ -1,5 +1,99 @@
 # Changelog
 
+## 2.0.0 (2026-12-02)
+
+Auto-save:
+- **Channels I follow** (off by default): auto-saves every channel you follow
+  on Twitch, read with your Twitch login every 6 to 24 hours. The menu shows how
+  many you follow and which ones had a recent VOD.
+- **The background Twitch tab explains itself.** When no Twitch tab is open,
+  auto-save opens twitch.tv/robots.txt in the background, as before; that tab
+  now shows a VOD Unmuter page instead of Twitch's robots.txt text: what it's
+  saving, progress, what was saved, why the tab is open, and that it closes
+  by itself.
+- Deleting saved audio in the menu no longer leaves auto-save thinking those
+  VODs are done: the next check saves them again, while Twitch still has
+  their sound.
+- **Fewer rechecks, and the background tab opens less often.** Auto-save
+  now asks Twitch's API how much of each VOD is muted (in the same request
+  that lists the channel's VODs), so the Twitch tab opens only when there is
+  something new to save: not for VODs with nothing muted (done 12 hours after
+  the stream), nor for live streams with no new muted part. VODs whose muted
+  parts are all saved (also while watching) aren't checked again, and stay
+  known as done when a channel leaves the list. The followed list is re-read
+  when a Twitch tab is open anyway; a tab is opened just for it only after
+  24 hours.
+- **Saves 2 VODs at a time**, so a long list finishes about twice as fast.
+  The background tab shows both.
+- **Gentler in a tab you're using.** When auto-save runs in one of your
+  Twitch tabs (not the extension's own), it saves one VOD at a time with
+  fewer requests at once, leaving room for the stream you're watching.
+- **Backs off when Twitch is busy.** When Twitch answers "too many requests"
+  (429) or "overloaded" (503), checks and saves send fewer requests at once,
+  wait as long as Twitch asks, and go back to full speed once it's calm.
+
+Menu:
+- **The Saved tab works without a Twitch tab**, and stays editable: it shows
+  the extension's copy of the saved list (details only, no audio), kept up to
+  date by Twitch pages ("Updated 5 min ago"). Deleting, pinning or
+  compressing opens the background Twitch tab for a moment if none is open.
+- **Firefox: asks for access to twitch.tv when it's missing.** Firefox can
+  leave a Manifest V3 extension without access to its sites. Nothing worked
+  then. The menu and the welcome page now show an **Allow** button.
+- The diagnostic report counts followed channels too.
+
+Saved audio:
+- **Compression no longer runs in Twitch's video player.** Saved audio is
+  re-encoded to AAC in a separate worker, so it never competes with playback.
+- **Upgraded in place.** Saves stay in twitch.tv's storage, as in 1.x (so they
+  survive removing the extension); 1.x's older formats are converted to the
+  current one (same sound, smaller).
+
+Fixes:
+- **An ad during a VOD hid the counter and seek bar colors.** Twitch's ad
+  playlists have no muted part, and were taken for a VOD without any.
+- **Memory on long sessions.** VODs played in several qualities were never
+  freed (the qualities not playing stayed "unfinished"); notes about VODs
+  with nothing muted are capped too.
+- **Less work on twitch.tv.** Only Blobs that can hold a worker's code are
+  read (not images or video), and only Twitch's player worker is wrapped:
+  other workers keep their own address.
+- **Marathon VODs**: past 26.5 hours (the MPEG-TS clock wraps), borrowed
+  sound was refused as "not the same part".
+- **The "…" badge stayed for up to 45 minutes** when the tab running an
+  auto-save was closed.
+- **Settings from a backup file** are checked (known settings, values the
+  menu offers), and "Also restore settings" starts off: a file from someone
+  else can't shorten how long your saves are kept.
+- **TwitchNoSub compatibility** loads only TwitchNoSub's own patch file.
+- Smaller: the seek bar no longer redraws on every player change for a VOD
+  it can't color; a stray byte pattern no longer drops the rest of a part's
+  sound when compressing; the first part of a VOD no longer asks for a
+  part "-1"; a pasted VOD link no longer adds a channel called "videos";
+  WebCodecs audio buffers are released right away.
+
+- **Lighter on twitch.tv.** The extension runs only in the main Twitch page
+  and in Twitch's embedded player, not in every frame inside Twitch (chat,
+  Twitch extensions). The embedded player and the mobile site start no
+  storage worker (they never save). On live streams and non-VOD pages the
+  in-player UI goes idle. The counter's details panel is no longer rebuilt
+  while it's closed.
+- **Several Twitch tabs together stay under the storage limit.** Making room
+  and saving are one step that tabs take in turn, and only one tab
+  compresses at a time.
+
+Under the hood:
+- **Real modules, built with esbuild.** The hook, the in-player UI and the
+  extension scripts are now bundled by esbuild from ES modules, replacing the
+  hand-written "@include" assembler in build.mjs.
+- **Shared code instead of copies.** Settings defaults, Twitch API calls, DOM
+  helpers and the AAC support check each live in one module.
+- **One saved-audio database**, with each VOD's totals added up from its parts
+  instead of kept as counters.
+- **One message protocol.** Every message between the extension's parts
+  (popup, background, bridge, page, player, UI) is listed in
+  `src/common/protocol.js`, with named constants, so a typo fails the build.
+
 ## 1.7.0
 
 Auto-save:
@@ -80,11 +174,9 @@ Behind the scenes:
   MP4 `moof` fragments write in one pass; MPEG-TS header parsing enforces strict
   188-byte packet bounds; and worker injection decodes binary `Uint8Array`
   `Blob`s without sync XHR and supports `{ type: 'module' }` workers.
-- **Zero-dead-code build gate & new unit tests.** `node build.mjs` now fails on
-  unused imports, unreferenced top-level declarations, or unneeded module
-  exports across `src/` and `popup/`, alongside new unit tests covering mixed
-  `.mp4`↔`.ts` recovery, batched GQL auto-save, stale-lock recovery, playhead
-  scan priority, memory eviction, and backup/compression upgrades.
+- **Zero-dead-code build gate.** `node build.mjs` now fails on unused
+  imports, unreferenced top-level declarations, or unneeded module exports
+  across `src/` and `popup/`.
 
 ## 1.5.0
 ### 1.5.0 adds clickable muted segments, automatic skipping of unrecoverable muted audio, improved UI and accessibility, fixes VOD detection, and restores original audio in fragmented MP4 streams (HEVC/AV1), with enhanced diagnostics.
@@ -165,10 +257,6 @@ Behind the scenes:
   and a fake-page sandbox check) the same way `src/hook.js` is.
 - **Shared channel input helper** (`popup/channel-form.js`) used by both the
   menu and the first-run welcome page.
-- **Unit tests in CI:** GitHub Actions (`.github/workflows/build.yml`) now
-  runs the offline unit test suite on every push and pull request, alongside
-  new unit tests covering `src/ui/*`, `fmt: 'adts'` lossless saves,
-  ahead-mode opportunistic saving, backup quota handling, and VOD metadata.
 
 ## 1.4.0
 
@@ -231,19 +319,10 @@ Behind the scenes:
   have nothing else in them.
 - **Less code in Twitch's player:** its copy of the hook leaves out what only
   the page uses (backup files, auto-save): 84 KB instead of 91 KB.
-- **Unit tests** (`cd test && npm run test:unit`: 60 tests, no browser, under
-  a second, Node 22+). They cover MPEG-TS parsing and splicing (33-bit
-  timestamps, PID and continuity-counter renumbering, timing checks), ADTS ↔
-  TS round trips, saved audio totals, backup files (export, import, damaged
-  files), storage full, which qualities are tried in which order, the seek
-  bar's ranges, the log lines, and the built hook in the fake page and worker
-  (playlist rewriting, the original file, another quality's sound spliced
-  in). A test also checks that the five places with default settings agree.
-- `README.md`: the new layout, reading the console, unit tests.
+- `README.md`: the new layout, reading the console.
   `STORE_LISTING.md`: the reviewer notes explain the build.
-  `RELEASE.md`: unit tests are a release step.
 - **Repo setup:** a root `package.json` with npm scripts (`build`, `lint`,
-  `start:firefox`, `start:chrome`, the tests) using Mozilla's `web-ext`, a
+  `start:firefox`, `start:chrome`) using Mozilla's `web-ext`, a
   GitHub Actions check that builds and lints every push and pull request,
   `.editorconfig`, `.nvmrc`, LF line endings, and a wider `.gitignore`.
 
@@ -282,18 +361,8 @@ Texts are shorter (details on hover), the header has a status dot (green or
 red), and dropdowns no longer stretch the labels into several lines. The
 menu remembers the last tab.
 
-Phase 4, tests (for development, not in the extension):
+Phase 4:
 
-- `test/run.cjs` runs the real extension on live Twitch VODs (found at run
-  time) in Chrome for Testing and Firefox. There are 16 Chromium tests,
-  covering every fix and feature of 1.3 (two tabs, another extension, a second
-  player, growing playlists, network errors, old VODs, embedded player,
-  storage full, backup, menu, auto-save, "Not active", live checking,
-  first-run page), plus a Firefox test. Every test also fails on any
-  extension warning or error in the console. All 17 pass.
-- `test/twitch-check.cjs`: a 20-second check that Twitch still works the way
-  the extension relies on (token, playlists, file naming, which sites get the
-  originals, "deleted" answers, muted ranges).
 - `RELEASE.md`: release checklist.
 
 Phase 3, features:

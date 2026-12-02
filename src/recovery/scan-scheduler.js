@@ -1,14 +1,16 @@
-// Hook module (page and player worker): see src/hook.js.
+// Hook module (page and player worker): see src/hook/core.js.
 
 import { fmtTime, jobName, MAX_PARALLEL, partName, SAMPLE_SIZE, SKIP_REST_AFTER_H, stretches } from '../shared/constants.js';
 import { saveMode, settings } from '../shared/state.js';
 import { log, logGroup } from '../shared/logger.js';
-import { vodInfo } from '../storage/idb.js';
+import { vodInfo } from '../storage/records.js';
 import { flushGone, loadGone } from '../storage/gone-cache.js';
 import { listSaved, loadSavedNums, updateVodInfo } from '../storage/saved-audio.js';
 import { describeChecks, resolveSegment, setResult } from './probe-resolver.js';
-import { describe, isCurrent, jobs, sendResult, sendState, throttledProgress } from './recovery-state.js';
-import { dropBehind, maybeSaveAll, scheduleCompress } from './save-compress-jobs.js';
+import { isCurrent, jobs } from './recovery-state.js';
+import { describe, sendResult, sendState, throttledProgress } from './ui-report.js';
+import { dropBehind, maybeSaveAll } from './save-jobs.js';
+import { scheduleCompress } from './compress-jobs.js';
 
 // Once a VOD is checked, its saved record learns how much of it was muted
 // and could be restored (plus its Twitch id and title when known), so the menu

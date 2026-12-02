@@ -1,45 +1,18 @@
-// Hook module (page and player worker): see src/hook.js.
+// Used by the storage worker (src/store/compress-db.js), which compresses
+// saved audio. No state but a cache of measured encoder delays.
 
-import { log } from '../shared/logger.js';
+import { scope } from '../shared/scope.js';
+import { pickAacConfig } from './aac-config.js';
+export { KBPS } from './aac-config.js';
 import { concat, wrapAdts } from './adts-muxer.js';
 
-async function pipeBytes(bytes, stream) {
-  return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer());
-}
-export async function deflate(bytes) {
-  try { return { data: await pipeBytes(bytes, new CompressionStream('deflate-raw')), packed: true }; }
-  catch (e) { return { data: bytes, packed: false }; }
-}
-export const inflate = (bytes) => pipeBytes(bytes, new DecompressionStream('deflate-raw'));
 
 // ---- re-encoding (saving step 2, "High" / "Small" quality) --------------
 // Uses WebCodecs. Each segment is encoded with the end of the previous
 // segment in front of it and then cut exactly at its own start: AAC
 // encoders add ~44 ms of silence at the start of every encode, which
 // would otherwise leave a gap every 10 seconds.
-export const KBPS = { high: 96, small: 64 };
 const delays = new Map(); // "rate|channels|kbps" -> encoder delay in samples, or null
-const codecsAvailable = () => typeof scope.AudioEncoder === 'function' && typeof scope.AudioDecoder === 'function';
-
-// Picks 'adts' AAC output when supported, else raw 'aac' output (wrapped with
-// 7-byte ADTS headers in encodePcm). Returns { cfg, raw } or null.
-export async function pickAacConfig(sampleRate, channels, kbps) {
-  if (!codecsAvailable()) return null;
-  const base = { codec: 'mp4a.40.2', sampleRate, numberOfChannels: channels, bitrate: kbps * 1000 };
-  for (const [cfg, raw] of [[Object.assign({}, base, { aac: { format: 'adts' } }), false], [base, true]]) {
-    try {
-      if ((await scope.AudioEncoder.isConfigSupported(cfg)).supported) return { cfg, raw };
-    } catch (e) { /* try next */ }
-  }
-  return null;
-}
-
-// Can this browser make AAC at all? (Firefox can't.) Told to the UI, so it
-// doesn't promise compressed saves that won't happen.
-export let aacSupported = null;
-(async () => {
-  try { aacSupported = !!(await pickAacConfig(48000, 2, 96)); } catch (e) { aacSupported = false; }
-})();
 
 export async function decodeFrames(frames, info) {
   const out = Array.from({ length: info.channels }, () => []);
@@ -59,8 +32,7 @@ export async function decodeFrames(frames, info) {
   frames.forEach((f, i) => dec.decode(new scope.EncodedAudioChunk({
     type: 'key', timestamp: Math.round((i * 1024 * 1e6) / info.sampleRate), data: f,
   })));
-  await dec.flush();
-  dec.close();
+  try { await dec.flush(); } finally { try { dec.close(); } catch (e) { /* already closed */ } }
   if (failed) throw failed;
   return out.map((parts) => {
     const ch = new Float32Array(parts.reduce((n, b) => n + b.length, 0));
@@ -89,15 +61,22 @@ async function encodePcm(chans, info, kbps) {
   const n = chans[0].length;
   const planar = new Float32Array(n * info.channels);
   chans.forEach((c, i) => planar.set(c, i * n));
-  enc.encode(new scope.AudioData({ format: 'f32-planar', sampleRate: info.sampleRate, numberOfFrames: n, numberOfChannels: info.channels, timestamp: 0, data: planar }));
-  await enc.flush();
-  enc.close();
+  // AudioData holds native memory until closed (Chrome warns otherwise).
+  const data = new scope.AudioData({ format: 'f32-planar', sampleRate: info.sampleRate, numberOfFrames: n, numberOfChannels: info.channels, timestamp: 0, data: planar });
+  try {
+    enc.encode(data);
+    await enc.flush();
+  } finally {
+    data.close();
+    try { enc.close(); } catch (e) { /* already closed */ }
+  }
   if (failed) throw failed;
   return frames;
 }
 
 // The encoder's start-up delay differs between systems (2112 samples on
 // macOS): measure it once by encoding noise and finding where it lands.
+// null: this browser has no AAC encoder (Firefox).
 export async function encoderDelay(info, kbps) {
   const key = info.sampleRate + '|' + info.channels + '|' + kbps;
   if (delays.has(key)) return delays.get(key);
@@ -129,7 +108,6 @@ export async function encoderDelay(info, kbps) {
     }
   } catch (e) { delay = null; }
   delays.set(key, delay);
-  if (delay === null) log('info', 'this browser has no AAC encoder: saved audio stays lossless (1.1 to 2.4 MB per muted minute)');
   return delay;
 }
 
