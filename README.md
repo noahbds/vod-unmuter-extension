@@ -163,6 +163,7 @@ Click the extension's icon in the toolbar.
 | **Storage limit** | 1 GB | 250 MB to 5 GB, or no limit. When full, the oldest saved VODs are deleted first |
 | **Delete saved audio after** | 60 days | 7 days, 30 days, 60 days, 6 months or never. Twitch keeps VODs at most 60 days |
 | **Auto-save channels** | none | Channels whose new VODs are saved without playing them. See [below](#auto-save-channels) |
+| **Channels I follow** | Off | Also auto-saves every channel you follow on Twitch. See [below](#auto-save-channels) |
 | **Open a Twitch tab if needed** | On | Lets auto-save open a small background Twitch tab when none is open |
 
 ---
@@ -247,9 +248,9 @@ on this computer only.
   channel**). Each one says how much is saved and why the rest isn't (e.g.
   "94 / 108 parts saved · 14 deleted by Twitch before saving"), with buttons
   to **📌 pin** it (never deleted automatically), **⤓ export** it, or **✕**
-  delete it. **Delete all** and **Back up…** are at the top. With no Twitch
-  tab open, the extension opens `twitch.tv/robots.txt` (a tiny text page) in
-  the background for it, and closes it a minute later.
+  delete it. **Delete all** and **Back up…** are at the top. It works with
+  no Twitch tab open: the extension reads it through a hidden twitch.tv page
+  (see *Where it runs* below). No tab opens.
 - Saves older than your **Delete saved audio after** setting are removed
   automatically.
 
@@ -281,12 +282,24 @@ ended less than 36 hours ago**, and saves their muted parts without you
 playing them. Live streams are included because Twitch mutes them while
 they're still live; they're re-checked until they end.
 
-- **Where it runs:** in an open Twitch tab, because Twitch only gives the
-  original files to www.twitch.tv pages and subscriber-only VODs need your
-  Twitch login. If no
-  Twitch tab is open, it opens `twitch.tv/robots.txt` (a tiny text page) in the
-  background and closes it when done. Turn off *Open a Twitch tab if needed*
-  to only use tabs you already have open.
+- **Where it runs:** in a hidden twitch.tv page (`twitch.tv/robots.txt`, a
+  tiny text page) inside the extension: a frame in its background page in
+  Firefox, an offscreen document in Chrome. It has to be a www.twitch.tv page,
+  because Twitch only gives the original files to those and saved audio lives
+  in twitch.tv's storage. No tab opens, and it closes a minute after its last
+  job. Twitch forbids framing that page, so the extension removes that one
+  header for that one address, and only for its own requests. If the hidden
+  page can't be used, a Twitch tab is used instead (*Open a Twitch tab if
+  needed* lets it open one).
+- **Firefox: "Allow" button.** Firefox lets you refuse or take back the
+  extension's access to twitch.tv. Without it nothing works, so the menu shows
+  an **Allow** button at the top until access is given.
+- **Channels I follow** (off by default): also auto-saves every channel you
+  follow on Twitch. The list is read with your Twitch login in a Twitch tab,
+  every 6 hours (and on **Check now**, at most every 5 minutes), and kept in
+  the extension's storage on this device. Unfollowed channels are dropped at
+  the next read. The popup shows how many you follow and the ones with a
+  recent VOD. Channels you added by hand stay in their own list.
 - **Subscriber-only VODs:** saved if you're logged in to Twitch in this
   browser with a subscribed account, the same way the player gets access.
   Without a subscription, they're saved if
@@ -421,7 +434,9 @@ and another browser extension saves recovered parts as files
 - Its only network requests go to Twitch: the same servers the player already
   uses for the VOD's video files, and Twitch's API to list a channel's VODs.
 - For subscriber-only VODs, auto-save asks Twitch for access with your
-  existing Twitch login, exactly as the player does. The login is read in the
+  existing Twitch login, exactly as the player does. With *Channels I
+  follow* on, the same login is used to read the list of channels you
+  follow. The login is read in the
   Twitch page and only ever sent to Twitch. If TwitchNoSub is installed,
   auto-save runs TwitchNoSub's own code for those VODs; it only talks to
   Twitch too.

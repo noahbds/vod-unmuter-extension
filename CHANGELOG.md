@@ -4,14 +4,28 @@
 
 In progress (see PLAN-2.0.md).
 
+Auto-save:
+- **Channels I follow** (off by default): auto-saves every channel you follow
+  on Twitch, read with your Twitch login every 6 hours. The menu shows how
+  many you follow and which ones had a recent VOD.
+
 Saved audio:
 - **Compression no longer runs in Twitch's video player.** Saved audio is
   re-encoded to AAC in a separate worker, so it never competes with playback.
 - **Saves still survive removing the extension.** They stay in twitch.tv's
   storage, as in 1.x, and are upgraded in place: 1.x's older formats are
   converted to the current one (same sound, smaller).
-- **The menu's saved list works without a Twitch tab**: it opens
-  twitch.tv/robots.txt in the background for a moment when none is open.
+- **No more background twitch.tv/robots.txt tabs.** Auto-save, the menu's
+  saved list and the follows read run in a hidden twitch.tv page: a frame in
+  the background page (Firefox) or an offscreen document (Chrome). It shares
+  twitch.tv's storage. New permissions, with no install warning:
+  `declarativeNetRequestWithHostAccess` (to allow framing that one page) and,
+  in Chrome only, `offscreen`.
+- **Firefox: asks for access to twitch.tv when it's missing.** Firefox can
+  leave a Manifest V3 extension without its host permissions. Nothing worked
+  then, and the menu opened a new robots.txt tab every time. The menu and the
+  welcome page now show an **Allow** button, and nothing is opened without
+  access.
 - **Backs off when Twitch is busy.** When Twitch answers "too many requests"
   (429) or "overloaded" (503), checks and saves send fewer requests at once,
   wait as long as Twitch asks, and go back to full speed once it's calm.

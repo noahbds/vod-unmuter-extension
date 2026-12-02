@@ -26,7 +26,7 @@ FEATURES
 • Fast: an estimate within seconds, then every muted part is checked. VODs whose sound Twitch deleted long ago are recognized in seconds, and opening a VOD again is almost instant.
 • Save audio for later: keeps the sound of muted parts on your computer, compressed in Chrome, Edge and Brave (about 0.75 MB per muted minute; Firefox keeps it lossless, 1.1 to 2.4 MB), with a storage limit and automatic deletion after the delay you choose. Save the whole VOD, or only the parts ahead of where you are (handy when you resume a stream you watched live).
 • Saved audio in the menu: grouped by channel, pin the VODs to keep forever, export one VOD to a file.
-• Auto-save channels: add your favorite channels, and their new VODs (and live streams) are saved without you opening them. Optional notifications when it's done.
+• Auto-save channels: add your favorite channels, or turn on "Channels I follow", and their new VODs (and live streams) are saved without you opening them. Optional notifications when it's done.
 • Backups: export your saved audio to a file and import it again, in the same browser or another one.
 
 GOOD TO KNOW
@@ -87,7 +87,7 @@ Restore the audio of muted segments in Twitch VODs. The extension plays Twitch's
 ### Justification de l'autorisation storage
 
 ```
-Stores the user's settings (on/off switches, saved audio quality, storage limit, how long saved audio is kept), the list of channels the user added to auto-save, and the auto-save status shown in the extension's menu. Nothing is sent anywhere.
+Stores the user's settings (on/off switches, saved audio quality, storage limit, how long saved audio is kept), the list of channels the user added to auto-save, the list of channels the user follows on Twitch (only with "Channels I follow" on), and the auto-save status shown in the extension's menu. Nothing is sent anywhere.
 ```
 
 ### Justification de l'autorisation notifications
@@ -100,6 +100,18 @@ Optional, off by default: when the user turns on "Notifications" in the extensio
 
 ```
 Runs the auto-save check every 20 minutes, only when the user has added channels to auto-save. Twitch deletes the original audio of muted VOD parts about a day after a stream, so the extension must check periodically for new VODs of those channels and save their audio in time, even when the user doesn't open them.
+```
+
+### Justification de declarativeNetRequestWithHostAccess
+
+```
+Saved audio is stored in twitch.tv's browser storage, so the extension reads and writes it through a hidden twitch.tv page (https://www.twitch.tv/robots.txt) framed in its offscreen document instead of opening a visible tab. Twitch sends X-Frame-Options on that page: one session rule removes that header (and CSP) only for that exact URL and only for requests made by the extension itself (tabId -1). No other request is changed.
+```
+
+### Justification de offscreen
+
+```
+The offscreen document holds the hidden twitch.tv frame above (reason IFRAME_SCRIPTING), so auto-save and the menu's saved-audio list work without opening a visible Twitch tab. It is closed a minute after its last task.
 ```
 
 ### Justification de l'autorisation d'accès à l'hôte
@@ -115,7 +127,7 @@ www.twitch.tv, m.twitch.tv and player.twitch.tv: the content scripts run on Twit
 | Informations permettant d'identifier personnellement l'utilisateur | No | |
 | Information sur la santé | No | |
 | Informations financières et de paiement | No | |
-| **Informations d'authentification** | **Yes** | Auto-save reads the Twitch login token in the twitch.tv page to get access to subscriber-only VODs. It's sent only to Twitch, never stored or shared |
+| **Informations d'authentification** | **Yes** | Auto-save reads the Twitch login token in the twitch.tv page to get access to subscriber-only VODs and, if the user turns on "Channels I follow", to read the channels they follow. It's sent only to Twitch, never stored or shared |
 | Communications personnelles | No | |
 | Localisation | No | |
 | Historique Web | No | |
@@ -158,7 +170,7 @@ Restores the sound in muted parts of Twitch VODs, using Twitch's original audio 
 **Keep the sound for later**
 
 * **Save audio:** the whole VOD, or only the parts ahead of where you are (handy to resume a stream you watched live). Storage limit and automatic cleanup. In Firefox, saved audio stays lossless (1.1 to 2.4 MB per muted minute).
-* **Auto-save channels:** new VODs of the channels you choose are saved in the background, even if you don't open them. Optional notifications.
+* **Auto-save channels:** new VODs of the channels you choose (or of every channel you follow) are saved in the background, even if you don't open them. Optional notifications.
 * **Saved audio list:** grouped by channel, pin the VODs to keep, export to a file and import it in another browser.
 
 **Good to know**
@@ -197,7 +209,7 @@ Why some code looks unusual:
 - src/hook.js runs in the page (content script, world MAIN) and must also run inside Twitch's video player, which is a Web Worker created from a Blob. It wraps window.Worker and window.Blob to prepend its own code to the player worker: a second bundle (src/hook/worker-entry.js, without the page-only modules of src/page/) that src/hook.js carries as a string. Nothing else is changed in Twitch's code.
 - It fetches Twitch's own files (playlists and 10-second video segments from Twitch's CDN) to find the original, unmuted audio, and splices that audio into the muted segments (MPEG-TS packets, in JavaScript).
 - gql.twitch.tv is called with Twitch's public web client id (the one twitch.tv itself uses) to list recent VODs of the channels the user adds to auto-save. For subscriber-only VODs, the user's Twitch "auth-token" cookie is read in the twitch.tv page and sent only to gql.twitch.tv to get a playback token, exactly like Twitch's player.
-- Auto-save, and the menu's saved-audio list when no Twitch tab is open, may open https://www.twitch.tv/robots.txt in a background tab (and close it), because Twitch only serves the original files to www.twitch.tv pages.
+- Auto-save and the menu's saved-audio list run in a hidden https://www.twitch.tv/robots.txt frame inside an offscreen document (Chrome) or the background page (Firefox), because saved audio is in twitch.tv's storage and Twitch only serves the original files to www.twitch.tv pages. A session declarativeNetRequest rule removes X-Frame-Options / CSP only for that URL and only for requests without a tab (tabId -1). If it can't be used, a background tab is opened instead.
 - Saved audio lives in twitch.tv's IndexedDB (so it survives removing the extension). The page script starts a small worker from a Blob (src/store/worker-entry.js, bundled into src/hook.js as a string) that owns that database and re-encodes saved audio to AAC with WebCodecs, so neither the page nor Twitch's video player worker is slowed down by it. The page talks to it over a MessageChannel.
 - No remote code, no eval, no analytics. Data stays in the browser (see the privacy policy).
 ```

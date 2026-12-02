@@ -2,6 +2,7 @@
 // user add auto-save channels right away.
 import { bindChannelForm } from './channel-form.js';
 import { canEncodeAac } from '../src/media/aac-config.js';
+import { askTwitchAccess, hasTwitchAccess } from '../src/common/access.js';
 
 const api = globalThis.browser || globalThis.chrome;
 const $ = (id) => document.getElementById(id);
@@ -23,3 +24,7 @@ bindChannelForm({
   $('firefoxNote').hidden = await canEncodeAac();
 })();
 showChannels();
+hasTwitchAccess(api).then((ok) => { $('accessBanner').hidden = ok; });
+$('allowAccess').addEventListener('click', async () => {
+  if (await askTwitchAccess(api)) $('accessBanner').hidden = true;
+});

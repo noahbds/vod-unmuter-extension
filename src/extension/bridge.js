@@ -1,7 +1,7 @@
 // Runs in the extension's isolated world. Its jobs:
 //  - hand the popup's settings to the page scripts (hook.js / ui.js);
 //  - relay the popup's saved-audio requests (list, delete, pin, compress,
-//    diagnostic report) to the page, because saved audio lives in twitch.tv's
+//    diagnostic report) and the background's "channels I follow" request to the page, because saved audio lives in twitch.tv's
 //    own browser storage;
 //  - restore settings from a backup file (the backup page, on twitch.tv);
 //  - run auto-saves asked for by the background script (background.js).
@@ -9,13 +9,19 @@ import { DEFAULTS, SETTING_KEYS } from '../common/settings.js';
 import { BADGE_CSS, WHERE_CSS } from '../common/log-style.js';
 
 const api = globalThis.browser || globalThis.chrome;
+const IS_HOST = window !== window.top && location.search === '?vod-unmuter-host';
 
 async function send() {
   let settings = DEFAULTS;
   try { settings = await api.storage.sync.get(DEFAULTS); } catch (e) { /* use defaults */ }
+  // "Auto-save channels I follow": the list the background read last.
+  let followedLogins = [];
+  try {
+    if (settings.autoFollowed) followedLogins = ((await api.storage.local.get({ followedChannels: null })).followedChannels || {}).logins || [];
+  } catch (e) { /* ignore */ }
   let version = '';
   try { version = api.runtime.getManifest().version; } catch (e) { /* ignore */ }
-  window.postMessage({ source: 'vod-unmuter-bridge', settings: Object.assign({}, settings, { version }) }, location.origin);
+  window.postMessage({ source: 'vod-unmuter-bridge', settings: Object.assign({}, settings, { version, followedLogins }) }, location.origin);
 }
 
 // The counter's panel offers to auto-save the channel of a VOD whose
@@ -49,7 +55,7 @@ window.addEventListener('message', (ev) => {
   if (ev.data.type === 'addAutoChannel' && typeof ev.data.login === 'string') addAutoChannel(ev.data.login.toLowerCase());
   if (ev.data.type === 'applyBackupSettings' && window === window.top) applyBackupSettings(ev.data.settings, ev.data.autoChannels);
 });
-api.storage.onChanged.addListener((changes, area) => { if (area === 'sync') send(); });
+api.storage.onChanged.addListener((changes, area) => { if (area === 'sync' || changes.followedChannels) send(); });
 send();
 
 
@@ -79,7 +85,7 @@ function onExtensionMessage(msg, sender, sendResponse) {
   // Popup (through the background): saved audio.
   if (msg.vu === 'storage') {
     askPage({ action: msg.action, vodKeys: msg.vodKeys, pinned: msg.pinned, quality: msg.quality },
-      msg.action === 'diag' ? 4000 : msg.action === 'compress' ? 5 * 60 * 1000 : 15000)
+      msg.action === 'diag' ? 4000 : msg.action === 'compress' ? 5 * 60 * 1000 : msg.action === 'follows' ? 60000 : 15000)
       .then(sendResponse);
     return true; // answer asynchronously
   }
@@ -97,6 +103,9 @@ function onExtensionMessage(msg, sender, sendResponse) {
     sendResponse({ accepted: true });
     console.log('%c[VOD Unmuter]%c %s%c %s', BADGE_CSS, WHERE_CSS, 'bridge', '',
       `auto-save asked by the extension: ${(msg.vodIds || []).length} VOD(s) to save in this tab, one at a time (${(msg.vodIds || []).join(', ')})`);
+    // The hidden Twitch page lives as long as the background: keep it awake
+    // while saving (Firefox puts an idle background page to sleep).
+    const keepAlive = IS_HOST ? setInterval(() => { api.runtime.sendMessage({ vu: 'keepalive' }).catch(() => {}); }, 20000) : null;
     (async () => {
       for (const vodId of msg.vodIds || []) {
         const title = (msg.titles && msg.titles[vodId]) || '';
@@ -105,6 +114,7 @@ function onExtensionMessage(msg, sender, sendResponse) {
         try { await api.runtime.sendMessage({ vu: 'autosaveDone', result: Object.assign({ vodId }, result) }); } catch (e) { /* background asleep */ }
       }
       autoBusy = false;
+      clearInterval(keepAlive);
       try { await api.runtime.sendMessage({ vu: 'autosaveFinished' }); } catch (e) { /* ignore */ }
     })();
     return undefined;
@@ -112,7 +122,25 @@ function onExtensionMessage(msg, sender, sendResponse) {
   return undefined;
 }
 
-// Only the main page answers the extension.
+// The extension's hidden Twitch page (extension/twitch-host.js): a frame in
+// the background page (Firefox) or an offscreen document (Chrome). It has no
+// tab, so the background talks to it over a port instead.
+function connectHost() {
+  let port;
+  try { port = api.runtime.connect({ name: 'vu-host' }); } catch (e) { return; }
+  port.onMessage.addListener((m) => {
+    if (!m || !m.msg) return;
+    let answered = false;
+    const reply = (r) => { answered = true; try { port.postMessage({ id: m.id, reply: r }); } catch (e) { /* closed */ } };
+    if (onExtensionMessage(m.msg, null, reply) !== true && !answered) reply(null);
+  });
+  // The background restarted (Chrome's service worker): connect again.
+  port.onDisconnect.addListener(() => setTimeout(connectHost, 1000));
+}
+
+// Only the main page answers the extension (and the hidden page, over its port).
 if (window === window.top) {
   api.runtime.onMessage.addListener(onExtensionMessage);
+} else if (IS_HOST) {
+  connectHost();
 }

@@ -17,8 +17,9 @@ analytics, ads or tracking.**
 | **List of deleted Twitch files** (VOD folder name and the numbers of segments Twitch no longer has) | So opening the same VOD again doesn't re-check files that can't come back | Stored only in your browser, in twitch.tv's local storage (IndexedDB). Never uploaded. Removed after 90 days |
 | **Where you are in a VOD** (furthest position reached), only with *Parts ahead of me* | So parts behind it aren't saved again | Stored only in your browser, with that VOD's saved audio (IndexedDB). Never uploaded. Deleted with it |
 | **Backup files** of saved audio | Only when you click *Download backup*, to keep a copy or move it to another browser | Saved by your browser to your downloads folder. The extension never uploads them; importing reads the file you pick, locally |
-| **Your Twitch login token** (the `auth-token` cookie Twitch sets when you log in) | Only for auto-save of subscriber-only VODs: to ask Twitch for access to a VOD, exactly as the Twitch player does | Read inside the twitch.tv page and sent only to Twitch (`gql.twitch.tv`). Never stored or sent anywhere else |
+| **Your Twitch login token** (the `auth-token` cookie Twitch sets when you log in) | Only for auto-save: to ask Twitch for access to a subscriber-only VOD, exactly as the Twitch player does, and, if you turn on *Channels I follow*, to read the list of channels you follow | Read inside the twitch.tv page and sent only to Twitch (`gql.twitch.tv`). Never stored or sent anywhere else |
 | **Your settings** and **auto-save channel list** | To remember your choices | Your browser's extension storage. If you use your browser's sync feature, your browser syncs them to your own account |
+| **Channels you follow** (only with *Channels I follow* on) | To auto-save them | Your browser's extension storage, on this device only. Re-read every 6 hours; deleted with the extension |
 | **Auto-save status** (which recent VODs were checked and how much was saved) | To show the status in the extension's menu | Your browser's extension storage, on this device only. A channel's entries are deleted when you remove it |
 | **Diagnostic report** | Only when you click *Copy report*: version, browser, settings, the VOD's result and recent log lines, to paste in a bug report | Copied to your clipboard. Nothing is sent: you decide where to paste it. It contains no login token and no browsing history |
 | **Notifications** (optional, off by default) | To tell you when auto-save saved a VOD, or couldn't | Shown by your browser. Nothing is sent |
@@ -41,7 +42,8 @@ The extension only contacts Twitch:
 - `usher.ttvnw.net` and Twitch's video servers (CloudFront): VOD playlists and
   video segments.
 - `gql.twitch.tv`: Twitch's API, to list recent VODs of the channels you add
-  to auto-save, and to get access to a VOD.
+  to auto-save, to get access to a VOD, and (if you turn it on) to read the
+  channels you follow.
 
 ## Deleting your data
 

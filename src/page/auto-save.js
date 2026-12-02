@@ -9,7 +9,133 @@ import { maybeSaveAll } from '../recovery/save-jobs.js';
 import { compressJob } from '../recovery/compress-jobs.js';
 import { readMaster, rewritePlaylist } from '../player/playlist-handler.js';
 
-if (IS_PAGE) scope.__vodUnmuterAuto = { save: (vodId, meta) => autoSave(vodId, meta) };
+if (IS_PAGE) scope.__vodUnmuterAuto = { save: (vodId, meta) => autoSave(vodId, meta), follows: () => readFollows() };
+
+// The viewer's Twitch login ("auth-token" cookie). It only ever goes to Twitch.
+function twitchLogin() {
+  const m = scope.document.cookie.match(/(?:^|;\s*)auth-token=([^;]+)/);
+  return m ? decodeURIComponent(m[1]) : null;
+}
+
+// ------------------------------------------------------------ followed channels
+// "Auto-save channels I follow": the list of channels the viewer follows,
+// read with their own Twitch login. Twitch may ask for an integrity token for
+// this query: the page's own requests to Twitch carry one, so the latest
+// headers Twitch sent are kept (in memory, never stored) and reused here.
+const INTEGRITY_HEADERS = ['client-integrity', 'x-device-id', 'client-session-id', 'client-version'];
+let twitchHeaders = null;
+function noteTwitchHeaders(input, init) {
+  try {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input && input.url;
+    if (!url || !url.startsWith('https://gql.twitch.tv/')) return;
+    const h = new Headers((init && init.headers) || (input instanceof Request ? input.headers : undefined));
+    if (!h.get('client-integrity')) return;
+    twitchHeaders = {};
+    for (const k of INTEGRITY_HEADERS) if (h.get(k)) twitchHeaders[k] = h.get(k);
+  } catch (e) { /* ignore */ }
+}
+if (IS_PAGE) {
+  const wrapped = scope.fetch;
+  scope.fetch = function (input, init) {
+    noteTwitchHeaders(input, init);
+    return wrapped.apply(this, arguments);
+  };
+}
+
+const FOLLOWS_PAGES = 20; // 2,000 channels
+const PAGE = 100;
+const PIECE = 10;
+
+// One GQL request with the viewer's login. Twitch may ask for an integrity
+// token: then it's sent again with the page's own Twitch headers.
+async function ask(token, query) {
+  const once = async (extra) => {
+    const r = await gql(query, {
+      token,
+      fetchImpl: (url, init) => realFetch.call(scope, url, extra ? Object.assign({}, init, { headers: Object.assign({}, init.headers, extra) }) : init),
+    });
+    if (!r.ok) throw new Error('Twitch answered ' + r.status);
+    return r.json();
+  };
+  const integrity = (r) => (r.errors || []).some((e) => /integrity/i.test(e.message || '') || (e.extensions && /integrity/i.test(e.extensions.code || '')));
+  let reply = await once(null);
+  if (integrity(reply) && twitchHeaders) reply = await once(twitchHeaders);
+  if (integrity(reply)) throw new Error('Twitch asked for a check this page can\'t give: open any twitch.tv page, then try again');
+  return reply;
+}
+const firstError = (reply) => (reply && reply.errors && reply.errors[0] && reply.errors[0].message) || 'no list';
+
+// Twitch's follows list (the query its own "Following" page makes), with
+// `fields` for each edge. Errors for single channels (deleted or suspended
+// ones: "service error") come with the rest of the data: that data is kept.
+// When they wipe the whole page instead, null is returned.
+async function followsSlice(token, me, first, after, fields) {
+  const query = `query { user(login: ${JSON.stringify(me)}) { follows(first: ${first}${after ? ', after: ' + JSON.stringify(after) : ''}) { edges { ${fields} } pageInfo { hasNextPage } } } }`;
+  let reply = await ask(token, query);
+  // "service error" is often temporary: once more, after a moment.
+  if (!(reply.data && reply.data.user && reply.data.user.follows)) {
+    await new Promise((r) => setTimeout(r, 1500));
+    reply = await ask(token, query);
+  }
+  const conn = reply.data && reply.data.user && reply.data.user.follows;
+  if (!conn && reply.errors) log('info', '@auto-save', `follows (${first} after ${after ? 'a cursor' : 'the start'}): ${firstError(reply)}`);
+  return conn || null;
+}
+
+// A page whose channels can't all be read: its cursors alone (no channel
+// lookup, so nothing to fail), then its channels in pieces, then one by one,
+// skipping only the ones Twitch can't give.
+async function readBrokenPage(token, me, after, logins) {
+  const cursors = await followsSlice(token, me, PAGE, after, 'cursor');
+  if (!cursors) throw new Error('Twitch could not list the channels you follow (service error)');
+  const list = (cursors.edges || []).map((e) => e && e.cursor);
+  let skipped = 0;
+  const take = (conn) => { for (const e of (conn && conn.edges) || []) if (e && e.node && e.node.login) logins.push(e.node.login.toLowerCase()); };
+  for (let i = 0; i < list.length; i += PIECE) {
+    const from = i === 0 ? after : list[i - 1];
+    const n = Math.min(PIECE, list.length - i);
+    const piece = await followsSlice(token, me, n, from, 'cursor node { login }');
+    if (piece) { take(piece); continue; }
+    for (let j = i; j < i + n; j++) {
+      const one = await followsSlice(token, me, 1, j === 0 ? after : list[j - 1], 'cursor node { login }');
+      if (one) take(one); else skipped++;
+    }
+  }
+  if (skipped) log('info', '@auto-save', `follows: ${skipped} channel(s) Twitch can't give (deleted or suspended?) skipped`);
+  return { hasNextPage: !!(cursors.pageInfo && cursors.pageInfo.hasNextPage), last: list[list.length - 1] };
+}
+
+// Resolves to { logins } or { error, loggedOut? }.
+async function readFollows() {
+  const token = twitchLogin();
+  if (!token) return { error: 'not logged in to Twitch', loggedOut: true };
+  const logins = [];
+  try {
+    const who = await ask(token, 'query { currentUser { login } }');
+    const me = who.data && who.data.currentUser && who.data.currentUser.login;
+    if (!me) return who.errors ? { error: firstError(who) } : { error: 'not logged in to Twitch', loggedOut: true };
+    let after = null;
+    for (let i = 0; i < FOLLOWS_PAGES; i++) {
+      const conn = await followsSlice(token, me, PAGE, after, 'cursor node { login }');
+      let more, last;
+      if (conn) {
+        const edges = conn.edges || [];
+        for (const e of edges) if (e && e.node && e.node.login) logins.push(e.node.login.toLowerCase());
+        more = conn.pageInfo && conn.pageInfo.hasNextPage;
+        last = edges.length && edges[edges.length - 1] && edges[edges.length - 1].cursor;
+      } else {
+        ({ hasNextPage: more, last } = await readBrokenPage(token, me, after, logins));
+      }
+      if (!more || !last) break;
+      after = last;
+    }
+  } catch (e) {
+    log('warn', '@auto-save', 'could not read the channels you follow:', (e && e.message) || String(e));
+    return { error: (e && e.message) || String(e) };
+  }
+  log('info', '@auto-save', `you follow ${logins.length} channel(s)`);
+  return { logins: [...new Set(logins)] };
+}
 
 // ------------------------------------------------------------ TwitchNoSub
 // TwitchNoSub (another extension) plays subscriber-only VODs without a
@@ -75,9 +201,9 @@ async function autoSave(vodId, meta) {
   try {
     // Subscriber-only VODs need the viewer's Twitch login, exactly like the
     // player sends it. It only ever goes to Twitch.
-    const login = (scope.document.cookie.match(/(?:^|;\s*)auth-token=([^;]+)/) || [])[1];
+    const login = twitchLogin();
     const reply = await gql('query($id: ID!) { videoPlaybackAccessToken(id: $id, params: {platform: "web", playerBackend: "mediaplayer", playerType: "site"}) { value signature } }', {
-      variables: { id: String(vodId) }, token: login && decodeURIComponent(login), fetchImpl: (url, init) => realFetch.call(scope, url, init),
+      variables: { id: String(vodId) }, token: login, fetchImpl: (url, init) => realFetch.call(scope, url, init),
     }).then((r) => r.json());
     const tok = reply && reply.data && reply.data.videoPlaybackAccessToken;
     let masterUrl, mr, viaTns = false;

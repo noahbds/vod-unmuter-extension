@@ -27,8 +27,8 @@ async function autoSaveReport() {
 
 async function selfCheck() {
   const [page, auto] = await Promise.all([ask('diag', null, false), autoSaveReport()]);
-  const problems = [...((page && page.problems) || []), ...auto.problems];
-  let text = page && page.text ? page.text : `### VOD Unmuter diagnostic report\n- ${page && page.noTab ? 'No Twitch tab open' : 'Couldn\'t reach the Twitch tab'}`;
+  const problems = [...(page && page.noAccess ? ['the extension isn\'t allowed on twitch.tv (click Allow at the top)'] : []), ...((page && page.problems) || []), ...auto.problems];
+  let text = page && page.text ? page.text : `### VOD Unmuter diagnostic report\n- ${page && page.noAccess ? 'No access to twitch.tv (host permission not granted)' : page && page.noTab ? 'No Twitch tab open' : 'Couldn\'t reach the Twitch page'}`;
   text = text.replace('\n\n```', '\n' + auto.lines.join('\n') + '\n\n```');
   if (!text.includes('```')) text += '\n' + auto.lines.join('\n');
   return { text, problems, notes: [...((page && page.notes) || []), ...auto.notes], noTab: page && page.noTab };

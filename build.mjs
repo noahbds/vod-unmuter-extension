@@ -275,6 +275,9 @@ async function main() {
     firefox() {
       const m = structuredClone(base);
       m.background = { scripts: base.background.scripts };
+      // The hidden Twitch page is a frame in Firefox's background page: no
+      // offscreen document (src/extension/twitch-host.js).
+      m.permissions = m.permissions.filter((p) => p !== 'offscreen');
       return m;
     },
   };

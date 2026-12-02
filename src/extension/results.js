@@ -1,6 +1,7 @@
 // Background: what each auto-saved VOD gave, the toolbar badge, and the
 // optional notifications.
 import { api, EMPTY_STATE, log, session, updateState } from './state.js';
+import { currentAutoList } from './followed.js';
 
 const MUTE_LATE_HOURS = 12;   // keep checking unmuted VODs this long after the stream
 
@@ -13,7 +14,7 @@ const isProblem = (err) => !!err && !SUB_ONLY.test(err);
 export async function refreshBadge() {
   if (!api.action) return;
   const { autoState } = await api.storage.local.get({ autoState: EMPTY_STATE });
-  const { autoChannels } = await api.storage.sync.get({ autoChannels: [] });
+  const autoChannels = await currentAutoList();
   const { autoBusyUntil } = await session.get({ autoBusyUntil: 0 });
   // Only channels still in the list count.
   const vods = Object.values(autoState.vods || {}).filter((v) => autoChannels.includes(v.channel));

@@ -60,7 +60,8 @@ export function verdictLines(st) {
     }
     if (st.save && !st.save.enabled) text += ' Saving is off in the extension menu, so nothing is kept for later.';
     const channelName = st.channel;
-    const followed = channelName && (settings.autoChannels || []).includes(channelName);
+    const followed = channelName && ((settings.autoChannels || []).includes(channelName) ||
+      (settings.autoFollowed && (settings.followedLogins || []).includes(channelName)));
     if (followed && settings.saveAudio) text += ` Auto-save is on for ${channelName}: its next VODs are saved in time.`;
     const canSuggest = channelName && settings.saveAudio && !followed;
     lines.push({ tone: 'bad', text, why: true, suggest: canSuggest ? channelName : null });

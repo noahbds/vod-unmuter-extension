@@ -27,6 +27,10 @@ export function startPageBridge() {
       const auto = window.__vodUnmuterAuto;
       return auto ? auto.save(request.vodId, request.meta || request.title) : { vodId: request.vodId, ok: false, error: 'unavailable' };
     }
+    if (request.action === 'follows') {
+      const auto = window.__vodUnmuterAuto;
+      return auto ? auto.follows() : { error: 'unavailable' };
+    }
     const store = window.__vodUnmuterStore;
     if (!store) return { error: 'unavailable' };
     const keys = Array.isArray(request.vodKeys) ? request.vodKeys.filter((k) => typeof k === 'string') : [];

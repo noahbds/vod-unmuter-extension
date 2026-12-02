@@ -66,7 +66,9 @@ export function render(reply) {
   $('savedCount').textContent = '';
   if (reply.error) {
     $('savedFilter').hidden = true;
-    box.append(el('p', { class: 'muted' }, 'Couldn\'t reach www.twitch.tv to read the saved audio. Try again in a moment.'));
+    box.append(el('p', { class: 'muted' }, reply.noAccess
+      ? 'The extension isn\'t allowed on twitch.tv, where saved audio is stored: click Allow at the top.'
+      : 'Couldn\'t reach www.twitch.tv to read the saved audio. Try again in a moment.'));
     return;
   }
   const allVods = (reply.vods || []).sort((a, b) => b.savedAt - a.savedAt);
