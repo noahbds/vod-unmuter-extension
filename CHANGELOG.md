@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.0.1 (unreleased)
+## 2.0.1
 
 - **Saving asks Twitch far less.** Each muted part is now downloaded from the
   file its check already found, instead of first asking audio_only, 480p30 and
