@@ -22,7 +22,7 @@ jobs:
       # Builds dist/ and runs the build's own checks on src/hook.js and src/ui.js,
       # then Mozilla's add-on linter on the Firefox build.
       - run: npm run lint
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: extension-zips
           path: dist/*.zip
