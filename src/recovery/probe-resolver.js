@@ -2,7 +2,7 @@
 
 import { scope } from '../shared/scope.js';
 import { FALLBACK_DIRS, fileLabel, fmtTime, isMiss, jobName, MAX_PARALLEL, partName, prettyQuality, SAVE_PARALLEL, sleep, SUFFIXES } from '../shared/constants.js';
-import { dirExts, known, mp4Dirs, mp4Inits, pending, realFetch, renditions } from '../shared/state.js';
+import { dirExts, handOff, known, mp4Dirs, mp4Inits, pending, realFetch, renditions } from '../shared/state.js';
 import { log } from '../shared/logger.js';
 import { markMissing } from '../storage/gone-cache.js';
 import { jobOf } from './recovery-state.js';
@@ -35,6 +35,13 @@ export function makeLimiter(max, recoverMs = 5000) {
     if (limit < max && Date.now() - lastBusy >= recoverMs) { limit = max; next(); }
   };
   limited.limit = () => limit;
+  // Takes `task` if it can start soon: a slot is free, or fewer than
+  // `limit` tasks wait (one more round). False otherwise.
+  limited.tryRun = (task) => {
+    if (active + waiting.length >= 2 * limit) return false;
+    limited(task).catch(() => {});
+    return true;
+  };
   // A new ceiling (back-off still halves below it).
   // (Unchanged: keep any back-off in progress, e.g. a second auto-saved VOD
   // starting while Twitch asked to slow down.)
@@ -68,8 +75,30 @@ export async function backOff(limiter, response, attempt) {
   await sleep(Math.min(30000, asked > 0 ? asked * 1000 : 300 * (attempt + 1))); // same pace as other retries unless Twitch asks for more
 }
 
+// Downloads `url` (body included), asking again after a pause when Twitch
+// is too busy (429/503) or the network fails: neither means the file is gone,
+// so moving on to another file would be wrong (it is usually deleted, or
+// bigger). Up to 3 tries. Returns the last answer (found, missing, or still
+// busy), or null if the network failed every time.
+export async function fetchPatient(limiter, url, init) {
+  let last = null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const r = await realFetch.call(scope, url, init);
+      if (!isBusy(r.status)) { limiter.calm(); return r; }
+      last = r;
+      try { r.body && r.body.cancel(); } catch (e) { /* ignore */ }
+      if (attempt < 2) await backOff(limiter, r, attempt);
+    } catch (e) {
+      if (attempt < 2) await sleep(300 * (attempt + 1));
+    }
+  }
+  return last;
+}
+
 // HEAD requests are unreliable on Twitch's CDN (they sometimes fail CORS
-// even for files that exist), so probe with GET and abort the body.
+// even for files that exist), so probe with GET and abort the body (unless
+// saving takes it: then the file is downloaded once, not twice).
 // For the logs, each answer is noted in `answers` (url -> { tries: [200,
 // 404, 503 or 'network error'], ms }) until the check that asked reads it.
 const answers = new Map();
@@ -83,7 +112,10 @@ async function probeOnce(url) {
     const t0 = Date.now();
     try {
       const r = await realFetch.call(scope, url, { cache: 'no-store', signal: ctrl.signal });
-      ctrl.abort(); // never download the body, found or not
+      let taken = false;
+      // Saving may take the download as it is (see takeFromCheck in save-jobs.js).
+      try { taken = r.ok && !!handOff.take && handOff.take(url, r); } catch (e) { /* not taken */ }
+      if (!taken) ctrl.abort(); // don't download the body, found or not
       note.ms += Date.now() - t0;
       note.tries.push(r.status);
       if (isBusy(r.status)) {
@@ -303,4 +335,18 @@ export function saveDirs(job) {
   const good = dirs.filter((d) => height(d) >= 480).sort((a, b) => height(a) - height(b));
   const low = dirs.filter((d) => height(d) < 480).sort((a, b) => height(b) - height(a));
   return ['audio_only', ...good, ...low];
+}
+
+// The files to download a part's sound from, in order: the file its check
+// found first (it is on Twitch, so most parts need one request), then every
+// quality of saveDirs, in case that file is gone since. Each entry is
+// [dir, suffix] (suffix: '.ts' or '-unmuted.ts').
+export function saveOrder(seg, dirs = saveDirs(seg.job)) {
+  const all = dirs.flatMap((dir) => SUFFIXES.map((sfx) => [dir, sfx]));
+  const src = seg.source;
+  if (!src || src === 'saved') return all;
+  const slash = src.indexOf('/');
+  const first = slash < 0 ? [seg.job.dir, src] : [src.slice(0, slash), src.slice(slash + 1)];
+  if (!dirs.includes(first[0])) return all;
+  return [first, ...all.filter(([d, s]) => d !== first[0] || s !== first[1])];
 }

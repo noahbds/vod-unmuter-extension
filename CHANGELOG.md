@@ -1,5 +1,26 @@
 # Changelog
 
+## 2.0.1 (unreleased)
+
+- **Saving asks Twitch far less.** Each muted part is now downloaded from the
+  file its check already found, instead of first asking audio_only, 480p30 and
+  720p60 (and their "-unmuted" copies), which are usually deleted for muted
+  parts. A 400-part VOD went from about 2,000 failed requests to about none.
+  The other qualities are still tried if that file is gone since.
+- **Saving no longer gives up when Twitch is busy.** A "too busy" answer
+  (429/503) while saving made it move on to the next quality, which is
+  usually deleted for muted parts, so on a busy day parts weren't saved at
+  all, after a pause at each of the 12 files. The same file is now asked
+  again after the pause. The same went for the few KB fetched before each
+  muted stretch for seamless joins: it is no longer dropped after one busy
+  answer.
+- **Parts are downloaded once, not twice, when saving has room.** The check
+  asks Twitch for each muted part's file and used to cancel the download as
+  soon as Twitch answered. When saving will want that part and a save slot is
+  free (or one round away), the check now hands the download over to saving
+  instead, and saving doesn't ask for it again. The log says how many parts
+  were saved this way ("saved N part(s) while checking").
+
 ## 2.0.0 (2026-12-02)
 
 Auto-save:

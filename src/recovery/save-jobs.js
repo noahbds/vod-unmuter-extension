@@ -3,9 +3,8 @@
 // Saving step 1: download the sound of every muted part that can still be
 // unmuted, and store it (compress-jobs.js then makes it smaller).
 
-import { scope } from '../shared/scope.js';
-import { fileLabel, fmtTime, isBehind, isMiss, jobName, notAhead, partName, POSITION_WAIT_MS, prettyQuality, SAVE_PARALLEL, stretches, SUFFIXES } from '../shared/constants.js';
-import { known, realFetch, saveMode, savingOn, settings } from '../shared/state.js';
+import { fileLabel, fmtTime, isBehind, isMiss, jobName, notAhead, partName, POSITION_WAIT_MS, prettyQuality, SAVE_PARALLEL, stretches } from '../shared/constants.js';
+import { handOff, known, saveMode, savingOn, settings } from '../shared/state.js';
 import { log } from '../shared/logger.js';
 import { extractAudio } from '../media/transport-stream.js';
 import { concat, packetsToAdts, splitAdts } from '../media/adts-muxer.js';
@@ -13,8 +12,8 @@ import { KBPS } from '../media/aac-config.js';
 import { aacSupported } from '../media/aac-support.js';
 import { markMissing } from '../storage/gone-cache.js';
 import { deleteSavedSegments, saveRecord } from '../storage/saved-audio.js';
-import { backOff, isBusy, renditionExt, saveDirs, saveLimited, urlFor } from './probe-resolver.js';
-import { jobOf, jobs } from './recovery-state.js';
+import { fetchPatient, renditionExt, saveDirs, saveLimited, saveOrder, urlFor } from './probe-resolver.js';
+import { isCurrent, jobOf, jobs } from './recovery-state.js';
 import { scheduleResult, sendResult } from './ui-report.js';
 import { noteVodTotals, recheckSaved } from './scan-scheduler.js';
 import { mp4Frames, packAdts, packLossless } from './packing.js';
@@ -82,8 +81,8 @@ async function fetchLead(job, num, query = '') {
   for (const dir of saveDirs(job)) {
     try {
       const ext = await renditionExt(job, dir);
-      const r = await realFetch.call(scope, job.vodBase + dir + '/' + (num - 1) + ext + query);
-      if (!r.ok) continue;
+      const r = await fetchPatient(saveLimited, job.vodBase + dir + '/' + (num - 1) + ext + query);
+      if (!r || !r.ok) continue;
       const bytes = new Uint8Array(await r.arrayBuffer());
       let frames = null;
       if (ext === '.mp4') {
@@ -134,6 +133,45 @@ export async function saveFromBytes(seg, bytes, dir, isMp4) {
   noteSaved(job, info);
 }
 
+// The check just found a muted part's file on Twitch (see probeOnce). If
+// saving will want that part and a save slot is free right now, the check's
+// download is used as it is, instead of being cancelled and asked again
+// later by maybeSaveAll: one request per part instead of two. At most two
+// rounds of save slots are taken (SAVE_PARALLEL running, as many waiting,
+// so at worst twice the downloads saving holds at once); beyond that the
+// check cancels as usual. The check never waits for saving. Returns true
+// if taken.
+function takeFromCheck(url, response) {
+  const path = url.split('?')[0];
+  const job = jobs.find((j) => path.startsWith(j.vodBase) && (j.auto || isCurrent(j)));
+  if (!job || !savingOn(job) || job.limitReached || job.savedAll) return false;
+  const m = /^([^/]+)\/(\d+)(?:-unmuted)?\.(ts|mp4)$/.exec(path.slice(job.vodBase.length));
+  if (!m) return false;
+  const num = +m[2];
+  const seg = (job.byNum && job.byNum.get(num)) || job.segs.find((s) => s.num === num);
+  const handing = job.handing || (job.handing = new Map());
+  if (!seg || job.saved.has(num) || handing.has(num)) return false;
+  const ahead = saveMode() === 'unplayed' && !job.forceSave;
+  if (ahead && ((!job.auto && job.position === undefined) || seg.played || notAhead(job, seg))) return false;
+  let done;
+  handing.set(num, new Promise((resolve) => { done = resolve; }));
+  const taken = saveLimited.tryRun(async () => {
+    try {
+      await saveFromBytes(seg, new Uint8Array(await response.arrayBuffer()), m[1], m[3] === 'mp4');
+      if (job.saved.has(num)) {
+        const q = prettyQuality(m[1]);
+        job.fromCheck = job.fromCheck || {};
+        job.fromCheck[q] = (job.fromCheck[q] || 0) + 1;
+      }
+    } catch (e) {
+      log('debug', `${jobName(job)}: saving ${partName(seg)} from the check's download failed, saving will download it again`, e);
+    } finally { handing.delete(num); done(); }
+  });
+  if (!taken) { handing.delete(num); done(); }
+  return taken;
+}
+handOff.take = takeFromCheck;
+
 // Save every muted part that can still be unmuted, in the background
 // ("unplayed" mode: except the parts already watched).
 export async function maybeSaveAll(job) {
@@ -148,6 +186,18 @@ export async function maybeSaveAll(job) {
       job.positionTimer = setTimeout(() => { job.positionTimedOut = true; maybeSaveAll(job); }, POSITION_WAIT_MS);
     }
     return;
+  }
+  // Parts being saved from the check's own download: wait for them, so
+  // they aren't downloaded a second time.
+  if (job.handing && job.handing.size) {
+    job.saving = true;
+    while (job.handing.size) await Promise.all([...job.handing.values()]);
+    job.saving = false;
+  }
+  if (job.fromCheck) {
+    const early = job.fromCheck;
+    job.fromCheck = null;
+    log('info', `${jobName(job)}: saved ${Object.values(early).reduce((a, b) => a + b, 0)} part(s) while checking, from the check's own download (no second request: ${Object.entries(early).map(([q, n]) => `${n} from ${q}`).join(', ')})`);
   }
   const skip = (s) => ahead && (s.played || notAhead(job, s));
   const todo = job.segs.filter((s) => s.source && s.source !== 'saved' && !job.saved.has(s.num) && !skip(s));
@@ -166,26 +216,23 @@ export async function maybeSaveAll(job) {
   const quiet = job.limitReached;
   if (!quiet) log('info', `${jobName(job)}: saving the sound of ${todo.length} muted part(s)` +
     (ahead ? ` ahead of you ("Parts ahead of me"${job.position !== undefined ? `, from ${fmtTime(job.position)}` : ''})` : ' ("Every muted part")') +
-    ` · downloading from ${prettyQuality(dirs[0])} first (smallest file with full-quality sound), ${SAVE_PARALLEL} at a time`);
+    ` · downloading each part from the file its check found, else from ${prettyQuality(dirs[0])} first (smallest file with full-quality sound), ${SAVE_PARALLEL} at a time`);
   await Promise.all(todo.map((seg) => saveLimited(async () => {
     if (!savingOn(job) || job.limitReached || job.saved.has(seg.num)) return;
     if (skip(seg)) { passed++; return; } // the player moved past it meanwhile
-    for (const dir of dirs) {
+    for (const [dir, sfx] of saveOrder(seg, dirs)) {
       const ext = await renditionExt(job, dir);
-      for (const sfx of SUFFIXES) {
-        const url = urlFor(seg, dir + '/' + sfx, ext);
-        if (known.get(url) === false) continue;
-        try {
-          const r = await realFetch.call(scope, url, { cache: 'no-store' });
-          if (isBusy(r.status)) { await backOff(saveLimited, r, 0); continue; }
-          saveLimited.calm();
-          if (!r.ok) { if (isMiss(r.status)) markMissing(url, jobOf(url)); continue; }
-          known.set(url, true);
-          await saveFromBytes(seg, new Uint8Array(await r.arrayBuffer()), dir, ext === '.mp4');
-          if (job.saved.has(seg.num)) from[prettyQuality(dir)] = (from[prettyQuality(dir)] || 0) + 1;
-          return;
-        } catch (e) { log('debug', `${jobName(job)}: saving ${partName(seg)}: downloading the ${fileLabel(job, dir + '/' + sfx)} failed, trying the next file`, e); }
-      }
+      const url = urlFor(seg, dir + '/' + sfx, ext);
+      if (known.get(url) === false) continue;
+      try {
+        const r = await fetchPatient(saveLimited, url, { cache: 'no-store' });
+        if (!r) throw new Error('network error, 3 tries');
+        if (!r.ok) { if (isMiss(r.status)) markMissing(url, jobOf(url)); continue; }
+        known.set(url, true);
+        await saveFromBytes(seg, new Uint8Array(await r.arrayBuffer()), dir, ext === '.mp4');
+        if (job.saved.has(seg.num)) from[prettyQuality(dir)] = (from[prettyQuality(dir)] || 0) + 1;
+        return;
+      } catch (e) { log('debug', `${jobName(job)}: saving ${partName(seg)}: downloading the ${fileLabel(job, dir + '/' + sfx)} failed, trying the next file`, e); }
     }
     if (!job.saved.has(seg.num)) failed.push(seg);
   })));
