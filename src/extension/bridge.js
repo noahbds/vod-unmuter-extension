@@ -27,7 +27,10 @@ async function send() {
   } catch (e) { /* ignore */ }
   let version = '';
   try { version = api.runtime.getManifest().version; } catch (e) { /* ignore */ }
-  postToPage(window, { settings: Object.assign({}, settings, { version, followedLogins }) });
+  // Dev version (temporary or unpacked install, noted by background.js).
+  let dev = false;
+  try { dev = !!(await api.storage.local.get({ devInstall: false })).devInstall; } catch (e) { /* ignore */ }
+  postToPage(window, { settings: Object.assign({}, settings, { version, followedLogins, dev }) });
 }
 
 // The counter's panel offers to auto-save the channel of a VOD whose
@@ -70,7 +73,7 @@ window.addEventListener('message', (ev) => {
   if (d.type === PAGE_APPLY_BACKUP_SETTINGS && window === window.top) applyBackupSettings(d.settings, d.autoChannels);
   if (d.type === PAGE_SAVED_LIST && window === window.top) cacheSavedList(d);
 });
-api.storage.onChanged.addListener((changes, area) => { if (area === 'sync' || changes.followedChannels) send(); });
+api.storage.onChanged.addListener((changes, area) => { if (area === 'sync' || changes.followedChannels || changes.devInstall) send(); });
 send();
 
 // Ask the page (MAIN world) something and wait for its answer.

@@ -7,6 +7,7 @@ import { log } from '../shared/logger.js';
 import { markMissing } from '../storage/gone-cache.js';
 import { jobOf } from './recovery-state.js';
 import { reasonOf } from './ui-report.js';
+import { bodySize, countHanded, countRequest } from './request-stats.js';
 
 // ------------------------------------------------------------ probing
 // Runs at most `max` tasks at once, in order. When Twitch says "too many
@@ -80,16 +81,19 @@ export async function backOff(limiter, response, attempt) {
 // so moving on to another file would be wrong (it is usually deleted, or
 // bigger). Up to 3 tries. Returns the last answer (found, missing, or still
 // busy), or null if the network failed every time.
-export async function fetchPatient(limiter, url, init) {
+// `kind`: what it is for, in the request counts (request-stats.js).
+export async function fetchPatient(limiter, url, init, kind = 'save') {
   let last = null;
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       const r = await realFetch.call(scope, url, init);
+      countRequest(url, kind, r.status, r.ok ? bodySize(r) : 0);
       if (!isBusy(r.status)) { limiter.calm(); return r; }
       last = r;
       try { r.body && r.body.cancel(); } catch (e) { /* ignore */ }
       if (attempt < 2) await backOff(limiter, r, attempt);
     } catch (e) {
+      countRequest(url, kind, 'error');
       if (attempt < 2) await sleep(300 * (attempt + 1));
     }
   }
@@ -102,7 +106,8 @@ export async function fetchPatient(limiter, url, init) {
 // For the logs, each answer is noted in `answers` (url -> { tries: [200,
 // 404, 503 or 'network error'], ms }) until the check that asked reads it.
 const answers = new Map();
-async function probeOnce(url) {
+// `kind`: 'check', or 'probe' when the player waits (request-stats.js).
+async function probeOnce(url, kind = 'check') {
   const note = { tries: [], ms: 0 };
   answers.set(url, note);
   if (answers.size > 500) answers.delete(answers.keys().next().value); // the player's own probes are never read back
@@ -116,6 +121,8 @@ async function probeOnce(url) {
       // Saving may take the download as it is (see takeFromCheck in save-jobs.js).
       try { taken = r.ok && !!handOff.take && handOff.take(url, r); } catch (e) { /* not taken */ }
       if (!taken) ctrl.abort(); // don't download the body, found or not
+      countRequest(url, kind, r.status, taken ? bodySize(r) : 0);
+      if (taken) countHanded(url);
       note.ms += Date.now() - t0;
       note.tries.push(r.status);
       if (isBusy(r.status)) {
@@ -125,7 +132,7 @@ async function probeOnce(url) {
       limited.calm();
       if (r.ok) { known.set(url, true); return true; }
       if (isMiss(r.status)) { markMissing(url, jobOf(url)); return false; }
-    } catch (e) { ctrl.abort(); note.ms += Date.now() - t0; note.tries.push('network error'); /* network hiccup: retry */ }
+    } catch (e) { ctrl.abort(); countRequest(url, kind, 'error'); note.ms += Date.now() - t0; note.tries.push('network error'); /* network hiccup: retry */ }
     await sleep(300 * (attempt + 1));
   }
   // Timeouts and server errors (5xx) don't mean the file was deleted:
@@ -137,7 +144,7 @@ async function probeOnce(url) {
 export function probe(url, urgent) {
   if (known.has(url)) return Promise.resolve(known.get(url));
   if (!pending.has(url)) {
-    const p = urgent ? probeOnce(url) : limited(() => probeOnce(url));
+    const p = urgent ? probeOnce(url, 'probe') : limited(() => probeOnce(url, 'check'));
     pending.set(url, p);
     p.finally(() => pending.delete(url));
   }

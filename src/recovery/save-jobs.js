@@ -18,6 +18,7 @@ import { scheduleResult, sendResult } from './ui-report.js';
 import { noteVodTotals, recheckSaved } from './scan-scheduler.js';
 import { mp4Frames, packAdts, packLossless } from './packing.js';
 import { compressJob } from './compress-jobs.js';
+import { describeRequests } from './request-stats.js';
 
 // "Parts ahead of me" mode: removes the saved copies of the parts behind
 // the furthest position reached in this VOD, and of `watched` parts.
@@ -81,7 +82,7 @@ async function fetchLead(job, num, query = '') {
   for (const dir of saveDirs(job)) {
     try {
       const ext = await renditionExt(job, dir);
-      const r = await fetchPatient(saveLimited, job.vodBase + dir + '/' + (num - 1) + ext + query);
+      const r = await fetchPatient(saveLimited, job.vodBase + dir + '/' + (num - 1) + ext + query, undefined, 'lead');
       if (!r || !r.ok) continue;
       const bytes = new Uint8Array(await r.arrayBuffer());
       let frames = null;
@@ -225,7 +226,7 @@ export async function maybeSaveAll(job) {
       const url = urlFor(seg, dir + '/' + sfx, ext);
       if (known.get(url) === false) continue;
       try {
-        const r = await fetchPatient(saveLimited, url, { cache: 'no-store' });
+        const r = await fetchPatient(saveLimited, url, { cache: 'no-store' }, 'save');
         if (!r) throw new Error('network error, 3 tries');
         if (!r.ok) { if (isMiss(r.status)) markMissing(url, jobOf(url)); continue; }
         known.set(url, true);
@@ -243,6 +244,7 @@ export async function maybeSaveAll(job) {
     (job.limitReached ? ` · stopped: ${job.storageFull ? 'no room left in the browser (see the warning)' : `the storage limit (${settings.maxStorageMB} MB) is reached`}` : '') +
     (failed.length && !job.limitReached ? ` · not saved (no quality could be downloaded): ${stretches(failed)}` : '') +
     (job.saved.size && KBPS[settings.saveQuality] && aacSupported !== false ? ' · compressing comes next' : ''));
+  if (settings.dev && !quiet) log('info', `${jobName(job)}: dev: Twitch requests for this VOD so far: ${describeRequests(job.vodBase)}`);
   job.saving = false;
   job.savedAll = !job.limitReached;
   sendResult(job);

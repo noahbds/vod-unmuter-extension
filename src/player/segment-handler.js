@@ -13,6 +13,7 @@ import { donorSources, donorUrlFor, loadInit, probe } from '../recovery/probe-re
 import { jobOf, jobs, noteActivity } from '../recovery/recovery-state.js';
 import { scheduleResult } from '../recovery/ui-report.js';
 import { retryUnknown } from '../recovery/scan-scheduler.js';
+import { bodySize, countRequest } from '../recovery/request-stats.js';
 import { saveFromBytes } from '../recovery/save-jobs.js';
 import { handleOther } from './playlist-handler.js';
 
@@ -28,8 +29,15 @@ export const canSaveFetched = (seg) =>
 
 // Downloads the muted segment and puts `audio` into it (MP4 VOD: `ownInit`
 // is the init file of the quality being watched).
+// A request to Twitch for the player, counted (request-stats.js).
+function playFetch(url, input, init) {
+  return realFetch.call(scope, requestFor(url, input), init).then(
+    (r) => { countRequest(url, 'play', r.status, r.ok ? bodySize(r) : 0); return r; },
+    (e) => { countRequest(url, 'play', 'error'); throw e; });
+}
+
 async function spliced(seg, input, init, audio, ownInit) {
-  const muted = await realFetch.call(scope, requestFor(seg.urls.muted, input), init);
+  const muted = await playFetch(seg.urls.muted, input, init);
   if (!muted.ok) return { res: muted, ok: false };
   const mb = new Uint8Array(await muted.arrayBuffer());
   if (seg.job.mp4) {
@@ -57,7 +65,7 @@ async function fetchSegment(seg, input, init) {
     const url = seg.urls[sfx];
     if (known.get(url) === false) { steps.push(`${fileLabel(job, sfx)}: known as deleted, not asked`); continue; }
     try {
-      const r = await realFetch.call(scope, requestFor(url, input), init);
+      const r = await playFetch(url, input, init);
       if (r.ok) {
         known.set(url, true);
         confirm(seg, sfx);
@@ -108,17 +116,25 @@ async function fetchSegment(seg, input, init) {
     if (prevIdx !== 0) donors.unshift(seg.source);
   }
   const donorUrls = await Promise.all(donors.map((s) => donorUrlFor(seg, s)));
+  const remembered = donorUrls.map((u) => known.has(u));
   const found = await Promise.all(donorUrls.map((u) => probe(u, true)));
   const hitIdx = found.indexOf(true);
   const donor = hitIdx >= 0 ? donors[hitIdx] : null;
   if (found.includes(null)) uncertain = true;
-  if (donors.length) steps.push(`other qualities asked at once: ${donors.map((s, i) => `${prettyQuality(s.split('/')[0])} ${found[i] ? 'found' : found[i] === false ? 'deleted' : 'no answer'}`).join(', ')}`);
+  // Answers already known (from the check) cost no request: say so, as
+  // for the Source files above.
+  if (donors.length) {
+    const what = (i) => `${prettyQuality(donors[i].split('/')[0])} ${found[i] ? 'found' : found[i] === false ? 'deleted' : 'no answer'}`;
+    const asked = donors.map((s, i) => i).filter((i) => !remembered[i]), knew = donors.map((s, i) => i).filter((i) => remembered[i]);
+    if (asked.length) steps.push(`other qualities asked at once: ${asked.map(what).join(', ')}`);
+    if (knew.length) steps.push(`other qualities already known, not asked: ${knew.map(what).join(', ')}`);
+  }
   if (donor) {
     try {
       const donorUrl = donorUrls[hitIdx];
       const donorDir = donor.split('/')[0];
       const donorMp4 = /\.mp4(\?|$)/.test(donorUrl);
-      const other = await realFetch.call(scope, requestFor(donorUrl, input), init);
+      const other = await playFetch(donorUrl, input, init);
       if (other.ok) {
         const ob = new Uint8Array(await other.arrayBuffer());
         let audio = null, ownInit = null;
@@ -172,7 +188,7 @@ async function fetchSegment(seg, input, init) {
   } else confirm(seg, null);
   played(uncertain ? 'the muted file: some files could not be checked (network or server errors), checked again later'
     : 'the muted file: Twitch deleted its sound in every quality' + (job.saved.has(seg.num) ? ' and the saved copy could not be used' : ' and there is no saved copy'));
-  return realFetch.call(scope, requestFor(seg.urls.muted, input), init);
+  return playFetch(seg.urls.muted, input, init);
 }
 
 function confirm(seg, source) {

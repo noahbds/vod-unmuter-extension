@@ -15,7 +15,60 @@ export function log(level, ...args) {
   try {
     (console[level === 'info' ? 'log' : level] || console.log)('%c[VOD Unmuter]%c %s%c %s', BADGE_CSS, WHERE_CSS, 'background', '', words, ...objects);
   } catch (e) { /* no console */ }
+  devLine(level, words + objects.map((o) => ' ' + describe(o)).join(''));
 }
+const describe = (o) => {
+  if (o instanceof Error || (o && o.name && o.message)) return `${o.name}: ${o.message}`;
+  try { return JSON.stringify(o); } catch (e) { return String(o); }
+};
+
+// ---- dev version ------------------------------------------------------------
+// A temporary or unpacked install (background.js noteInstallType calls
+// setDevMode). Then the background's log lines and every auto-save run are
+// kept in storage.local, for the Dev page (popup/dev.html): the background's
+// console is lost when its worker stops. Lines logged before the install
+// type is known wait, then are kept or dropped.
+export const DEV_BG_LINES = 5000;
+export const DEV_RUNS = 1000;
+let devMode = null;
+let devLines = [];
+let devTimer = null;
+export const isDevMode = () => devMode === true;
+export function setDevMode(on) {
+  devMode = !!on;
+  if (!devMode) devLines = [];
+  else flushDevLines();
+}
+function devLine(level, text) {
+  if (devMode === false) return;
+  devLines.push({ t: Date.now(), where: 'background', level, text });
+  if (devLines.length > 500) devLines.splice(0, devLines.length - 500);
+  if (devMode && !devTimer) devTimer = setTimeout(flushDevLines, 500);
+}
+let devWrite = Promise.resolve();
+function flushDevLines() {
+  devTimer = null;
+  if (!devMode || !devLines.length) return devWrite;
+  const add = devLines;
+  devLines = [];
+  devWrite = devWrite.then(async () => {
+    const { devBgLog } = await api.storage.local.get({ devBgLog: [] });
+    const all = devBgLog.concat(add);
+    await api.storage.local.set({ devBgLog: all.slice(-DEV_BG_LINES) });
+  }).catch(() => {});
+  return devWrite;
+}
+// One auto-save run (or a browser start, an install): { at, kind, ... }.
+export function devRun(entry) {
+  if (!devMode) return Promise.resolve();
+  devWrite = devWrite.then(async () => {
+    const { devRuns } = await api.storage.local.get({ devRuns: [] });
+    devRuns.push(entry);
+    await api.storage.local.set({ devRuns: devRuns.slice(-DEV_RUNS) });
+  }).catch(() => {});
+  return devWrite;
+}
+export const devLastRuns = async () => (await api.storage.local.get({ devRuns: [] })).devRuns;
 export const hoursAgo = (t) => `${((Date.now() - t) / 36e5).toFixed(1)} h ago`;
 
 async function getState() {

@@ -157,6 +157,56 @@ export async function updateVodInfo(vod, fields) {
   }
 }
 
+// Dev version only (a temporary or unpacked install, see bridge.js): the
+// history of a VOD's checks, to tell why parts couldn't be saved. `check`:
+// { at, endedAt, auto, live, muted, restorable, saved } (the last three: part
+// numbers; parts not settled, e.g. a network error, are in none). Per part,
+// the record remembers which were ever seen muted and ever restorable, so
+// each check can count:
+//   firstDeleted  muted parts deleted already the first time they were seen
+//                 (no check, however early, could have saved them after that);
+//   lost          parts restorable at an earlier check, deleted now and not
+//                 saved (saving was too late: `gap` says how long since the
+//                 previous check, e.g. the computer was asleep).
+// Returns false when the VOD has no record yet (nothing saved): the caller
+// tries again once it has.
+const DEV_CHECKS_KEPT = 60;
+export async function noteVodCheck(vod, check) {
+  try {
+    return await idb('vods', 'readwrite', (vods, out) => {
+      const r = vods.get(vod);
+      r.onsuccess = () => {
+        const rec = r.result;
+        if (!rec) { out.value = false; return; }
+        const dev = rec.dev || { seen: [], ok: [], checks: [] };
+        const seen = new Set(dev.seen), ok = new Set(dev.ok);
+        const restorable = new Set(check.restorable), saved = new Set(check.saved);
+        const firstDeleted = check.muted.filter((n) => !seen.has(n) && !restorable.has(n)).length;
+        const lost = check.muted.filter((n) => ok.has(n) && !restorable.has(n) && !saved.has(n)).length;
+        for (const n of check.muted) seen.add(n);
+        for (const n of check.restorable) ok.add(n);
+        for (const n of check.saved) ok.add(n);
+        const last = dev.checks[dev.checks.length - 1];
+        dev.checks.push({
+          at: check.at, gap: last ? check.at - last.at : null, endedAt: check.endedAt || null, auto: !!check.auto, live: !!check.live,
+          muted: check.muted.length, restorable: check.restorable.length, firstDeleted, lost,
+          where: check.where || '', quality: check.quality || '', requests: check.requests || null,
+        });
+        if (dev.checks.length > DEV_CHECKS_KEPT) dev.checks.splice(0, dev.checks.length - DEV_CHECKS_KEPT);
+        dev.seen = [...seen];
+        dev.ok = [...ok];
+        rec.dev = dev;
+        vods.put(rec);
+        out.value = true;
+      };
+    });
+  } catch (e) {
+    if (isQuota(e)) return { quotaExceeded: true };
+    log('warn', `could not note a check of saved VOD ${vod}`, e);
+    return false;
+  }
+}
+
 // Saved VODs, each with `segments` and `bytes` added up from its parts.
 // (Records with no part, which only remember a position, are left out
 // unless `all`.)
@@ -177,7 +227,8 @@ export async function listSaved(all) {
       const known = new Set(v.result.map((x) => x.vod));
       // Parts with no VOD record (shouldn't happen): listed, so they can be deleted.
       const orphans = [...totals.keys()].filter((vod) => !known.has(vod)).map((vod) => Object.assign(vodInfo(vod), { vod, savedAt: 0 }));
-      out.value = v.result.concat(orphans).map((x) => Object.assign(x, totals.get(x.vod) || { segments: 0, bytes: 0 }));
+      // (Dev history: only its checks leave the storage, not the per-part sets.)
+      out.value = v.result.concat(orphans).map((x) => Object.assign(x, totals.get(x.vod) || { segments: 0, bytes: 0 }, x.dev ? { dev: { checks: x.dev.checks } } : {}));
     };
   })) || [];
   return all ? list : list.filter((v) => v.segments > 0);

@@ -1,6 +1,6 @@
 {
   "name": "twitch-vod-unmuter",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "private": true,
   "type": "module",
   "description": "Browser extension (Chrome and Firefox) that restores the sound in muted parts of Twitch VODs",

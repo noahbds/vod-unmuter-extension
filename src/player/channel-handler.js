@@ -1,7 +1,7 @@
 // Hook module (page and player worker): see src/hook/core.js.
 
 import { AHEAD_MIN_PLAY, jobName } from '../shared/constants.js';
-import { channel, IS_PAGE, mp4Dirs, ORIGIN, post, renditions, RESTRICTED, saveMode, settings, TAB, updateSettings, vodIdsByBase, WHERE } from '../shared/state.js';
+import { channel, devSink, IS_PAGE, mp4Dirs, ORIGIN, post, renditions, RESTRICTED, saveMode, settings, TAB, updateSettings, vodIdsByBase, WHERE } from '../shared/state.js';
 import { log, logLines } from '../shared/logger.js';
 import { aacSupported } from '../media/aac-support.js';
 import { callStore, storeStatus } from '../storage/client.js';
@@ -37,6 +37,7 @@ if (channel) {
     }
     if (m.type === 'settings' && m.settings) {
       const before = updateSettings(m.settings);
+      if (devSink.flush) devSink.flush(); // the dev log's lines held until now (storage/dev-log.js)
       const changed = Object.keys(settings).filter((k) => k in before && JSON.stringify(settings[k]) !== JSON.stringify(before[k]));
       if (changed.length) log('debug', `settings: ${changed.map((k) => `${k} ${JSON.stringify(before[k])} → ${JSON.stringify(settings[k])}`).join(', ')}`);
       if (IS_PAGE) expireSaved(Number(settings.keepDays) || 0).catch(() => {});
