@@ -1,0 +1,40 @@
+// Hook module (page and player worker): see src/hook/core.js.
+//
+// Dev version only: sends every log line to the persistent log
+// (store/dev-db.js), a few at a time. Lines logged before the settings
+// arrive are held (at most HOLD) until they say whether this is the dev
+// version (channel-handler.js calls devSink.flush then): then sent, or
+// dropped and nothing more is held. No timer runs while waiting.
+
+import { scope } from '../shared/scope.js';
+import { devSink, settings } from '../shared/state.js';
+import { callStore } from './client.js';
+
+const HOLD = 400;          // lines kept waiting (before the settings, or a slow storage)
+const FLUSH_MS = 1500;
+let queue = [];
+let timer = null;
+
+const known = () => !!settings.version; // the extension's settings have arrived (bridge.js sends the version)
+
+export function devWanted() { return !!settings.dev || !known(); }
+
+function flush() {
+  timer = null;
+  if (!queue.length) return;
+  if (!known()) return; // still waiting for the settings: sent when they arrive
+  const lines = queue;
+  queue = [];
+  if (!settings.dev) return;
+  callStore('devLogAdd', [lines]).catch(() => {});
+}
+
+devSink.add = (line) => {
+  if (known() && !settings.dev) { queue = []; return; }
+  queue.push(Object.assign({ tab: scope.__vodUnmuterTab || '' }, line));
+  if (queue.length > HOLD) queue.splice(0, queue.length - HOLD);
+  if (!timer && known()) timer = setTimeout(flush, FLUSH_MS);
+};
+devSink.wanted = devWanted;
+// Right away (tests, and before the auto-save tab closes).
+devSink.flush = () => { if (timer) { clearTimeout(timer); timer = null; } flush(); };

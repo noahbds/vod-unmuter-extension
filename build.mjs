@@ -21,7 +21,8 @@
 //                 (src/store/worker-entry.js), which the page starts.
 //   src/ui.js     from src/ui/entry.js.
 //   src/background.js, src/bridge.js   from src/extension/.
-//   popup/popup.js, popup/welcome.js   (they import popup/channel-form.js).
+//   popup/popup.js, popup/welcome.js   (they import popup/channel-form.js),
+//   popup/dev.js (the dev version's Dev page).
 // Shared code lives in src/common/ (settings, Twitch API, DOM helpers).
 // Each bundle is wrapped in a guard so it runs once per page or worker. The
 // build then boots them in a sandbox (scripts/verify-bundles.mjs) and stops
@@ -48,6 +49,7 @@ const SCRIPTS = {
   'src/bridge.js': 'src/extension/bridge.js',
   'popup/popup.js': 'popup/popup.js',
   'popup/welcome.js': 'popup/welcome.js',
+  'popup/dev.js': 'popup/dev.js',
 };
 
 const readText = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');

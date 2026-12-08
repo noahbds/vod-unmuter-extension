@@ -1,0 +1,66 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>VOD Unmuter · Dev</title>
+  <link rel="stylesheet" href="dev.css">
+</head>
+<body>
+  <header>
+    <img src="../icons/icon-48.png" alt="" width="24" height="24">
+    <h1>VOD Unmuter <span class="tag">dev</span></h1>
+    <span id="meta" class="muted"></span>
+    <span class="grow"></span>
+    <button type="button" id="refresh">Refresh</button>
+    <button type="button" id="export" title="Everything on this page, as a JSON file">Export…</button>
+    <button type="button" id="clear" class="danger" title="Empty the dev log and the auto-save run history (saved audio stays)">Clear logs</button>
+  </header>
+  <div id="notDev" class="notice" hidden>This is not the dev version (it is a store install): nothing is recorded. Load the extension as a temporary add-on (Firefox) or unpacked (Chrome).</div>
+  <div id="pageError" class="notice" hidden></div>
+  <section id="summary" class="cards"></section>
+
+  <nav>
+    <button type="button" data-tab="log" class="on">Log</button>
+    <button type="button" data-tab="runs">Auto-save runs</button>
+    <button type="button" data-tab="vods">VODs</button>
+    <button type="button" data-tab="requests">Requests</button>
+  </nav>
+
+  <section id="tab-log" class="tab">
+    <div class="filters">
+      <input id="q" type="search" placeholder="Search: words, all must match (e.g. berlu deleted)…" autocomplete="off" spellcheck="false">
+      <select id="level" aria-label="Level">
+        <option value="debug">every level</option>
+        <option value="info">info and up</option>
+        <option value="warn">warnings and errors</option>
+      </select>
+      <label><input type="checkbox" class="src" value="background" checked> background</label>
+      <label><input type="checkbox" class="src" value="page" checked> page</label>
+      <label><input type="checkbox" class="src" value="player" checked> player</label>
+      <label><input type="checkbox" class="src" value="auto-save" checked> auto-save</label>
+      <span class="grow"></span>
+      <span id="logCount" class="muted"></span>
+      <button type="button" id="copyLog" title="Copy the lines shown, as text">Copy shown</button>
+    </div>
+    <div id="log" class="log"></div>
+  </section>
+
+  <section id="tab-runs" class="tab" hidden>
+    <p class="muted">Every auto-save run (each 20 min while the browser is open and the computer awake), browser starts and installs. A gap much longer than 20 min means nothing ran: the computer was asleep or off, or the browser closed. Twitch may have deleted originals meanwhile.</p>
+    <div id="runs"></div>
+  </section>
+
+  <section id="tab-vods" class="tab" hidden>
+    <p class="muted">Every check of each saved VOD. <b>Deleted when first seen</b>: Twitch had already deleted the part the first time a check saw it muted (no check could have saved it). <b>Lost</b>: restorable at an earlier check, deleted at this one and not saved (saving came too late).</p>
+    <input id="vq" type="search" placeholder="Filter by channel or title…" autocomplete="off" spellcheck="false">
+    <div id="vods"></div>
+  </section>
+
+  <section id="tab-requests" class="tab" hidden>
+    <p class="muted">Requests to Twitch for each VOD's files, counted in the Twitch tab that answered this page since it loaded (page and auto-save; the player's own counts are in its check history and in the log).</p>
+    <div id="requests"></div>
+  </section>
+
+  <script src="dev.js"></script>
+</body>
+</html>

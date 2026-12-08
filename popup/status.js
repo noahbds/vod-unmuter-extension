@@ -50,6 +50,10 @@ export async function showStatus() {
   dot.setAttribute('aria-label', dot.title);
 }
 
+// Dev version only (a temporary or unpacked install): the Dev page.
+api.storage.local.get({ devInstall: false }).then(({ devInstall }) => { $('devRow').hidden = !devInstall; }).catch(() => {});
+$('openDev').addEventListener('click', () => { api.tabs.create({ url: api.runtime.getURL('popup/dev.html') }); window.close(); });
+
 $('copyDiag').addEventListener('click', async () => {
   const b = $('copyDiag');
   b.textContent = 'Preparing…';

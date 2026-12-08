@@ -1,21 +1,23 @@
 // Hook module (page and player worker): see src/hook/core.js.
 
 import { fmtTime, jobName, MAX_PARALLEL, partName, SAMPLE_SIZE, SKIP_REST_AFTER_H, stretches } from '../shared/constants.js';
-import { saveMode, settings } from '../shared/state.js';
+import { IS_PAGE, saveMode, settings } from '../shared/state.js';
 import { log, logGroup } from '../shared/logger.js';
 import { vodInfo } from '../storage/records.js';
 import { flushGone, loadGone } from '../storage/gone-cache.js';
-import { listSaved, loadSavedNums, updateVodInfo } from '../storage/saved-audio.js';
+import { listSaved, loadSavedNums, noteVodCheck, updateVodInfo } from '../storage/saved-audio.js';
 import { describeChecks, resolveSegment, setResult } from './probe-resolver.js';
 import { isCurrent, jobs } from './recovery-state.js';
 import { describe, sendResult, sendState, throttledProgress } from './ui-report.js';
 import { dropBehind, maybeSaveAll } from './save-jobs.js';
 import { scheduleCompress } from './compress-jobs.js';
+import { describeRequests, requestSnapshot } from './request-stats.js';
 
 // Once a VOD is checked, its saved record learns how much of it was muted
 // and could be restored (plus its Twitch id and title when known), so the menu
 // can say "182 / 204 saved", why, and link to the VOD.
-export function noteVodTotals(job) {
+export function noteVodTotals(job, checked) {
+  if (settings.dev) noteDevCheck(job, checked);
   if (job.skipped && !job.saved.size) return;
   const fields = {
     muted: job.segs.length,
@@ -27,6 +29,33 @@ export function noteVodTotals(job) {
   if (job.channel) fields.channel = job.channel;
   if (job.streamedAt) fields.streamedAt = job.streamedAt;
   updateVodInfo(job.vodKey, fields);
+}
+
+// Dev version only (settings.dev, see bridge.js): each finished check goes
+// in the VOD's history, so the menu can tell parts Twitch had deleted before
+// any check from parts saving was too late for (see noteVodCheck in
+// store/saved-db.js). `checked`: a check just ended (else: only write one
+// still waiting). A VOD with nothing saved has no record yet: the check
+// waits on the job until the first part is saved (noteSaved calls
+// noteVodTotals again then).
+function noteDevCheck(job, checked) {
+  if (checked) {
+    // Parts settled by this check (not: a network error, skipped on an old
+    // VOD, or a saved copy dropped after watching, "Parts ahead of me").
+    const settled = job.segs.filter((s) => s.source !== undefined && !s.unknown && !s.skippedCheck && !s.removedAfterWatch);
+    job.devCheck = {
+      at: Date.now(), endedAt: job.live ? null : job.endedAt || null, auto: !!job.auto, live: !!job.live,
+      muted: settled.map((s) => s.num),
+      restorable: settled.filter((s) => s.source).map((s) => s.num),
+      saved: [...job.saved],
+      requests: requestSnapshot(job.vodBase), // so far, in this tab (request-stats.js)
+      where: job.auto ? 'auto-save' : IS_PAGE ? 'page' : 'player',
+      quality: job.dir,
+    };
+  }
+  const pending = job.devCheck;
+  if (!pending) return;
+  noteVodCheck(job.vodKey, pending).then((ok) => { if (ok && job.devCheck === pending) job.devCheck = null; });
 }
 
 // Picks the next segment to check: once the initial spread sample is done,
@@ -91,7 +120,7 @@ export async function recheckSaved(job, segs) {
   const restored = list.filter((s) => s.source).length;
   logChecks(job, `${list.length} part(s) lost their saved copy: ${restored} can still be unmuted from Twitch` +
     (restored < list.length ? ` · not: ${stretches(list.filter((s) => !s.source))}` : '') + ` · checked in ${seconds(started)}`, report);
-  if (job.finished) { sendResult(job); noteVodTotals(job); }
+  if (job.finished) { sendResult(job); noteVodTotals(job, true); }
 }
 
 // New muted segments in a VOD that is still recording.
@@ -103,7 +132,7 @@ export async function checkMore(job, segs) {
   logChecks(job, `${segs.length} newly muted part(s) (the VOD is still recording): ${restored} can be unmuted` +
     (restored < segs.length ? ` · not yet: ${stretches(segs.filter((s) => !s.source))}` : '') + ` · checked in ${seconds(started)}`, report);
   sendResult(job);
-  noteVodTotals(job);
+  noteVodTotals(job, true);
   // Save the new ones too (or right after a save that is running now).
   if (job.saving) job.saveAgain = true;
   else job.savedAll = false;
@@ -166,11 +195,12 @@ export async function checkAll(job) {
     job.done = job.segs.length;
   }
   job.finished = true;
-  noteVodTotals(job);
+  noteVodTotals(job, true);
   const restored = sendResult(job);
   const unknown = job.segs.filter((x) => !x.source && x.unknown).length;
   const gone = job.segs.length - restored - unknown;
   logChecks(job, `${checkSummary(job, restored, gone, unknown)} · checked in ${seconds(started)}`, report);
+  if (settings.dev) log('info', `${jobName(job)}: dev: Twitch requests for this VOD so far (this ${IS_PAGE ? 'page' : 'player'}): ${describeRequests(job.vodBase)}`);
   if (isCurrent(job)) { maybeSaveAll(job); scheduleCompress(job); }
   retryUnknown(job, 1);
 }

@@ -1,5 +1,38 @@
 # Changelog
 
+## 2.0.2 (in progress: not released yet)
+
+- **Playback log: "asked" only when asked.** Playing a part whose other
+  qualities were already known as deleted said "other qualities asked at
+  once" although nothing was asked; it now says "already known, not asked",
+  as it did for the Source files.
+- **Dev version: why parts weren't saved.** When the extension is loaded as
+  a temporary add-on (Firefox) or unpacked (Chrome), each finished check is
+  kept in the VOD's saved record, and the menu adds a line under the VOD:
+  how many parts were already deleted when first seen (no check could have
+  saved them), and how many were lost between two checks (saving was too
+  late) with the time between those checks. Hover the line for every check.
+  Store installs record and show nothing. History starts with this version,
+  so a VOD saved earlier counts its old losses as "already deleted when first
+  seen" at its first recorded check.
+- **Dev version: a Dev page and logs that survive.** In the dev version
+  only, the menu's Help tab opens a Dev page with:
+  - **the persistent log**: every line of the background, the page, the
+    player and auto-save, kept for 7 days (40,000 lines at most) in storage
+    of its own, so reloads, closed auto-save tabs and the computer sleeping no
+    longer lose it; debug lines are kept even with "Debug logging" off.
+    Filters by words, level and source; "Copy shown" for a bug report;
+  - **auto-save runs**: every run, browser start and install, with the gaps
+    when nothing ran (computer asleep or off, browser closed) shown in
+    orange; routine runs fold into one row;
+  - **VODs**: each saved VOD's check history, with parts deleted before any
+    check apart from parts lost between checks, and how long after the
+    stream each check ran;
+  - **requests**: every request the extension made to Twitch for each VOD,
+    per kind (check, save, lead, play) and answer (200, 403, 503…), with
+    the MB downloaded; also logged after each check and save.
+  - **Export…** saves all of it as a JSON file.
+
 ## 2.0.1
 
 - **Saving asks Twitch far less.** Each muted part is now downloaded from the

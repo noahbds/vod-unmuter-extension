@@ -2,7 +2,7 @@
 
 import { TAG } from './constants.js';
 import { BADGE_CSS, WHERE_CSS } from '../common/log-style.js';
-import { settings, WHERE } from './state.js';
+import { devSink, settings, WHERE } from './state.js';
 
 // ---- logging -----------------------------------------------------------
 // One logger for everything: levels error / warn / info / debug (debug
@@ -35,10 +35,19 @@ function rememberLine(where, level, text) {
   if (logLines.length > LOG_KEEP) logLines.shift();
 }
 
+// The dev version's persistent log (storage/dev-log.js) gets every line,
+// debug ones included even with "Debug logging" off (they are not shown
+// in the console then).
+const toDevLog = (where, level, text) => { if (devSink.add) devSink.add({ t: Date.now(), where, level, text }); };
+const devWanted = () => !!(devSink.add && devSink.wanted && devSink.wanted());
+
 export function log(level, ...args) {
   const where = typeof args[0] === 'string' && args[0].startsWith('@') ? args.shift().slice(1) : WHERE;
-  if (level === 'debug' && !(typeof settings !== 'undefined' && settings.debug)) return;
+  const shown = level !== 'debug' || (typeof settings !== 'undefined' && settings.debug);
+  if (!shown && !devWanted()) return;
   const text = shortUrl(args.map(describeArg).join(' '));
+  toDevLog(where, level, text);
+  if (!shown) return;
   rememberLine(where, level, text);
   const words = shortUrl(args.filter((a) => typeof a !== 'object' || a === null).map(String).join(' '));
   const objects = args.filter((a) => a && typeof a === 'object');
@@ -52,6 +61,7 @@ export function logGroup(level, title, lines, where = WHERE) {
   const text = shortUrl(title);
   rememberLine(where, level, text);
   for (const l of lines) rememberLine(where, 'debug', '  ' + shortUrl(l));
+  if (devWanted()) toDevLog(where, level, lines.length ? text + '\n' + lines.map((l) => '  ' + shortUrl(l)).join('\n') : text);
   try {
     if (!lines.length || typeof console.groupCollapsed !== 'function') {
       (console[level === 'info' ? 'log' : level] || console.log)(...styled(where, text, level));

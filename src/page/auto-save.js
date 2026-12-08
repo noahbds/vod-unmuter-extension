@@ -5,7 +5,7 @@
 // by follows.js.
 
 import { scope } from '../shared/scope.js';
-import { IS_PAGE, realFetch } from '../shared/state.js';
+import { devSink, IS_PAGE, realFetch } from '../shared/state.js';
 import { log } from '../shared/logger.js';
 import { gql } from '../common/twitch.js';
 import { twitchLogin } from './twitch-login.js';
@@ -184,6 +184,8 @@ async function autoSave(vodId, meta) {
   } finally {
     // Forget it, so the next run starts fresh and memory is freed.
     if (job) evictVodState(job.vodBase, job);
+    // Dev version: the log goes to storage now, before our tab may close.
+    if (devSink.flush) devSink.flush();
   }
   return out;
 }
