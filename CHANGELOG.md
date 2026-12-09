@@ -2,6 +2,13 @@
 
 ## 2.0.2 (in progress: not released yet)
 
+- **Compressing only when it can change something.** After saving, each
+  VOD's saved parts were read again by a compression run, twice when
+  auto-save saved it (saving's end and auto-save both asked), even with
+  nothing new to compress: with the "Original" saved quality, and in
+  Firefox, which has no AAC encoder, a run can at most repack 1.x's older
+  formats. A run now happens only when parts were saved since the last one
+  or the saved quality changed, and Firefox asks for no AAC.
 - **Saving downloads less when it can.** Every quality of a VOD carries the
   same sound, but saving downloaded each part from the file its check
   found, usually Source (~8.7 MB per 10 s, for ~0.36 MB of sound: a real VOD

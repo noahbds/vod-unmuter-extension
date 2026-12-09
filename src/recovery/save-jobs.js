@@ -129,7 +129,7 @@ export async function saveFromBytes(seg, bytes, dir, isMp4) {
     return saved.record;
   });
   if (!info) return;
-  for (const j of jobs) if (j.vodKey === job.vodKey) j.saved.add(seg.num);
+  for (const j of jobs) if (j.vodKey === job.vodKey) { j.saved.add(seg.num); j.savedAdds = (j.savedAdds || 0) + 1; } // (savedAdds: compress-jobs.js)
   noteSaved(job, info);
 }
 
