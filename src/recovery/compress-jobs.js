@@ -9,6 +9,7 @@ import { jobName } from '../shared/constants.js';
 import { savingOn, settings } from '../shared/state.js';
 import { log, trace } from '../shared/logger.js';
 import { KBPS } from '../media/aac-config.js';
+import { aacSupported } from '../media/aac-support.js';
 import { callStore } from '../storage/client.js';
 import { noteStorageFull } from '../storage/saved-audio.js';
 import { jobs } from './recovery-state.js';
@@ -20,18 +21,34 @@ export function scheduleCompress(job) {
   job.compressTimer = setTimeout(() => compressJob(job), 15000);
 }
 
-// One compression run at a time per VOD; a request during a run queues
-// one more run (for segments saved meanwhile). Resolves when done.
+// What a run can do: AAC at the chosen quality, where the browser can make
+// AAC (Firefox can't: media/aac-support.js); otherwise (and for "Original")
+// only 1.x's older formats packed losslessly.
+const targetKbps = () => (aacSupported === false ? 0 : KBPS[settings.saveQuality] || 0);
+
+// One compression run at a time per VOD. A run is only worth it when parts
+// were saved since the last one (job.savedAdds, save-jobs.js), or the target
+// changed (another saved quality): each run reads every saved part of the
+// VOD. Before, every request ran: saving's end and auto-save both asked,
+// so each VOD was read twice, for nothing on "Original" or in Firefox.
+// A request during a run queues one more run only if it would change
+// something. Resolves when done.
 export function compressJob(job) {
   if (!savingOn(job) || !job.saved.size) return Promise.resolve();
-  if (job.compressPromise) { job.compressAgain = true; return job.compressPromise; }
+  const want = { adds: job.savedAdds || 0, kbps: targetKbps() };
+  const same = (x) => x && x.adds === want.adds && x.kbps === want.kbps;
+  if (job.compressPromise) {
+    if (!same(job.compressFor)) job.compressAgain = true;
+    return job.compressPromise;
+  }
+  if (same(job.compressedFor)) return Promise.resolve();
   job.compressAgain = false;
-  job.compressPromise = runCompress(job).finally(() => { job.compressPromise = null; });
+  job.compressFor = want;
+  job.compressPromise = runCompress(job, want.kbps).finally(() => { job.compressPromise = null; job.compressedFor = want; });
   return job.compressPromise.then(() => (job.compressAgain ? compressJob(job) : undefined));
 }
 
-async function runCompress(job) {
-  const kbps = KBPS[settings.saveQuality] || 0;
+async function runCompress(job, kbps) {
   job.compressing = true;
   job.compressDone = 0;
   job.compressTotal = job.saved.size;
@@ -49,7 +66,7 @@ async function runCompress(job) {
     scheduleResult(job);
   }
   trace('compress', job, res ? `compression run: ${res.changed || 0} part(s) changed, ${((res.freed || 0) / 1e6).toFixed(2)} MB freed in ${Date.now() - started} ms` : 'compression run: no result (storage unavailable or failed)', res ? {
-    kbps: kbps || 'lossless only ("Original")', ms: Date.now() - started, parts: job.saved.size, changed: res.changed, freedBytes: res.freed, count: res.count, quotaExceeded: !!res.quotaExceeded, vodBytesAfter: res.info ? res.info.bytes : undefined,
+    kbps: kbps || (KBPS[settings.saveQuality] ? 'lossless only (this browser has no AAC encoder)' : 'lossless only ("Original")'), ms: Date.now() - started, parts: job.saved.size, changed: res.changed, freedBytes: res.freed, count: res.count, quotaExceeded: !!res.quotaExceeded, vodBytesAfter: res.info ? res.info.bytes : undefined,
     where: 'storage worker (twitch.tv origin): AAC re-encode with WebCodecs AudioEncoder, lead frames prime the encoder at each muted stretch',
   } : null);
   if (!res) return;
@@ -75,7 +92,7 @@ async function runCompress(job) {
 // Compression of already-saved VODs (the popup's "Saved quality", the
 // backup page): no network, in the storage worker.
 export async function compressSaved(vodKeys, quality, onProgress) {
-  const res = await callStore('compressVods', [vodKeys || null, KBPS[quality || settings.saveQuality] || 0], onProgress);
+  const res = await callStore('compressVods', [vodKeys || null, aacSupported === false ? 0 : KBPS[quality || settings.saveQuality] || 0], onProgress);
   if (!res) return { vods: 0, changed: 0, freed: 0 };
   for (const info of res.infos || []) {
     for (const j of jobs) if (j.vodKey === info.vod) { j.savedBytes = info.bytes; if (j.finished) scheduleResult(j); }

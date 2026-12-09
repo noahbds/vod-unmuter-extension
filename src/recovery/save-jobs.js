@@ -147,7 +147,7 @@ export async function saveFromBytes(seg, bytes, dir, isMp4) {
   });
   if (ev) trace('save', seg, info ? `part ${seg.num} saved: ${ev.storedBytes} B in ${msSince(t0)} ms` : `part ${seg.num} not saved${ev.limitReached ? ': storage limit' : ': already saved or limit reached'}`, Object.assign(ev, { ms: msSince(t0) }));
   if (!info) return;
-  for (const j of jobs) if (j.vodKey === job.vodKey) j.saved.add(seg.num);
+  for (const j of jobs) if (j.vodKey === job.vodKey) { j.saved.add(seg.num); j.savedAdds = (j.savedAdds || 0) + 1; } // (savedAdds: compress-jobs.js)
   noteSaved(job, info);
 }
 

@@ -2,6 +2,13 @@
 
 ## 2.0.2 (in progress: not released yet)
 
+- **Compressing only when it can change something.** After saving, each
+  VOD's saved parts were read again by a compression run, twice when
+  auto-save saved it (saving's end and auto-save both asked), even with
+  nothing new to compress: with the "Original" saved quality, and in
+  Firefox, which has no AAC encoder, a run can at most repack 1.x's older
+  formats. A run now happens only when parts were saved since the last one
+  or the saved quality changed, and Firefox asks for no AAC.
 - **Dev page: the Trace filters and the Requests tab work.** The extension
   passed only some fields on to the Twitch tab, so every Trace search
   answered with the newest lines, unfiltered (and Export… read only its
