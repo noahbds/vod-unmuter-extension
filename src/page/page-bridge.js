@@ -1,7 +1,7 @@
 // Page only (src/page/): never part of the player worker's copy of the hook.
 
 import {
-  ACTION_AUTOSAVE, ACTION_COMPRESS, ACTION_DELETE, ACTION_DEVLOG, ACTION_DEVLOG_CLEAR, ACTION_DIAG, ACTION_FOLLOWS, ACTION_LIST, ACTION_PIN, CHANNEL,
+  ACTION_AUTOSAVE, ACTION_COMPRESS, ACTION_DELETE, ACTION_DEVLOG, ACTION_DEVTRACE, ACTION_DEVLOG_CLEAR, ACTION_DIAG, ACTION_FOLLOWS, ACTION_LIST, ACTION_PIN, CHANNEL,
   fromBridge, PAGE_GET_SETTINGS, PAGE_STORAGE_REPLY, postToBridge, WORK_EVENT,
 } from '../common/protocol.js';
 
@@ -47,6 +47,11 @@ export function startPageBridge() {
     const store = window.__vodUnmuterStore;
     // Dev page (popup/dev.html): the persistent log, the saved VODs (with
     // their check history) and this tab's request counts.
+    if (request.action === ACTION_DEVTRACE) {
+      if (!store || !store.devTrace) return { error: 'unavailable' };
+      const f = request.filter && typeof request.filter === 'object' ? request.filter : {};
+      return { lines: (await store.devTrace(f)) || [] };
+    }
     if (request.action === ACTION_DEVLOG || request.action === ACTION_DEVLOG_CLEAR) {
       if (!store) return { error: 'unavailable' };
       if (request.action === ACTION_DEVLOG_CLEAR) return { cleared: await store.devLogClear() };

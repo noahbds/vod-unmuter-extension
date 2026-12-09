@@ -1,7 +1,7 @@
 // Background: which VODs of the auto-save channels may still have originals
 // to save (Twitch's API).
 import { gql as twitchGql } from '../common/twitch.js';
-import { hoursAgo, log } from './state.js';
+import { devTrace, hoursAgo, log } from './state.js';
 
 const WINDOW_HOURS = 36;      // after this, Twitch has deleted the originals
 const RETRY_MINUTES = 15;     // don't redo a VOD more often than this
@@ -35,6 +35,7 @@ const GQL_BATCH = 15;
 export async function findWork(channels, state, force, saved = new Map()) {
   const now = Date.now();
   const work = [];
+  const decisions = []; // dev version's trace: every VOD looked at, and why
   // Channels with nothing to do get one summary line, not one line each
   // (with "Channels I follow" there can be hundreds).
   const quiet = { none: 0, done: 0, waiting: 0 };
@@ -45,10 +46,13 @@ export async function findWork(channels, state, force, saved = new Map()) {
       const fields = batch.map((login, idx) =>
         `c${idx}: user(login: ${JSON.stringify(login)}) { displayName videos(first: 5, type: ARCHIVE, sort: TIME) { edges { node { id title createdAt lengthSeconds status muteInfo { mutedSegmentConnection { nodes { duration } } } } } } }`
       ).join('\n');
+      const tg = Date.now();
       const r = await gql(`query {\n${fields}\n}`);
       data = r && r.data;
+      devTrace('auto-save', `GQL: last 5 archives of ${batch.length} channel(s) in ${Date.now() - tg} ms`, { channels: batch, ms: Date.now() - tg, errors: r && r.errors ? r.errors.map((e) => e.message) : undefined });
     } catch (e) {
       batchErr = e.message || String(e);
+      devTrace('auto-save', `GQL failed for ${batch.length} channel(s): ${batchErr}`, { channels: batch, error: batchErr });
     }
     batch.forEach((login, idx) => {
       const ch = state.channels[login] || (state.channels[login] = {});
@@ -71,6 +75,8 @@ export async function findWork(channels, state, force, saved = new Map()) {
         const live = v.status === 'RECORDING';
         const endedAt = new Date(v.createdAt).getTime() + v.lengthSeconds * 1000;
         const what = `VOD ${v.id} (${live ? 'still live' : 'ended ' + hoursAgo(endedAt)})`;
+        // Each VOD's decision: one note (and, for the dev trace, its inputs).
+        const note = (text) => { notes.push(text); decisions.push({ channel: login, vodId: v.id, live, endedAt: live ? null : new Date(endedAt).toISOString(), lengthSec: v.lengthSeconds, mutedSecondsApi: mutedSecondsOf(v), decision: text.slice(what.length + 2), rec: { lastRun: rec.lastRun || null, retryAfter: rec.retryAfter || null, saved: rec.saved, restorable: rec.restorable, checkedMutedSeconds: rec.checkedMutedSeconds, error: rec.error || null } }); };
         if (!live && now - endedAt > WINDOW_HOURS * 36e5) continue;
         const rec = state.vods[v.id] || (state.vods[v.id] = { channel: login, createdAt: v.createdAt });
         Object.assign(rec, { channel: login, createdAt: v.createdAt, title: v.title, live, endedAt: live ? null : endedAt });
@@ -78,7 +84,7 @@ export async function findWork(channels, state, force, saved = new Map()) {
         if (!rec.done && !live && s && s.restorable > 0 && s.segments >= s.restorable && s.checkedAt > endedAt) {
           Object.assign(rec, { done: true, saved: s.segments, restorable: s.restorable, muted: s.muted || s.restorable, error: null });
         }
-        if (rec.done) { notes.push(`${what}: done (${rec.saved || 0}/${rec.restorable || 0} saved)`); continue; }
+        if (rec.done) { note(`${what}: done (${rec.saved || 0}/${rec.restorable || 0} saved)`); continue; }
         // How much of it Twitch has muted, from Twitch's API (measured: it
         // matches the muted parts of the VOD's playlist). It decides whether
         // the Twitch tab is needed at all; null: not given, the tab checks.
@@ -88,19 +94,19 @@ export async function findWork(channels, state, force, saved = new Map()) {
           Object.assign(rec, { muted: 0, error: null });
           if (!live && now - endedAt > MUTE_LATE_HOURS * 36e5) {
             Object.assign(rec, { done: true, saved: 0, restorable: 0 });
-            notes.push(`${what}: done (nothing muted)`);
-          } else notes.push(`${what}: nothing muted yet (Twitch's API; asked again next run, no Twitch tab needed)`);
+            note(`${what}: done (nothing muted)`);
+          } else note(`${what}: nothing muted yet (Twitch's API; asked again next run, no Twitch tab needed)`);
           continue;
         }
         if (mutedSeconds !== null && rec.checkedMutedSeconds === mutedSeconds && !rec.error && (rec.saved || 0) >= (rec.restorable || 0) && rec.lastRun) {
-          notes.push(`${what}: no new muted part since ${hoursAgo(rec.lastRun)} (all saved)`);
+          note(`${what}: no new muted part since ${hoursAgo(rec.lastRun)} (all saved)`);
           continue;
         }
         // Without Twitch's mute info: a live stream every 2 hours.
-        if (!force && live && mutedSeconds === null && rec.lastRun && now - rec.lastRun < LIVE_EVERY_MINUTES * 6e4) { notes.push(`${what}: checked ${hoursAgo(rec.lastRun)}, again every ${LIVE_EVERY_MINUTES / 60} h while live`); continue; }
-        if (!force && rec.lastRun && now - rec.lastRun < RETRY_MINUTES * 6e4) { notes.push(`${what}: tried ${hoursAgo(rec.lastRun)}, again after ${RETRY_MINUTES} min`); continue; }
-        if (!force && rec.retryAfter && now < rec.retryAfter) { notes.push(`${what}: ${rec.error || 'nothing muted yet'}, checked again at ${new Date(rec.retryAfter).toLocaleTimeString()}`); continue; }
-        notes.push(`${what}: to save`);
+        if (!force && live && mutedSeconds === null && rec.lastRun && now - rec.lastRun < LIVE_EVERY_MINUTES * 6e4) { note(`${what}: checked ${hoursAgo(rec.lastRun)}, again every ${LIVE_EVERY_MINUTES / 60} h while live`); continue; }
+        if (!force && rec.lastRun && now - rec.lastRun < RETRY_MINUTES * 6e4) { note(`${what}: tried ${hoursAgo(rec.lastRun)}, again after ${RETRY_MINUTES} min`); continue; }
+        if (!force && rec.retryAfter && now < rec.retryAfter) { note(`${what}: ${rec.error || 'nothing muted yet'}, checked again at ${new Date(rec.retryAfter).toLocaleTimeString()}`); continue; }
+        note(`${what}: to save`);
         work.push(v.id);
       }
       if (!notes.length) quiet.none++;
@@ -114,6 +120,7 @@ export async function findWork(channels, state, force, saved = new Map()) {
   if (quiet.waiting) parts.push(`${quiet.waiting} with nothing to save right now (nothing muted yet, all saved so far, or checked a moment ago)`);
   if (quiet.none) parts.push(`${quiet.none} with no VOD in the last ${WINDOW_HOURS} h`);
   if (parts.length) log('info', `other channels: ${parts.join(', ')}`);
+  devTrace('auto-save', `VOD selection: ${work.length} to save of ${decisions.length} recent VOD(s)`, { force: !!force, windowHours: WINDOW_HOURS, retryMinutes: RETRY_MINUTES, liveEveryMinutes: LIVE_EVERY_MINUTES, work, decisions });
   // Forget VODs older than Twitch's 60-day limit.
   for (const [id, v] of Object.entries(state.vods)) {
     if (now - new Date(v.createdAt).getTime() > 61 * 864e5) delete state.vods[id];

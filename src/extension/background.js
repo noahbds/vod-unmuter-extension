@@ -18,7 +18,7 @@
 // followed.js (the channels the viewer follows).
 // Every event listener is registered here, when the worker starts.
 import { DEFAULTS } from '../common/settings.js';
-import { api, devLastRuns, devRun, isDevMode, log, session, setDevMode, updateState } from './state.js';
+import { api, devLastRuns, devRun, devTrace, isDevMode, log, session, setDevMode, updateState } from './state.js';
 import { findWork } from './twitch-vods.js';
 import { closeOwnTabLater, isTabStillBusy, onCloseAlarm, pickTab, sendTo, tabClosed } from './tabs.js';
 import { recordResult, refreshBadge } from './results.js';
@@ -48,9 +48,14 @@ api.runtime.onStartup.addListener(() => { devStarted.then(() => devRun({ at: Dat
 // web-ext run) or unpacked (Chrome); never a store install. The page scripts
 // then keep extra diagnostics (bridge.js passes it on as settings.dev).
 // management.getSelf needs no permission.
+// The build decides first (build.mjs): its dev build (dist/*-dev/) is
+// always the dev version, its release build never is. Unbundled (tests),
+// the install type does.
+/* global __VU_DEV_BUILD__ */
+const DEV_BUILD = typeof __VU_DEV_BUILD__ === 'boolean' ? __VU_DEV_BUILD__ : null;
 async function noteInstallType() {
-  let dev = false;
-  try { dev = (await api.management.getSelf()).installType === 'development'; } catch (e) { /* unknown: not dev */ }
+  let dev = DEV_BUILD === true;
+  if (DEV_BUILD === null) try { dev = (await api.management.getSelf()).installType === 'development'; } catch (e) { /* unknown: not dev */ }
   setDevMode(dev);
   try { await api.storage.local.set({ devInstall: dev }); } catch (e) { /* ignore */ }
 }
@@ -64,7 +69,26 @@ api.alarms.onAlarm.addListener(onCloseAlarm);
 // asleep or off, or the browser closed, and Twitch may have deleted
 // originals meanwhile.
 const GAP_MINUTES = EVERY_MINUTES * 2.5;
-async function check(force, kind = force ? 'asked' : 'alarm') {
+
+// One run at a time. Several "check now" in a row (each channel added to
+// the auto-save list asks for one) ran at once: two of them picked the
+// same VOD and sent it twice to the same tab, which refused the second
+// ("still busy"). Now an alarm during a run is covered by that run, and a
+// "check now" during a run makes one more run right after it (however
+// many were asked meanwhile).
+let running = null;
+let queued = null;
+function check(force, kind = force ? 'asked' : 'alarm') {
+  if (!running) {
+    running = checkLogged(force, kind).finally(() => { running = null; });
+    return running;
+  }
+  if (!force) return running;
+  if (!queued) queued = running.catch(() => {}).then(() => { queued = null; return check(true, kind); });
+  return queued;
+}
+
+async function checkLogged(force, kind) {
   if (!isDevMode()) return checkRun(force);
   const at = Date.now();
   const last = (await devLastRuns()).filter((r) => r.kind === 'alarm' || r.kind === 'asked').pop();
@@ -170,6 +194,7 @@ async function checkRun(force) {
   // that there is one (used from the next run).
   if (followedLater) await refreshFollowed(picked);
   const where = `tab ${picked.tab.id}`;
+  devTrace('auto-save', `sending ${work.length} VOD(s) to tab ${picked.tab.id}`, { work, meta, tab: { id: picked.tab.id, opened: !!picked.opened, active: !!picked.tab.active, url: String(picked.tab.url || '').split('?')[0] }, busyMinutes: BUSY_MINUTES });
   log('info', `auto-save: saving ${work.length} VOD(s) (${work.join(', ')}) in ` + (picked.opened
     ? `our background tab (${where}, twitch.tv/robots.txt, closed when done)`
     : `an open Twitch tab (${where}, ${picked.tab.active ? 'the one you are looking at' : 'not the one you are looking at'})`));

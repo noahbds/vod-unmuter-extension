@@ -1,6 +1,9 @@
 // The dev version's Dev page (dev.html), opened from the menu's Help tab
 // (only in a temporary or unpacked install). Everything the extension
 // records for debugging, in one place:
+//   Trace          the technical record of every step (shared/logger.js
+//                  trace(), extension/state.js devTrace()): asked from the
+//                  persistent log with filters (store/dev-db.js devLogQuery)
 //   Log            every line of the background (storage.local devBgLog,
 //                  extension/state.js), the page, the player and auto-save
 //                  (the persistent log in twitch.tv's storage, store/dev-db.js),
@@ -11,9 +14,12 @@
 //                  noteVodCheck): parts deleted before any check, parts lost
 //                  between checks, the requests each check had made so far
 //   Requests       the Twitch tab's request counts (recovery/request-stats.js)
-// Export saves all of it as a JSON file.
+// Export saves all of it as a ZIP: a folder per VOD, a file per trace stage
+// (dev-export.js).
 import { h as el } from '../src/common/dom.js';
 import { $, api, ask } from './shared.js';
+import { exportFiles } from './dev-export.js';
+import { makeZip } from './zip.js';
 
 const GAP_MS = 50 * 6e4; // auto-save runs every 20 min: a longer silence is a gap (background.js GAP_MINUTES)
 const SHOW_LINES = 3000; // log lines drawn at most (the newest that match)
@@ -74,6 +80,7 @@ function render() {
   renderRuns();
   renderVods();
   renderRequests();
+  renderTraceVods();
 }
 
 function gaps() {
@@ -101,7 +108,7 @@ function renderSummary() {
 // ---- log
 function allLines() {
   const page = (data.page && data.page.lines) || [];
-  return data.bg.concat(page).sort((a, b) => a.t - b.t);
+  return data.bg.filter((l) => l.level !== 'trace').concat(page).sort((a, b) => a.t - b.t);
 }
 function shownLines() {
   const words = $('q').value.toLowerCase().split(/\s+/).filter(Boolean);
@@ -202,10 +209,93 @@ function renderRequests() {
     : el('p', { class: 'muted' }, data.page ? 'No request made by that Twitch tab yet.' : 'Needs the Twitch page (see above).'));
 }
 
+// ---- trace
+const STAGES = {
+  playlist: 'master and quality playlists: variants, codecs, muted parts, rewrite',
+  check: 'each part\'s check: files asked, answers, verdict; check plan and summary',
+  request: 'each request to Twitch: URL, status, headers, time, attempt',
+  limit: 'rate limiting: 429/503, Retry-After, parallel requests',
+  container: 'MP4 or TS per quality, init files (tracks, codecs, timescales)',
+  play: 'each part the player asked for: every step, donor, demux and splice details',
+  handoff: 'a check\'s download handed straight to saving',
+  save: 'saving: plan, downloads, AAC frames, packing, storage, leads',
+  compress: 'AAC re-encoding in the storage worker',
+  'auto-save': 'auto-save: VOD selection (background), token, playlists, timings',
+};
+let traceRows = [];
+let traceTimer = null;
+document.getElementById('tstages').replaceChildren(...Object.entries(STAGES).map(([k, title]) =>
+  el('label', { title }, el('input', { type: 'checkbox', class: 'stage', value: k, checked: '' }), ` ${k}`)));
+
+function traceFilter() {
+  return {
+    vod: $('tvod').value.trim(), seg: $('tseg').value === '' ? null : Number($('tseg').value), words: $('tq').value.trim(),
+    stages: [...document.querySelectorAll('.stage')].filter((c) => c.checked).map((c) => c.value), limit: Number($('tlimit').value) || 5000,
+  };
+}
+// The background's traces (storage.local) are filtered here, the page's in
+// its storage (only the matching lines travel).
+function bgTraces(f) {
+  const words = f.words.toLowerCase().split(/\s+/).filter(Boolean);
+  return data.bg.filter((l) => l.level === 'trace' && f.stages.includes(l.stage) && f.seg === null && (!f.vod || JSON.stringify(l.data || '').includes(f.vod)) &&
+    (!words.length || words.every((w) => (l.text + ' ' + JSON.stringify(l.data || '')).toLowerCase().includes(w))));
+}
+let traceAsked = 0; // only the newest search's answer is shown (an older one can come back later)
+async function loadTrace() {
+  const f = traceFilter();
+  const mine = ++traceAsked;
+  $('tcount').textContent = 'Searching…';
+  const reply = f.stages.length ? await ask('devtrace', { filter: f }, true) : { lines: [] };
+  if (mine !== traceAsked) return;
+  const page = reply && Array.isArray(reply.lines) ? reply.lines : [];
+  traceRows = bgTraces(f).concat(page).sort((a, b) => a.t - b.t).slice(-f.limit);
+  $('tcount').textContent = (reply && reply.error ? 'The Twitch tab didn\'t answer: background traces only · ' : '') +
+    `${traceRows.length} row(s)` + (page.length >= f.limit ? ` (the newest ${f.limit}: narrow the filters to see older ones)` : '');
+  renderTrace();
+}
+// Rows to notice: an error answer, or a step that didn't work.
+const BAD = /fail|not saved|no answer|deleted everywhere|refused|could not|unknown|busy|player aborted/i;
+const isBad = (l) => BAD.test(l.text) || (l.data && (l.data.ok === false || l.data.status >= 400));
+function renderTrace(expandAll) {
+  const box = $('trace');
+  box.replaceChildren(...traceRows.map((l) => {
+    const row = el('div', { class: 'tr' + (isBad(l) ? ' bad' : '') });
+    const who = el('span', { class: 'who' }, l.q || '');
+    if (typeof l.seg === 'number') {
+      const a = el('a', { href: '#', title: 'Follow this part through every stage' }, ` #${l.seg}`);
+      a.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); $('tvod').value = l.vod || ''; $('tseg').value = l.seg; loadTrace(); });
+      who.append(a);
+    }
+    const head = el('div', { class: 'head', title: `${new Date(l.t).toISOString()}${l.vod ? ' · ' + l.vod : ''}${l.tab ? ' · tab ' + l.tab : ''}` },
+      el('span', { class: 't' }, when(l.t)), el('span', { class: 's ' + l.stage }, l.stage || ''), el('span', { class: 'w' }, l.where), who, el('span', { class: 'x' }, l.text));
+    row.append(head);
+    const open = () => { if (!row.querySelector('pre')) row.append(el('pre', null, l.data === undefined ? '(no data)' : JSON.stringify(l.data, null, 2))); };
+    head.addEventListener('click', () => { const pre = row.querySelector('pre'); if (pre) pre.remove(); else open(); });
+    if (expandAll) open();
+    return row;
+  }));
+}
+function renderTraceVods() {
+  const vods = ((data.page && data.page.vods) || []).map((v) => [v.vod, `${v.channel || '?'} · ${v.title || ''}`]);
+  $('tvods').replaceChildren(...vods.map(([v, label]) => el('option', { value: v }, label)));
+}
+const traceSoon = () => { clearTimeout(traceTimer); traceTimer = setTimeout(loadTrace, 300); };
+['tvod', 'tseg', 'tq'].forEach((id) => $(id).addEventListener('input', traceSoon));
+$('tlimit').addEventListener('change', loadTrace);
+document.querySelectorAll('.stage').forEach((c) => c.addEventListener('change', loadTrace));
+$('tload').addEventListener('click', loadTrace);
+$('texpand').addEventListener('click', () => renderTrace(true));
+$('tcopy').addEventListener('click', async () => {
+  const b = $('tcopy');
+  try { await navigator.clipboard.writeText(JSON.stringify(traceRows, null, 1)); b.textContent = 'Copied ✓'; } catch (e) { b.textContent = 'Couldn\'t copy'; }
+  setTimeout(() => { b.textContent = 'Copy as JSON'; }, 2500);
+});
+
 // ---------------------------------------------------------------- actions
 document.querySelectorAll('nav button').forEach((b) => b.addEventListener('click', () => {
   document.querySelectorAll('nav button').forEach((x) => x.classList.toggle('on', x === b));
   document.querySelectorAll('.tab').forEach((t) => { t.hidden = t.id !== 'tab-' + b.dataset.tab; });
+  if (b.dataset.tab === 'trace' && !traceRows.length) loadTrace();
 }));
 let typing = null;
 $('q').addEventListener('input', () => { clearTimeout(typing); typing = setTimeout(renderLog, 150); });
@@ -220,18 +310,43 @@ $('copyLog').addEventListener('click', async () => {
   setTimeout(() => { b.textContent = 'Copy shown'; }, 2500);
 });
 
-$('export').addEventListener('click', () => {
-  const out = {
-    exportedAt: new Date().toISOString(), version: api.runtime.getManifest().version, userAgent: navigator.userAgent,
-    background: { log: data.bg, runs: data.runs },
-    page: data.page ? { log: data.page.lines, requests: data.page.requests, vods: vodsWithHistory().map(({ vod, vodId, channel, title, streamedAt, muted, restorable, segments, dev }) => ({ vod, vodId, channel, title, streamedAt, muted, restorable, segments, checks: dev.checks })) } : { error: data.pageError },
-  };
-  const url = URL.createObjectURL(new Blob([JSON.stringify(out, null, 1)], { type: 'application/json' }));
-  const a = el('a', { href: url, download: `vod-unmuter-dev-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.json` });
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 10000);
+// Export: a ZIP with a folder per VOD and a file per trace stage
+// (dev-export.js has the layout). The page's traces are read a page at a
+// time (newest first), so no single message carries all of them.
+const EXPORT_PAGE = 10000;
+const EXPORT_MAX = 200000; // as many as the persistent log keeps (store/dev-db.js)
+async function allTraces(progress) {
+  const out = [];
+  let beforeId = 0;
+  for (;;) {
+    const reply = await ask('devtrace', { filter: { limit: EXPORT_PAGE, beforeId } }, true);
+    const lines = reply && Array.isArray(reply.lines) ? reply.lines : [];
+    out.push(...lines);
+    progress(out.length);
+    if (lines.length < EXPORT_PAGE || out.length >= EXPORT_MAX || !lines[0].id) return out;
+    beforeId = lines[0].id; // oldest of this page
+  }
+}
+$('export').addEventListener('click', async () => {
+  const b = $('export');
+  b.disabled = true;
+  try {
+    await load(); // the newest log, runs and saved VODs
+    const traces = data.page ? await allTraces((n) => { b.textContent = `Reading traces… ${n}`; }) : [];
+    b.textContent = 'Zipping…';
+    const now = Date.now();
+    const files = exportFiles({ now, version: api.runtime.getManifest().version, userAgent: navigator.userAgent, bg: data.bg, runs: data.runs, page: data.page, pageError: data.pageError, traces });
+    const zip = await makeZip(files, new Date(now));
+    const url = URL.createObjectURL(new Blob([zip], { type: 'application/zip' }));
+    const a = el('a', { href: url, download: files[0].name.split('/')[0] + '.zip' });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  } finally {
+    b.disabled = false;
+    b.textContent = 'Export…';
+  }
 });
 
 $('clear').addEventListener('click', async () => {
