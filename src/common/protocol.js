@@ -56,11 +56,6 @@ export const ACTION_COMPRESS = 'compress';
 export const ACTION_DIAG = 'diag';
 export const ACTION_AUTOSAVE = 'autosave';
 export const ACTION_FOLLOWS = 'follows';
-// Dev version only (popup/dev.html): the persistent log and every saved
-// VOD's check history; clearing the log.
-export const ACTION_DEVLOG = 'devlog';
-export const ACTION_DEVLOG_CLEAR = 'devlog-clear';
-export const ACTION_DEVTRACE = 'devtrace'; // Dev page: trace lines matching a filter (store/dev-db.js devLogQuery)
 
 // 3. Window messages between bridge.js and the page.
 const FROM_BRIDGE = 'vod-unmuter-bridge';

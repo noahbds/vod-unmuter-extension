@@ -18,7 +18,7 @@
 // followed.js (the channels the viewer follows).
 // Every event listener is registered here, when the worker starts.
 import { DEFAULTS } from '../common/settings.js';
-import { api, devLastRuns, devRun, devTrace, isDevMode, log, session, setDevMode, updateState } from './state.js';
+import { api, log, session, updateState } from './state.js';
 import { findWork } from './twitch-vods.js';
 import { closeOwnTabLater, isTabStillBusy, onCloseAlarm, pickTab, sendTo, tabClosed } from './tabs.js';
 import { recordResult, refreshBadge } from './results.js';
@@ -36,40 +36,15 @@ function schedule() {
 }
 api.runtime.onInstalled.addListener((details) => {
   schedule();
-  devStarted.then(() => devRun({ at: Date.now(), kind: 'installed', reason: (details && details.reason) || '' }));
   // First install: explain what the extension can and can't do, before
   // anyone is disappointed by an old VOD that stays muted.
   if (details && details.reason === 'install') api.tabs.create({ url: api.runtime.getURL('popup/welcome.html') }).catch(() => {});
 });
 api.runtime.onStartup.addListener(schedule);
-api.runtime.onStartup.addListener(() => { devStarted.then(() => devRun({ at: Date.now(), kind: 'browser started' })); });
-
-// "Dev version": loaded as a temporary add-on (Firefox, about:debugging or
-// web-ext run) or unpacked (Chrome); never a store install. The page scripts
-// then keep extra diagnostics (bridge.js passes it on as settings.dev).
-// management.getSelf needs no permission.
-// The build decides first (build.mjs): its dev build (dist/*-dev/) is
-// always the dev version, its release build never is. Unbundled (tests),
-// the install type does.
-/* global __VU_DEV_BUILD__ */
-const DEV_BUILD = typeof __VU_DEV_BUILD__ === 'boolean' ? __VU_DEV_BUILD__ : null;
-async function noteInstallType() {
-  let dev = DEV_BUILD === true;
-  if (DEV_BUILD === null) try { dev = (await api.management.getSelf()).installType === 'development'; } catch (e) { /* unknown: not dev */ }
-  setDevMode(dev);
-  try { await api.storage.local.set({ devInstall: dev }); } catch (e) { /* ignore */ }
-}
-const devStarted = noteInstallType();
-api.alarms.onAlarm.addListener((alarm) => { if (alarm.name === ALARM) check(false, 'alarm'); });
+api.alarms.onAlarm.addListener((alarm) => { if (alarm.name === ALARM) check(false); });
 api.alarms.onAlarm.addListener(onCloseAlarm);
 
 // ------------------------------------------------------------------ check
-// Dev version: each run is recorded (popup/dev.html shows them), and a run
-// that comes much later than the alarm's period says so: the computer was
-// asleep or off, or the browser closed, and Twitch may have deleted
-// originals meanwhile.
-const GAP_MINUTES = EVERY_MINUTES * 2.5;
-
 // One run at a time. Several "check now" in a row (each channel added to
 // the auto-save list asks for one) ran at once: two of them picked the
 // same VOD and sent it twice to the same tab, which refused the second
@@ -78,38 +53,14 @@ const GAP_MINUTES = EVERY_MINUTES * 2.5;
 // many were asked meanwhile).
 let running = null;
 let queued = null;
-function check(force, kind = force ? 'asked' : 'alarm') {
+function check(force) {
   if (!running) {
-    running = checkLogged(force, kind).finally(() => { running = null; });
+    running = checkRun(force).finally(() => { running = null; });
     return running;
   }
   if (!force) return running;
-  if (!queued) queued = running.catch(() => {}).then(() => { queued = null; return check(true, kind); });
+  if (!queued) queued = running.catch(() => {}).then(() => { queued = null; return check(true); });
   return queued;
-}
-
-async function checkLogged(force, kind) {
-  if (!isDevMode()) return checkRun(force);
-  const at = Date.now();
-  const last = (await devLastRuns()).filter((r) => r.kind === 'alarm' || r.kind === 'asked').pop();
-  const gap = last ? at - last.at : null;
-  if (gap !== null && gap > GAP_MINUTES * 6e4) {
-    log('info', `dev: no auto-save run for ${(gap / 36e5).toFixed(1)} h (since ${new Date(last.at).toLocaleString()}): the computer was asleep or off, or the browser closed`);
-  }
-  let result = null, error = '';
-  try { result = await checkRun(force); } catch (e) { error = (e && e.message) || String(e); throw e; } finally {
-    await devRun({ at, kind, gap, ms: Date.now() - at, result: describeRun(result, error) });
-  }
-  return result;
-}
-function describeRun(r, error) {
-  if (error) return 'error: ' + error;
-  if (!r) return 'no result';
-  if (r.busy) return 'skipped: the previous run is still going';
-  if (r.noAccess) return 'waiting: no access to twitch.tv';
-  if (r.noTab) return 'waiting: no Twitch tab';
-  if (r.work) return `saving ${r.work} VOD(s)`;
-  return r.ok ? 'nothing to save' : 'could not reach the Twitch tab';
 }
 
 async function checkRun(force) {
@@ -194,7 +145,6 @@ async function checkRun(force) {
   // that there is one (used from the next run).
   if (followedLater) await refreshFollowed(picked);
   const where = `tab ${picked.tab.id}`;
-  devTrace('auto-save', `sending ${work.length} VOD(s) to tab ${picked.tab.id}`, { work, meta, tab: { id: picked.tab.id, opened: !!picked.opened, active: !!picked.tab.active, url: String(picked.tab.url || '').split('?')[0] }, busyMinutes: BUSY_MINUTES });
   log('info', `auto-save: saving ${work.length} VOD(s) (${work.join(', ')}) in ` + (picked.opened
     ? `our background tab (${where}, twitch.tv/robots.txt, closed when done)`
     : `an open Twitch tab (${where}, ${picked.tab.active ? 'the one you are looking at' : 'not the one you are looking at'})`));

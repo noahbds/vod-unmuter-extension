@@ -8,14 +8,6 @@
 //   twitch-vod-unmuter-chrome-<version>.zip    for the Chrome Web Store
 //   twitch-vod-unmuter-firefox-<version>.zip   for addons.mozilla.org (signing)
 //   twitch-vod-unmuter-source-<version>.zip    source code, for AMO review
-//   chrome-dev/, firefox-dev/ + twitch-vod-unmuter-<browser>-<version>-dev.zip
-//                                              the dev version (below)
-//
-// Dev version: the same extension with its developer tools on (the Dev
-// page, popup/dev.html: technical traces, auto-save runs, request counts,
-// export), named "… (dev)". The release builds leave the Dev page out and
-// never turn those tools on, however they are installed (__VU_DEV_BUILD__
-// in src/extension/background.js).
 //
 // The two builds differ only in manifest.json: Chrome runs the background
 // script as a service worker, Firefox as background scripts, and only Firefox
@@ -29,8 +21,7 @@
 //                 (src/store/worker-entry.js), which the page starts.
 //   src/ui.js     from src/ui/entry.js.
 //   src/background.js, src/bridge.js   from src/extension/.
-//   popup/popup.js, popup/welcome.js   (they import popup/channel-form.js),
-//   popup/dev.js (the dev version's Dev page).
+//   popup/popup.js, popup/welcome.js   (they import popup/channel-form.js).
 // Shared code lives in src/common/ (settings, Twitch API, DOM helpers).
 // Each bundle is wrapped in a guard so it runs once per page or worker. The
 // build then boots them in a sandbox (scripts/verify-bundles.mjs) and stops
@@ -57,11 +48,7 @@ const SCRIPTS = {
   'src/bridge.js': 'src/extension/bridge.js',
   'popup/popup.js': 'popup/popup.js',
   'popup/welcome.js': 'popup/welcome.js',
-  'popup/dev.js': 'popup/dev.js',
 };
-
-// Only in the dev build.
-const DEV_ONLY = ['popup/dev.html', 'popup/dev.css', 'popup/dev.js'];
 
 const readText = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
@@ -91,16 +78,15 @@ function sourceFiles() {
   return files;
 }
 
-function copyInto(target, bundles, dev) {
+function copyInto(target, bundles) {
   const files = [];
   const write = (rel, data) => {
     fs.mkdirSync(path.dirname(path.join(target, rel)), { recursive: true });
     fs.writeFileSync(path.join(target, rel), data);
     files.push(rel);
   };
-  const wanted = (rel) => dev || !DEV_ONLY.includes(rel);
-  for (const rel of sourceFiles()) if (!isModule(rel) && wanted(rel)) write(rel, fs.readFileSync(path.join(ROOT, rel)));
-  for (const [rel, code] of Object.entries(bundles)) if (wanted(rel)) write(rel, code);
+  for (const rel of sourceFiles()) if (!isModule(rel)) write(rel, fs.readFileSync(path.join(ROOT, rel)));
+  for (const [rel, code] of Object.entries(bundles)) write(rel, code);
   return files;
 }
 
@@ -194,9 +180,7 @@ async function bundle(entry, define = {}) {
 }
 
 // Bundles the page scripts in memory. Returns the files to write in dist/.
-// `dev`: true (dev build), false (release) or undefined (as the sources:
-// the install type decides, for tests).
-export async function buildBundles(dev) {
+export async function buildBundles() {
   const worker = await bundle('src/hook/worker-entry.js');
   const leaks = worker.inputs.filter((f) => f.startsWith('src/page/') || f.startsWith('src/ui/'));
   if (leaks.length) throw new Error(`the player worker's hook must not import page-only code: ${leaks.join(', ')}`);
@@ -214,7 +198,7 @@ export async function buildBundles(dev) {
   const out = { [HOOK]: hookCode, [UI]: uiCode };
   const inputs = { worker: worker.inputs, page: page.inputs, ui: ui.inputs, store: store.inputs };
   for (const [rel, entry] of Object.entries(SCRIPTS)) {
-    const b = await bundle(entry, dev === undefined ? {} : { __VU_DEV_BUILD__: String(dev) });
+    const b = await bundle(entry);
     out[rel] = b.code;
     inputs[rel] = b.inputs;
   }
@@ -273,8 +257,7 @@ function checkSyntax(files, bundles) {
 // ---------------------------------------------------------------- build
 async function main() {
   const base = checkSources();
-  const { workerCode, inputs, ...bundles } = await buildBundles(false);
-  const { workerCode: _w, inputs: _i, ...devBundles } = await buildBundles(true);
+  const { workerCode, inputs, ...bundles } = await buildBundles();
   checkAllBundled(inputs);
   checkSyntax(sourceFiles().filter((f) => !isModule(f)).concat(Object.keys(bundles)), bundles);
   await sandboxCheck(bundles[HOOK]);
@@ -297,26 +280,15 @@ async function main() {
     },
   };
   fs.rmSync(DIST, { recursive: true, force: true });
-  // The dev version: its own name, and (Firefox) its own id, so it can be
-  // installed next to the release one.
-  const devManifest = (m) => {
-    m.name += ' (dev)';
-    m.action.default_title = m.name;
-    if (m.browser_specific_settings && m.browser_specific_settings.gecko) m.browser_specific_settings.gecko.id = m.browser_specific_settings.gecko.id.replace('@', '-dev@');
-    return m;
-  };
-  for (const dev of [false, true]) {
-    for (const [browser, makeManifest] of Object.entries(manifests)) {
-      const name = browser + (dev ? '-dev' : '');
-      const dir = path.join(DIST, name);
-      const files = copyInto(dir, dev ? devBundles : bundles, dev);
-      fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(dev ? devManifest(makeManifest()) : makeManifest(), null, 2) + '\n');
-      files.push('manifest.json');
-      const zipName = `twitch-vod-unmuter-${browser}-${base.version}${dev ? '-dev' : ''}.zip`;
-      zip(dir, files, path.join(DIST, zipName));
-      const size = (fs.statSync(path.join(DIST, zipName)).size / 1024).toFixed(0);
-      console.log(`${name.padEnd(12)} dist/${name}/  +  dist/${zipName} (${files.length} files, ${size} KB)`);
-    }
+  for (const [browser, makeManifest] of Object.entries(manifests)) {
+    const dir = path.join(DIST, browser);
+    const files = copyInto(dir, bundles);
+    fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(makeManifest(), null, 2) + '\n');
+    files.push('manifest.json');
+    const zipName = `twitch-vod-unmuter-${browser}-${base.version}.zip`;
+    zip(dir, files, path.join(DIST, zipName));
+    const size = (fs.statSync(path.join(DIST, zipName)).size / 1024).toFixed(0);
+    console.log(`${browser.padEnd(8)} dist/${browser}/  +  dist/${zipName} (${files.length} files, ${size} KB)`);
   }
   const srcZip = `twitch-vod-unmuter-source-${base.version}.zip`;
   sourceZip(path.join(DIST, srcZip));

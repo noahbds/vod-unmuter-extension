@@ -68,28 +68,17 @@ export function extractAudio(buf) {
 // Keeps every packet of `target` (video, metadata) but replaces its audio
 // with `audio` (from extractAudio): the same segment from another quality,
 // or a saved copy.
-// `why` (optional, for the dev version's trace): gets the details of the
-// splice, and `reason` when it returns null.
-export function spliceAudio(target, audio, why = {}) {
+export function spliceAudio(target, audio) {
   const PKT = 188;
   const t = scanTs(target);
-  why.targetBytes = target ? target.length : 0;
-  if (!t) { why.reason = 'target: no MPEG-TS audio stream found (no PAT/PMT, or no AAC/LATM entry in the PMT)'; return null; }
-  Object.assign(why, { targetPmtPid: t.pmtPid, targetAudioPid: t.audioPid, targetStreamType: t.audioType, targetPts: t.pts });
-  if (!audio) { why.reason = 'no donor audio'; return null; }
-  Object.assign(why, { donorStreamType: audio.type, donorPts: audio.pts, donorBytes: audio.packets ? audio.packets.length : 0 });
-  if (t.audioType !== audio.type) { why.reason = `stream type differs: target 0x${t.audioType.toString(16)}, donor 0x${audio.type.toString(16)}`; return null; }
+  if (!t || !audio || t.audioType !== audio.type) return null;
   // Same segment? Audio must start at the same time (within 0.1 s). PTS is
   // a 33-bit clock: it wraps after 26.5 hours (marathon streams), and a copy
   // made from an MP4 quality has an unwrapped time.
-  if (t.pts >= 0 && audio.pts >= 0) {
-    const gap = wrappedGap(t.pts, audio.pts, PTS_WRAP);
-    why.ptsGapMs = Math.round(gap / 90);
-    if (gap > 9000) { why.reason = `first audio PTS ${why.ptsGapMs} ms apart (over 100 ms: not the same part, or another version of the VOD)`; return null; }
-  }
+  if (t.pts >= 0 && audio.pts >= 0 && wrappedGap(t.pts, audio.pts, PTS_WRAP) > 9000) return null;
   const src = audio.packets;
   const count = Math.floor(src.length / PKT);
-  if (!count) { why.reason = 'donor has no audio packet'; return null; }
+  if (!count) return null;
 
   const keep = [];
   let firstCC = -1;
@@ -124,6 +113,5 @@ export function spliceAudio(target, audio, why = {}) {
     w += PKT;
   }
   while (a < count) putAudio();
-  Object.assign(why, { targetAudioPackets: target.length / PKT - keep.length, keptPackets: keep.length, donorAudioPackets: count, ccShift, insertedAfterPacket: start, outBytes: out.length });
   return out;
 }

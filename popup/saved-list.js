@@ -42,29 +42,6 @@ async function checkDeletedVods(vods) {
 // One line per VOD: "18 nov. · 94 / 108 parts · 19 MB", plus why the rest
 // isn't saved when that's known.
 const shortDay = (t) => new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-// Dev version only (a temporary or unpacked install): why parts weren't
-// saved, from the VOD's check history (store/saved-db.js noteVodCheck):
-// deleted before any check could save them, or lost between two checks
-// (saving too late, e.g. the computer asleep). Hover for every check.
-let devMode = false;
-api.storage.local.get({ devInstall: false }).then((r) => { devMode = !!r.devInstall; if (devMode && lastReply) render(lastReply); }).catch(() => {});
-const span = (ms) => (ms < 36e5 ? `${Math.max(0, Math.round(ms / 6e4))} min` : `${(ms / 36e5).toFixed(ms < 36e6 ? 1 : 0)} h`);
-function devLines(v) {
-  const checks = devMode && v.dev && v.dev.checks;
-  if (!checks || !checks.length) return null;
-  const first = checks[0];
-  const when = first.live || !first.endedAt || first.at < first.endedAt ? 'while live' : `${span(first.at - first.endedAt)} after the stream`;
-  const firstDeleted = checks.reduce((n, c) => n + c.firstDeleted, 0);
-  const late = checks.filter((c) => c.lost > 0);
-  const lost = late.reduce((n, c) => n + c.lost, 0);
-  const text = `dev · ${checks.length} check(s), first recorded ${when} · ${firstDeleted} already deleted when first seen · ` +
-    (lost ? `${lost} lost between checks (after a gap of ${late.map((c) => span(c.gap)).join(', ')})` : 'none lost between checks');
-  const time = (t) => new Date(t).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-  const detail = checks.map((c) => `${time(c.at)} (${c.auto ? 'auto-save' : 'player'}${c.gap ? `, ${span(c.gap)} after the previous` : ''}): ` +
-    `${c.restorable}/${c.muted} restorable, ${c.firstDeleted} deleted when first seen, ${c.lost} lost`).join('\n');
-  return { text, detail };
-}
-
 function vodLines(v) {
   const parts = v.muted ? `${v.segments} / ${v.muted} parts` : `${v.segments} parts`;
   const main = `${v.streamedAt ? shortDay(v.streamedAt) : '?'} · ${parts} · ${mb(v.bytes)}`;
@@ -176,7 +153,6 @@ function render(reply) {
     const body = el('div', { class: 'body' });
     for (const v of list) {
       const { main, why, title, url } = vodLines(v);
-      const dev = devLines(v);
       const titleNode = title
         ? (url
           ? el('a', { class: 'vod-title', href: url, target: '_blank', rel: 'noopener', title: `Open "${title}" on Twitch` }, title)
@@ -187,8 +163,7 @@ function render(reply) {
         el('div', { class: 'grow' },
           titleNode,
           el('div', null, main, v.pinned ? ' · 📌' : '', link),
-          why ? el('small', null, why) : null,
-          dev ? el('small', { class: 'dev', title: dev.detail }, dev.text) : null),
+          why ? el('small', null, why) : null),
         el('span', { class: 'buttons' },
           el('button', {
             type: 'button', class: 'icon', title: v.pinned ? 'Unpin: allow automatic deletion again' : 'Pin: never delete it automatically',

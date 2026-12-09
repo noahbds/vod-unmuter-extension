@@ -53,15 +53,6 @@ This creates, in `dist/`:
 The two builds differ only in `manifest.json` (Chrome runs the background
 script as a service worker, Firefox as a background page).
 
-It also builds the **dev version**: `dist/chrome-dev/`, `dist/firefox-dev/`
-and `twitch-vod-unmuter-<browser>-<version>-dev.zip`. It is the same
-extension, named "Twitch VOD Unmuter (dev)", with its developer tools on: the
-**Dev page** (button in the menu) with a detailed technical trace of each
-VOD (checks, every Twitch request, splicing, saving), the auto-save runs, the
-request counts, and **Export…** (a ZIP: one folder per VOD, one file per
-step). The release builds leave all that out. Load the dev version instead of
-the release one, not next to it: both would work on the same Twitch tabs.
-
 ### Chrome, Edge, Brave, Opera
 
 1. Open `chrome://extensions`.

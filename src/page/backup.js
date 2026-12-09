@@ -29,9 +29,5 @@ if (IS_PAGE) {
     list: listSaved, remove: deleteSavedVod, removeMany: deleteSavedVods, expire: expireSaved,
     exportSaved, importSaved, readBackupHeader, clearGone, compressSaved,
     pin: (vod, pinned) => updateVodInfo(vod, { pinned: !!pinned }),
-    // Dev version (popup/dev.html): the persistent log (store/dev-db.js).
-    devLog: (limit, since) => callStore('devLogRead', [limit, since]),
-    devTrace: (filter) => callStore('devLogQuery', [Object.assign({}, filter, { traces: true })]),
-    devLogClear: () => callStore('devLogClear'),
   };
 }

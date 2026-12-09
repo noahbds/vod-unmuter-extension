@@ -2,14 +2,10 @@
 
 ## 2.0.2 (in progress: not released yet)
 
-- **A separate dev version.** The build makes `dist/chrome-dev/`,
-  `dist/firefox-dev/` and `…-dev.zip`: "Twitch VOD Unmuter (dev)", with the
-  Dev page and its traces always on. The release builds no longer contain
-  the Dev page, and loading them unpacked no longer turns it on.
-- **Saving downloads much less.** Every quality of a VOD carries the same
-  sound, but saving downloaded each part from the file its check found,
-  usually Source (~8.7 MB per 10 s, for ~0.36 MB of sound: a real VOD took
-  1,559 MB of downloads to save 80.7 MB). Saving now first tries the
+- **Saving downloads less when it can.** Every quality of a VOD carries the
+  same sound, but saving downloaded each part from the file its check
+  found, usually Source (~8.7 MB per 10 s, for ~0.36 MB of sound: a real VOD
+  took 1,559 MB of downloads to save 80.7 MB). Saving now first tries the
   smaller qualities (audio_only, 480p30, 720p…) on a few parts, and keeps
   using one only while it has this VOD's parts at least 1 time in 4:
   Twitch deletes muted parts quality by quality, so it is learned per VOD.
@@ -29,68 +25,6 @@
   qualities were already known as deleted said "other qualities asked at
   once" although nothing was asked; it now says "already known, not asked",
   as it did for the Source files.
-- **Dev version: why parts weren't saved.** When the extension is loaded as
-  a temporary add-on (Firefox) or unpacked (Chrome), each finished check is
-  kept in the VOD's saved record, and the menu adds a line under the VOD:
-  how many parts were already deleted when first seen (no check could have
-  saved them), and how many were lost between two checks (saving was too
-  late) with the time between those checks. Hover the line for every check.
-  Store installs record and show nothing. History starts with this version,
-  so a VOD saved earlier counts its old losses as "already deleted when first
-  seen" at its first recorded check.
-- **Dev version: a Dev page and logs that survive.** In the dev version
-  only, the menu's Help tab opens a Dev page with:
-  - **the persistent log**: every line of the background, the page, the
-    player and auto-save, kept for 7 days (40,000 lines at most) in storage
-    of its own, so reloads, closed auto-save tabs and the computer sleeping no
-    longer lose it; debug lines are kept even with "Debug logging" off.
-    Filters by words, level and source; "Copy shown" for a bug report;
-  - **auto-save runs**: every run, browser start and install, with the gaps
-    when nothing ran (computer asleep or off, browser closed) shown in
-    orange; routine runs fold into one row;
-  - **VODs**: each saved VOD's check history, with parts deleted before any
-    check apart from parts lost between checks, and how long after the
-    stream each check ran;
-  - **requests**: every request the extension made to Twitch for each VOD,
-    per kind (check, save, lead, play) and answer (200, 403, 503…), with
-    the MB downloaded; also logged after each check and save.
-  - **Export…** saves all of it as a JSON file.
-- **Dev version: a technical trace of every step.** The Dev page's Trace
-  tab records, for developers, what the extension does and why, filterable
-  by VOD, part number, stage and words (click a part to follow it through
-  every stage):
-  - **playlists**: the master playlist's variants (bandwidth, resolution,
-    codecs, MP4 or TS), each quality playlist (files, target duration, end
-    tag, muted parts, how they are rewritten) and Twitch re-muting parts;
-  - **checks**: the plan (sample, order, workers, quality orders), each
-    part's files asked with their answers and timings, the verdict, the
-    sample's "old VOD" decision, retries and the summary;
-  - **requests**: every request to Twitch (URL without its query, status,
-    readable headers, time, attempt, whether saving took the body) and the
-    rate limiter (429/503, Retry-After, requests at a time);
-  - **playback**: for each part the player asks for, every step (same
-    quality, saved copy, other qualities), the donor's demuxing (MPEG-TS
-    PMT and audio PIDs, stream type, PTS, AAC frames, sample rate; MP4
-    tracks, AudioSpecificConfig, timescale) and the splice (packets
-    replaced, continuity counter shift, PTS gap, output size), or exactly
-    why it failed;
-  - **saving**: each download, the AAC frames, how they are packed and
-    stored, the lead frames for seamless joins, hand-offs from the check;
-    **compression** results; **auto-save** (which VODs were picked and
-    why, the access token, playlists, timings of each step).
-  URL queries (tokens) are never kept, nor the IP address, serving id and
-  country Twitch puts in the master playlist (only an allowlist of its
-  session data is kept; qualities Twitch withheld are decoded). Exports
-  also blank them in traces kept before this fix.
-- **Dev version: the export is a ZIP of files, a folder per VOD.** The Dev
-  page's Export… now saves a ZIP: `vods/<channel>_<day>_<id>/` holds that
-  VOD's saved totals and check history (`vod.json`) and one file per trace
-  stage (`playlist.json`, `check.json`, `request.json`, `play.json`,
-  `save.json`…); `background/` has the background's log, auto-save runs
-  and traces; `page/` the Twitch tab's log and request counts; `other/`
-  the traces about no VOD in particular (rate limiting). Every trace kept
-  is included (read a page at a time); each JSON file has one entry per
-  line, and a README says what is where.
 
 ## 2.0.1
 

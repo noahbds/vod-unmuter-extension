@@ -130,7 +130,6 @@ a.vod-title:hover { color: var(--saved); text-decoration: underline; }
 .item .vod-link { color: var(--saved); text-decoration: none; font-weight: 600; }
 .item .vod-link:hover { text-decoration: underline; }
 .item small { display: block; color: var(--muted); font-size: 11.5px; line-height: 1.35; }
-.item small.dev { font-family: ui-monospace, monospace; font-size: 10.5px; cursor: help; } /* dev version only (saved-list.js devLines) */
 .item .buttons { display: flex; gap: 3px; flex: none; }
 
 /* saved audio */

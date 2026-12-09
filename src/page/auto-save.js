@@ -5,8 +5,8 @@
 // by follows.js.
 
 import { scope } from '../shared/scope.js';
-import { devSink, IS_PAGE, realFetch } from '../shared/state.js';
-import { headersOf, log, msSince, trace } from '../shared/logger.js';
+import { IS_PAGE, realFetch } from '../shared/state.js';
+import { log } from '../shared/logger.js';
 import { gql } from '../common/twitch.js';
 import { twitchLogin } from './twitch-login.js';
 import { readFollows } from './follows.js';
@@ -96,9 +96,6 @@ async function autoSave(vodId, meta) {
   // In a Twitch tab the viewer uses (maybe watching a stream): fewer
   // requests at once. In the extension's own tab: full speed.
   setGentle(scope.location.pathname !== '/robots.txt');
-  const t0 = Date.now();
-  const steps = []; // dev version's trace
-  const note = (step, extra) => steps.push(Object.assign({ step, atMs: msSince(t0) }, extra));
   try {
     // Subscriber-only VODs need the viewer's Twitch login, exactly like the
     // player sends it. It only ever goes to Twitch.
@@ -107,19 +104,14 @@ async function autoSave(vodId, meta) {
       variables: { id: String(vodId) }, token: login, fetchImpl: (url, init) => realFetch.call(scope, url, init),
     }).then((r) => r.json()));
     const tok = reply && reply.data && reply.data.videoPlaybackAccessToken;
-    note('GQL videoPlaybackAccessToken', { loggedIn: !!login, gotToken: !!tok, errors: reply && reply.errors ? reply.errors.map((e) => e.message) : undefined, tokenFields: tok ? (() => { try { const v = JSON.parse(tok.value); return { vod_id: v.vod_id, expires: v.expires, chansub: v.chansub ? { restricted_bitrates: v.chansub.restricted_bitrates } : undefined, privileged: v.privileged, https_required: v.https_required }; } catch (e) { return 'unparsed'; } })() : undefined });
     let masterUrl, mr, viaTns = false;
     if (tok) {
       const qs = `?sig=${tok.signature}&token=${encodeURIComponent(tok.value)}&allow_source=true&allow_audio_only=true&player_backend=mediaplayer`;
       masterUrl = `https://usher.ttvnw.net/vod/v2/${vodId}.m3u8${qs}&supported_codecs=av1,h265,h264`;
-      let tm = Date.now();
       mr = await step('VOD playlist', masterUrl, () => realFetch.call(scope, masterUrl));
-      note('usher master playlist (v2, av1/h265/h264)', { url: masterUrl, status: mr.status, ms: msSince(tm), headers: headersOf(mr) });
       if (!mr.ok && mr.status !== 403) {
         masterUrl = `https://usher.ttvnw.net/vod/${vodId}.m3u8${qs}`;
-        tm = Date.now();
         mr = await step('VOD playlist', masterUrl, () => realFetch.call(scope, masterUrl));
-        note('usher master playlist (v1 fallback)', { url: masterUrl, status: mr.status, ms: msSince(tm), headers: headersOf(mr) });
       }
     }
     let master = mr && mr.ok ? await mr.text() : null;
@@ -129,9 +121,7 @@ async function autoSave(vodId, meta) {
       const patchUrl = twitchNoSubPatch();
       if (patchUrl) {
         masterUrl = `https://usher.ttvnw.net/vod/v2/${vodId}.m3u8`;
-        const tn = Date.now();
         const r = await fetchWithTwitchNoSub(patchUrl, masterUrl);
-        note('TwitchNoSub worker', { patch: patchUrl, status: r ? r.status : null, error: r ? r.error : 'no answer (60 s)', ms: msSince(tn), isMaster: !!(r && r.text && r.text.includes('#EXT-X-STREAM-INF')) });
         if (r && r.status === 200 && r.text.includes('#EXT-X-STREAM-INF')) {
           master = r.text;
           viaTns = true;
@@ -152,10 +142,7 @@ async function autoSave(vodId, meta) {
     const first = master.split('\n').map((l) => l.trim()).find((l) => l && l[0] !== '#' && !l.includes('/audio_only/'));
     if (!first) throw new Error('no video in this VOD');
     const mediaUrl = new URL(first, masterUrl).href;
-    const tq = Date.now();
-    let qStatus = 0;
-    let text = await step('quality playlist', mediaUrl, () => realFetch.call(scope, mediaUrl).then((r) => { qStatus = r.status; return r.text(); }));
-    note('quality playlist (first non-audio_only variant)', { url: mediaUrl, status: qStatus, ms: msSince(tq), bytes: text.length, viaTwitchNoSub: viaTns });
+    let text = await step('quality playlist', mediaUrl, () => realFetch.call(scope, mediaUrl).then((r) => r.text()));
     // Fetched straight from the video servers (no usher), muted parts are
     // listed under their "-unmuted" name, which is refused: TwitchNoSub
     // renames them to "-muted" for its player, do the same here.
@@ -179,16 +166,10 @@ async function autoSave(vodId, meta) {
     };
     const ticker = setInterval(progress, 1000);
     try {
-      let tw = Date.now();
       await job.checked;
-      note('check (all muted parts)', { ms: msSince(tw), restorable: job.segs.filter((s) => s.source).length, muted: job.segs.length });
       progress();
-      tw = Date.now();
       await maybeSaveAll(job);
-      note('save', { ms: msSince(tw), saved: job.saved.size, bytes: job.savedBytes || 0 });
-      tw = Date.now();
       await compressJob(job);
-      note('compress', { ms: msSince(tw), bytes: job.savedBytes || 0 });
     } finally { clearInterval(ticker); }
     out.restorable = job.segs.filter((s) => s.source).length;
     out.saved = job.segs.filter((s) => job.saved.has(s.num)).length;
@@ -200,15 +181,9 @@ async function autoSave(vodId, meta) {
   } catch (e) {
     out.error = (e && e.message) || String(e);
     log('warn', '@auto-save', `VOD ${vodId}:`, out.error);
-    note('error', { error: e, stack: e && e.stack });
   } finally {
-    trace('auto-save', job, `VOD ${vodId}: ${out.ok ? `${out.saved || 0}/${out.restorable || 0} saved` : 'failed: ' + out.error} in ${msSince(t0)} ms`, {
-      vodId: String(vodId), meta: info, tab: scope.location.pathname === '/robots.txt' ? 'extension\'s own background tab (twitch.tv/robots.txt)' : 'a Twitch tab the viewer uses (gentle: 12 checks, 2 saves at a time)', result: out, ms: msSince(t0), steps,
-    }, 'auto-save');
     // Forget it, so the next run starts fresh and memory is freed.
     if (job) evictVodState(job.vodBase, job);
-    // Dev version: the log goes to storage now, before our tab may close.
-    if (devSink.flush) devSink.flush();
   }
   return out;
 }

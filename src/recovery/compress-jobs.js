@@ -7,7 +7,7 @@
 
 import { jobName } from '../shared/constants.js';
 import { savingOn, settings } from '../shared/state.js';
-import { log, trace } from '../shared/logger.js';
+import { log } from '../shared/logger.js';
 import { KBPS } from '../media/aac-config.js';
 import { callStore } from '../storage/client.js';
 import { noteStorageFull } from '../storage/saved-audio.js';
@@ -48,10 +48,6 @@ async function runCompress(job) {
     job.compressing = false;
     scheduleResult(job);
   }
-  trace('compress', job, res ? `compression run: ${res.changed || 0} part(s) changed, ${((res.freed || 0) / 1e6).toFixed(2)} MB freed in ${Date.now() - started} ms` : 'compression run: no result (storage unavailable or failed)', res ? {
-    kbps: kbps || 'lossless only ("Original")', ms: Date.now() - started, parts: job.saved.size, changed: res.changed, freedBytes: res.freed, count: res.count, quotaExceeded: !!res.quotaExceeded, vodBytesAfter: res.info ? res.info.bytes : undefined,
-    where: 'storage worker (twitch.tv origin): AAC re-encode with WebCodecs AudioEncoder, lead frames prime the encoder at each muted stretch',
-  } : null);
   if (!res) return;
   if (res.info) noteSaved(job, res.info);
   if (res.quotaExceeded) { noteStorageFull(); storageFullFor(job.vodKey); }
