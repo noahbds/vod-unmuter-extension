@@ -48,3 +48,17 @@ td.bad { color: var(--danger); font-weight: 600; }
 .vod { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; margin: 10px 0; }
 .vod h3 { margin: 0 0 2px; font-size: 14px; }
 .req { font: 12px ui-monospace, Menlo, monospace; }
+
+/* Trace tab */
+#tseg { width: 6em; font: inherit; color: var(--fg); background: var(--field); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; }
+#tq { min-width: 260px; }
+.tr { border-bottom: 1px solid var(--line); }
+.tr > .head { display: grid; grid-template-columns: 9.5em 5.5em 6.5em 14em 1fr; gap: 8px; padding: 1px 8px; cursor: pointer; white-space: pre-wrap; word-break: break-word; }
+.tr > .head:hover { background: var(--field); }
+.tr .t, .tr .w { color: var(--muted); }
+.tr .s { font-weight: 600; }
+.tr .s.request { color: #2563eb; } .tr .s.play { color: #16a34a; } .tr .s.save { color: #c2410c; } .tr .s.check { color: var(--accent); }
+.tr .s.limit { color: var(--danger); } .tr .s.playlist { color: #0891b2; } .tr .s.auto-save { color: #9333ea; } .tr .s.handoff, .tr .s.compress, .tr .s.container { color: var(--warn); }
+.tr .who a { color: inherit; }
+.tr pre { margin: 0; padding: 6px 10px 8px 2em; background: var(--field); font: 11.5px/1.4 ui-monospace, Menlo, monospace; white-space: pre-wrap; word-break: break-word; }
+.tr.bad .x { color: var(--danger); }

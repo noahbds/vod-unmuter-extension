@@ -60,6 +60,7 @@ export const ACTION_FOLLOWS = 'follows';
 // VOD's check history; clearing the log.
 export const ACTION_DEVLOG = 'devlog';
 export const ACTION_DEVLOG_CLEAR = 'devlog-clear';
+export const ACTION_DEVTRACE = 'devtrace'; // Dev page: trace lines matching a filter (store/dev-db.js devLogQuery)
 
 // 3. Window messages between bridge.js and the page.
 const FROM_BRIDGE = 'vod-unmuter-bridge';

@@ -2,11 +2,12 @@
 
 import { fmtTime, jobName, MAX_PARALLEL, partName, SAMPLE_SIZE, SKIP_REST_AFTER_H, stretches } from '../shared/constants.js';
 import { IS_PAGE, saveMode, settings } from '../shared/state.js';
-import { log, logGroup } from '../shared/logger.js';
+import { log, logGroup, trace, tracing } from '../shared/logger.js';
+import { ranges } from './trace-info.js';
 import { vodInfo } from '../storage/records.js';
 import { flushGone, loadGone } from '../storage/gone-cache.js';
 import { listSaved, loadSavedNums, noteVodCheck, updateVodInfo } from '../storage/saved-audio.js';
-import { describeChecks, resolveSegment, setResult } from './probe-resolver.js';
+import { allDirs, describeChecks, donorDirs, resolveSegment, saveDirs, setResult } from './probe-resolver.js';
 import { isCurrent, jobs } from './recovery-state.js';
 import { describe, sendResult, sendState, throttledProgress } from './ui-report.js';
 import { dropBehind, maybeSaveAll } from './save-jobs.js';
@@ -89,8 +90,13 @@ async function checkSegments(job, order, sample, report) {
         job.sample.done++;
         if (s.source) job.sample.found++;
         if (!s.source && s.unknown) job.sample.unknown = (job.sample.unknown || 0) + 1;
-        if (job.sample.done === job.sample.size && !job.sample.found && !job.sample.unknown &&
-            job.endedAt && Date.now() - job.endedAt > SKIP_REST_AFTER_H * 36e5) job.skipRest = true;
+        if (job.sample.done === job.sample.size) {
+          const old = job.endedAt && Date.now() - job.endedAt > SKIP_REST_AFTER_H * 36e5;
+          if (!job.sample.found && !job.sample.unknown && old) job.skipRest = true;
+          trace('check', job, `sample done: ${job.sample.found}/${job.sample.size} restorable` + (job.skipRest ? `: old VOD (over ${SKIP_REST_AFTER_H} h), the rest is not checked` : ''), {
+            sample: job.sample, endedAt: job.endedAt || null, hoursSinceEnd: job.endedAt ? +((Date.now() - job.endedAt) / 36e5).toFixed(2) : null, skipRestAfterHours: SKIP_REST_AFTER_H, skipRest: !!job.skipRest,
+          });
+        }
       }
       throttledProgress(job);
     }
@@ -99,6 +105,7 @@ async function checkSegments(job, order, sample, report) {
     await Promise.all(Array.from({ length: MAX_PARALLEL }, worker));
     if ((!sampleQueue.length && !restQueue.length) || (sample && job.skipRest) || !job.paused) break;
     // Several checks of one job can wait at once (the main one, and a re-check).
+    trace('check', job, `paused: the player isn't playing ${job.dir} (${sampleQueue.length + restQueue.length} parts left)`, { left: sampleQueue.length + restQueue.length });
     await new Promise((resolve) => { (job.onResume || (job.onResume = [])).push(resolve); });
   }
   flushGone();
@@ -109,6 +116,7 @@ async function checkSegments(job, order, sample, report) {
 export async function recheckSaved(job, segs) {
   const list = segs.filter((s) => s.source === 'saved' && !job.saved.has(s.num));
   if (!list.length) return;
+  trace('check', job, `re-checking ${list.length} part(s) whose saved copy was removed`, { parts: ranges(list.map((x) => x.num)) });
   for (const s of list) { s.source = undefined; s.confirmed = false; }
   // Every one of them was counted as checked; `found` counts parts that
   // have a source. checkSegments counts them again.
@@ -126,6 +134,7 @@ export async function recheckSaved(job, segs) {
 // New muted segments in a VOD that is still recording.
 export async function checkMore(job, segs) {
   const started = Date.now();
+  trace('check', job, `checking ${segs.length} newly muted part(s) (VOD still recording)`, { parts: ranges(segs.map((x) => x.num)) });
   const report = [];
   await checkSegments(job, segs, null, report);
   const restored = segs.filter((s) => s.source).length;
@@ -181,6 +190,16 @@ export async function checkAll(job) {
     ` · first a sample of ${sample.size} spread over the VOD, then the rest in playback order` +
     (job.mp4 ? ' · MP4 VOD (HEVC/AV1)' : '') +
     (job.paused ? ' · paused until the player plays this quality' : '') + (job.auto ? ' · for auto-save' : ''));
+  if (tracing()) {
+    trace('check', job, `check starts: ${n} to ask Twitch about, ${savedSegs.length} answered by saved copies`, {
+      vodFolder: job.vodBase, vodId: job.vodId, quality: job.dir, container: job.mp4 ? 'mp4' : 'ts', live: !!job.live, auto: !!job.auto, paused: !!job.paused, where: job.auto ? 'auto-save' : IS_PAGE ? 'page' : 'player',
+      muted: job.segs.length, toCheck: n, savedParts: ranges(savedSegs.map((x) => x.num)), filesKnownDeleted: job.cachedGone,
+      sample: [...sample].map((x) => x.num), restOrder: 'playback order from the player\'s position (pickNextSegment)', workers: MAX_PARALLEL,
+      qualities: allDirs(job), donorOrder: donorDirs(job), saveOrder: saveDirs(job),
+      streamedAt: streamedAt || null, endedAt: job.endedAt || null, hoursSinceEnd: job.endedAt ? +((Date.now() - job.endedAt) / 36e5).toFixed(2) : null,
+      saveMode: saveMode(), saving: !!settings.saveAudio, position: job.position, behind: job.behind || null,
+    });
+  }
   const report = [];
   await checkSegments(job, order, sample, report);
   if (job.skipRest) {
@@ -200,6 +219,15 @@ export async function checkAll(job) {
   const unknown = job.segs.filter((x) => !x.source && x.unknown).length;
   const gone = job.segs.length - restored - unknown;
   logChecks(job, `${checkSummary(job, restored, gone, unknown)} · checked in ${seconds(started)}`, report);
+  if (tracing()) {
+    const bySource = {};
+    for (const x of job.segs) { const k = x.source === undefined ? 'unsettled' : x.source || (x.unknown ? 'unknown' : 'deleted'); bySource[k] = (bySource[k] || 0) + 1; }
+    trace('check', job, `check done in ${seconds(started)}: ${restored}/${job.segs.length} restorable`, {
+      ms: Date.now() - started, restored, deleted: gone, unknown, skipped: job.skipped || 0, bySource,
+      deletedParts: ranges(job.segs.filter((x) => !x.source && !x.unknown).map((x) => x.num)), unknownParts: ranges(job.segs.filter((x) => !x.source && x.unknown).map((x) => x.num)),
+      requests: requestSnapshot(job.vodBase),
+    });
+  }
   if (settings.dev) log('info', `${jobName(job)}: dev: Twitch requests for this VOD so far (this ${IS_PAGE ? 'page' : 'player'}): ${describeRequests(job.vodBase)}`);
   if (isCurrent(job)) { maybeSaveAll(job); scheduleCompress(job); }
   retryUnknown(job, 1);
@@ -237,6 +265,7 @@ function logChecks(job, summary, report) {
 export function retryUnknown(job, attempt) {
   const todo = () => job.segs.filter((x) => !x.source && x.unknown && !x.confirmed);
   if (!todo().length || attempt > 3 || job.retryTimer) return;
+  trace('check', job, `${todo().length} unknown part(s): retry ${attempt} of 3 in ${[0, 30, 120, 300][attempt]} s`, { attempt, inSec: [0, 30, 120, 300][attempt], parts: ranges(todo().map((x) => x.num)) });
   job.retryTimer = setTimeout(async () => {
     job.retryTimer = null;
     if (!jobs.includes(job)) return;

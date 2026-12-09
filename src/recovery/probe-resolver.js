@@ -3,7 +3,8 @@
 import { scope } from '../shared/scope.js';
 import { FALLBACK_DIRS, fileLabel, fmtTime, isMiss, jobName, MAX_PARALLEL, partName, prettyQuality, SAVE_PARALLEL, sleep, SUFFIXES } from '../shared/constants.js';
 import { dirExts, handOff, known, mp4Dirs, mp4Inits, pending, realFetch, renditions } from '../shared/state.js';
-import { log } from '../shared/logger.js';
+import { headersOf, log, msSince, trace, tracing } from '../shared/logger.js';
+import { describeInit } from './trace-info.js';
 import { markMissing } from '../storage/gone-cache.js';
 import { jobOf } from './recovery-state.js';
 import { reasonOf } from './ui-report.js';
@@ -15,7 +16,7 @@ import { bodySize, countHanded, countRequest } from './request-stats.js';
 // once; once it has answered normally for `recoverMs` (no 429/503 in that
 // time), the next answer puts it back to `max` at once (an outage ends all
 // at once: climbing back slowly only made checks take longer).
-export function makeLimiter(max, recoverMs = 5000) {
+export function makeLimiter(max, recoverMs = 5000, name = 'requests') {
   let active = 0, limit = max, lastBusy = 0;
   const waiting = [];
   const next = () => { while (active < limit && waiting.length) waiting.shift()(); };
@@ -29,11 +30,16 @@ export function makeLimiter(max, recoverMs = 5000) {
   limited.slowDown = () => {
     lastBusy = Date.now();
     if (limit <= 1) return false;
+    const before = limit;
     limit = Math.max(1, Math.floor(limit / 2));
+    trace('limit', null, `${name}: Twitch busy, ${before} → ${limit} at a time`, { limiter: name, from: before, to: limit, max, active, waiting: waiting.length });
     return true;
   };
   limited.calm = () => {
-    if (limit < max && Date.now() - lastBusy >= recoverMs) { limit = max; next(); }
+    if (limit < max && Date.now() - lastBusy >= recoverMs) {
+      trace('limit', null, `${name}: ${recoverMs / 1000} s without a busy answer, back to ${max} at a time`, { limiter: name, from: limit, to: max, active, waiting: waiting.length });
+      limit = max; next();
+    }
   };
   limited.limit = () => limit;
   // Takes `task` if it can start soon: a slot is free, or fewer than
@@ -46,11 +52,15 @@ export function makeLimiter(max, recoverMs = 5000) {
   // A new ceiling (back-off still halves below it).
   // (Unchanged: keep any back-off in progress, e.g. a second auto-saved VOD
   // starting while Twitch asked to slow down.)
-  limited.setMax = (n) => { if (n === max) return; max = n; limit = n; next(); };
+  limited.setMax = (n) => {
+    if (n === max) return;
+    trace('limit', null, `${name}: at most ${n} at a time (was ${max})`, { limiter: name, from: max, to: n });
+    max = n; limit = n; next();
+  };
   return limited;
 }
-const limited = makeLimiter(MAX_PARALLEL);
-export const saveLimited = makeLimiter(SAVE_PARALLEL);
+const limited = makeLimiter(MAX_PARALLEL, 5000, 'checks');
+export const saveLimited = makeLimiter(SAVE_PARALLEL, 5000, 'saves');
 
 // Auto-save in a Twitch tab the viewer uses (not the extension's own tab):
 // nobody is waiting on it, so it takes a smaller share of the connection,
@@ -73,7 +83,9 @@ export async function backOff(limiter, response, attempt) {
     log('info', `Twitch answered ${response.status} (too busy): ${slower ? `now ${limiter.limit()} request(s) at a time` : 'already one request at a time'}, waiting before trying again`);
   }
   const asked = Number(response.headers && response.headers.get('Retry-After'));
-  await sleep(Math.min(30000, asked > 0 ? asked * 1000 : 300 * (attempt + 1))); // same pace as other retries unless Twitch asks for more
+  const wait = Math.min(30000, asked > 0 ? asked * 1000 : 300 * (attempt + 1));
+  trace('limit', null, `HTTP ${response.status}: waiting ${wait} ms before try ${attempt + 2}`, { url: response.url, status: response.status, retryAfter: asked || null, waitMs: wait, attempt: attempt + 1, limit: limiter.limit() });
+  await sleep(wait); // same pace as other retries unless Twitch asks for more
 }
 
 // Downloads `url` (body included), asking again after a pause when Twitch
@@ -85,15 +97,18 @@ export async function backOff(limiter, response, attempt) {
 export async function fetchPatient(limiter, url, init, kind = 'save') {
   let last = null;
   for (let attempt = 0; attempt < 3; attempt++) {
+    const t0 = Date.now();
     try {
       const r = await realFetch.call(scope, url, init);
       countRequest(url, kind, r.status, r.ok ? bodySize(r) : 0);
+      if (tracing()) trace('request', aboutUrl(url), `${kind} GET ${r.status}${r.ok ? ` ${bodySize(r)} B` : ''} in ${msSince(t0)} ms: ${url}`, { kind, url, status: r.status, ms: msSince(t0), attempt: attempt + 1, headers: headersOf(r), part: numOf(url) });
       if (!isBusy(r.status)) { limiter.calm(); return r; }
       last = r;
       try { r.body && r.body.cancel(); } catch (e) { /* ignore */ }
       if (attempt < 2) await backOff(limiter, r, attempt);
     } catch (e) {
       countRequest(url, kind, 'error');
+      trace('request', aboutUrl(url), `${kind} GET failed (network) after ${msSince(t0)} ms: ${url}`, { kind, url, error: e, ms: msSince(t0), attempt: attempt + 1, part: numOf(url) });
       if (attempt < 2) await sleep(300 * (attempt + 1));
     }
   }
@@ -125,6 +140,10 @@ async function probeOnce(url, kind = 'check') {
       if (taken) countHanded(url);
       note.ms += Date.now() - t0;
       note.tries.push(r.status);
+      if (tracing()) {
+        trace('request', aboutUrl(url), `${kind} GET ${r.status} in ${Date.now() - t0} ms (${taken ? 'body handed to saving' : 'body aborted after the headers'}): ${url}`,
+          { kind, url, status: r.status, ms: Date.now() - t0, attempt: attempt + 1, headers: headersOf(r), bodyHandedToSaving: taken, part: numOf(url), method: 'GET + abort (HEAD fails CORS on Twitch\'s CDN)' });
+      }
       if (isBusy(r.status)) {
         await backOff(limited, r, attempt);
         continue;
@@ -132,13 +151,21 @@ async function probeOnce(url, kind = 'check') {
       limited.calm();
       if (r.ok) { known.set(url, true); return true; }
       if (isMiss(r.status)) { markMissing(url, jobOf(url)); return false; }
-    } catch (e) { ctrl.abort(); countRequest(url, kind, 'error'); note.ms += Date.now() - t0; note.tries.push('network error'); /* network hiccup: retry */ }
+    } catch (e) {
+      ctrl.abort(); countRequest(url, kind, 'error'); note.ms += Date.now() - t0; note.tries.push('network error'); /* network hiccup: retry */
+      trace('request', aboutUrl(url), `${kind} GET failed (network) after ${Date.now() - t0} ms, try ${attempt + 1} of 3: ${url}`, { kind, url, error: e, ms: Date.now() - t0, attempt: attempt + 1, part: numOf(url) });
+    }
     await sleep(300 * (attempt + 1));
   }
   // Timeouts and server errors (5xx) don't mean the file was deleted:
   // answer "unknown", never remembered, so it is asked again later.
+  trace('request', aboutUrl(url), `${kind}: no answer after 3 tries (${note.tries.join(', ')}): unknown, asked again later`, { url, tries: note.tries, ms: note.ms, part: numOf(url) });
   return null;
 }
+// For the trace: a file URL's quality folder and part number.
+const dirOf = (url) => { const p = String(url).split('?')[0].split('/'); return p[p.length - 2]; };
+const aboutUrl = (url) => { const j = jobOf(url); return j ? { vodKey: j.vodKey, dir: dirOf(url), num: numOf(url) } : null; };
+const numOf = (url) => { const m = /\/(\d+)(?:-muted|-unmuted)?\.(?:ts|mp4)(?:\?|$)/.exec(String(url)); return m ? +m[1] : undefined; };
 
 // urgent = the player is waiting for it: skip the background queue.
 export function probe(url, urgent) {
@@ -173,8 +200,14 @@ export function loadInit(job, dir) {
   const name = job.initName || 'init-0.mp4';
   const url = job.vodBase + dir + '/' + name;
   if (!mp4Inits.has(url)) {
-    mp4Inits.set(url, realFetch.call(scope, url).then((r) => (r.ok ? r.arrayBuffer().then((b) => new Uint8Array(b)) : null)).catch(() => null)
-      .then((b) => { if (!b) mp4Inits.delete(url); return b; })); // not cached when it failed
+    const t0 = Date.now();
+    let status = 0;
+    mp4Inits.set(url, realFetch.call(scope, url).then((r) => { status = r.status; return r.ok ? r.arrayBuffer().then((b) => new Uint8Array(b)) : null; }).catch((e) => { status = String(e); return null; })
+      .then((b) => {
+        if (!b) mp4Inits.delete(url); // not cached when it failed
+        if (tracing()) trace('container', { vodKey: job.vodKey, dir }, `init file of ${dir}: ${b ? `${b.length} B` : `not loaded (${status})`} in ${msSince(t0)} ms`, { url, status, ms: msSince(t0), init: describeInit(b) });
+        return b;
+      }));
   }
   return mp4Inits.get(url);
 }
@@ -195,13 +228,15 @@ export function renditionExt(job, dir) {
       if (r.ok) {
         const b = new Uint8Array(await r.arrayBuffer());
         mp4Inits.set(initUrl, Promise.resolve(b));
+        if (tracing()) trace('container', { vodKey: job.vodKey, dir }, `${dir} is fragmented MP4 (its ${job.initName || 'init-0.mp4'} answered ${r.status})`, { quality: dir, url: initUrl, status: r.status, ext: '.mp4', init: describeInit(b) });
         return '.mp4';
       }
       try { r.body && r.body.cancel(); } catch (e) { /* ignore */ }
+      trace('container', { vodKey: job.vodKey, dir }, `${dir}: init file answered ${r.status}: ${isMiss(r.status) ? 'MPEG-TS quality (.ts)' : 'unknown, assumed .mp4 and asked again later'}`, { quality: dir, url: initUrl, status: r.status, ext: isMiss(r.status) ? '.ts' : '.mp4 (guess)' });
       if (isMiss(r.status)) return '.ts';
       dirExts.delete(key);
       return '.mp4';
-    }).catch(() => { dirExts.delete(key); return '.mp4'; }));
+    }).catch((e) => { trace('container', { vodKey: job.vodKey, dir }, `${dir}: init file request failed, assumed .mp4`, { quality: dir, url: initUrl, error: e }); dirExts.delete(key); return '.mp4'; }));
   }
   return dirExts.get(key);
 }
@@ -231,7 +266,7 @@ async function ask(seg, source, tried) {
   const found = await probe(url);
   const note = answers.get(url);
   answers.delete(url);
-  if (tried) tried.push({ source, found, remembered, tries: note ? note.tries : [], ms: note ? note.ms : 0 });
+  if (tried) tried.push({ source, url, found, remembered, tries: note ? note.tries : [], ms: note ? note.ms : 0 });
   return found;
 }
 export async function findOwn(seg, tried) {
@@ -273,6 +308,14 @@ export async function resolveSegment(s, report) {
     else setResult(s, await findDonor(s, undefined, tried));
   }
   const entry = { seg: s, verdict: checkVerdict(s), asked: describeTried(s.job, tried), ms: Date.now() - started, requestMs: tried.reduce((n, t) => n + t.ms, 0) };
+  if (tracing()) {
+    trace('check', s, `part ${s.num}: ${s.source === undefined ? 'unsettled' : s.source === 'saved' ? 'saved copy' : s.source ? `restorable from ${s.source.includes('/') ? s.source.replace('/', ' ') : s.job.dir + ' ' + s.source}` : s.unknown ? 'unknown (network or server errors)' : 'deleted everywhere'} (${tried.filter((t) => !t.remembered && t.tries.length).length} request(s), ${entry.ms} ms)`, {
+      num: s.num, startSec: s.start, durationSec: s.duration, source: s.source, unknown: !!s.unknown, confirmedByPlayback: !!s.confirmed, savedCopy: s.job.saved.has(s.num),
+      verdict: entry.verdict, ms: entry.ms, requestMs: entry.requestMs, waitedForSlotMs: Math.max(0, entry.ms - entry.requestMs),
+      asked: tried.map((t) => ({ source: t.source, url: t.url, answer: t.found ? 'exists' : t.found === false ? 'deleted (403/404/410)' : 'unknown', from: t.remembered ? 'memory or deleted-files cache (no request)' : t.tries.length ? 'request' : 'another check asked it', statuses: t.tries, ms: t.ms })),
+      order: 'saved copy, then same quality (.ts, -unmuted.ts), then other qualities best first: ' + donorDirs(s.job).join(', '),
+    });
+  }
   if (report) report.push(entry);
   else log('debug', `${jobName(s.job)}: ${describeChecks([entry])[0]}`);
 }
@@ -344,16 +387,66 @@ export function saveDirs(job) {
   return ['audio_only', ...good, ...low];
 }
 
-// The files to download a part's sound from, in order: the file its check
-// found first (it is on Twitch, so most parts need one request), then every
-// quality of saveDirs, in case that file is gone since. Each entry is
-// [dir, suffix] (suffix: '.ts' or '-unmuted.ts').
-export function saveOrder(seg, dirs = saveDirs(seg.job)) {
+// Every quality carries the same sound (see donorDirs), but a Source part
+// is ~8.7 MB where 480p30 is ~1.5 MB and audio_only ~0.4 MB: saving from
+// the file the check found (usually Source) downloaded ~20× the sound kept
+// (measured: 1,559 MB for 80.7 MB of audio on a 414-part VOD). So saving
+// first tries the smaller qualities, as long as they pay off on this VOD:
+// Twitch deletes muted parts' files quality by quality (audio_only was
+// gone for every muted part asked in that VOD), so each smaller quality is
+// tried on a few parts, then only while it is found often enough.
+// Per VOD folder: quality -> { started, answered, found }.
+const SMALLER_TRIES = 3;      // tried this many times before its answers decide
+const SMALLER_HIT_RATE = 0.25; // then only while found at least this often
+export const smallerOdds = new Map();
+function oddsOf(job, dir) {
+  let v = smallerOdds.get(job.vodBase);
+  if (!v) { v = new Map(); smallerOdds.set(job.vodBase, v); if (smallerOdds.size > 50) smallerOdds.delete(smallerOdds.keys().next().value); }
+  if (!v.has(dir)) v.set(dir, { started: 0, answered: 0, found: 0 });
+  return v.get(dir);
+}
+// Worth asking a smaller quality's file before a bigger one?
+// `proven`: only once its answers show it (not merely untried yet).
+export function smallerPromising(job, dir, proven = false) {
+  const o = oddsOf(job, dir);
+  if (o.answered >= SMALLER_TRIES || proven) return o.answered >= (proven ? SMALLER_TRIES : 1) && o.found / o.answered >= SMALLER_HIT_RATE;
+  return o.started < SMALLER_TRIES;
+}
+export const noteSmallerStart = (job, dir) => { oddsOf(job, dir).started++; };
+export const noteSmallerSkip = (job, dir) => { oddsOf(job, dir).started--; };
+export function noteSmallerAnswer(job, dir, found) {
+  const o = oddsOf(job, dir);
+  o.answered++;
+  if (found) o.found++;
+}
+
+// The smaller qualities to try before `dir` for this part (its '.ts' file
+// only: Twitch's "-unmuted" backup never turned up in another quality),
+// smallest first: promising (`proven`: see smallerPromising), and not
+// already known as deleted.
+export function smallerFirst(seg, dir, dirs = saveDirs(seg.job), urlOf = null, proven = false) {
+  const at = dirs.indexOf(dir);
+  if (at <= 0) return [];
+  return dirs.slice(0, at).filter((d) => d !== dir && smallerPromising(seg.job, d, proven) && !(urlOf && known.get(urlOf(d)) === false));
+}
+
+// The files to download a part's sound from, in order: smaller qualities
+// worth a try (smallerFirst), then the file its check found (it is on
+// Twitch), then every quality of saveDirs, in case that file is gone
+// since. Each entry is [dir, suffix, smaller] (suffix: '.ts' or
+// '-unmuted.ts'; smaller: tried only because it is smaller).
+// `reserve`: the smaller tries count as started now (saving runs several
+// parts at once: without it, all of them would try a quality before its
+// first answer came back); give one back with noteSmallerSkip.
+export function saveOrder(seg, dirs = saveDirs(seg.job), reserve = false) {
   const all = dirs.flatMap((dir) => SUFFIXES.map((sfx) => [dir, sfx]));
   const src = seg.source;
   if (!src || src === 'saved') return all;
   const slash = src.indexOf('/');
   const first = slash < 0 ? [seg.job.dir, src] : [src.slice(0, slash), src.slice(slash + 1)];
   if (!dirs.includes(first[0])) return all;
-  return [first, ...all.filter(([d, s]) => d !== first[0] || s !== first[1])];
+  const smaller = smallerFirst(seg, first[0], dirs).map((d) => [d, '.ts', true]);
+  if (reserve) for (const [d] of smaller) noteSmallerStart(seg.job, d);
+  const head = [...smaller, first];
+  return [...head, ...all.filter(([d, s]) => !head.some(([hd, hs]) => hd === d && hs === s))];
 }

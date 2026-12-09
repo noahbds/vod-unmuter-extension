@@ -39,9 +39,9 @@ export function setDevMode(on) {
   if (!devMode) devLines = [];
   else flushDevLines();
 }
-function devLine(level, text) {
+function devLine(level, text, extra) {
   if (devMode === false) return;
-  devLines.push({ t: Date.now(), where: 'background', level, text });
+  devLines.push(Object.assign({ t: Date.now(), where: 'background', level, text }, extra));
   if (devLines.length > 500) devLines.splice(0, devLines.length - 500);
   if (devMode && !devTimer) devTimer = setTimeout(flushDevLines, 500);
 }
@@ -58,6 +58,16 @@ function flushDevLines() {
   }).catch(() => {});
   return devWrite;
 }
+// A technical record (like the page's trace(), shared/logger.js): `stage`,
+// a line of text, and `data` (a plain object, kept as it is). Dev version
+// only, never in the console.
+export function devTrace(stage, text, data) {
+  if (devMode === false) return;
+  let d = data;
+  try { if (JSON.stringify(d).length > 20000) d = { truncated: true, json: JSON.stringify(d).slice(0, 20000) }; } catch (e) { d = String(e); }
+  devLine('trace', text, { stage, data: d });
+}
+
 // One auto-save run (or a browser start, an install): { at, kind, ... }.
 export function devRun(entry) {
   if (!devMode) return Promise.resolve();

@@ -12,7 +12,7 @@
     <span id="meta" class="muted"></span>
     <span class="grow"></span>
     <button type="button" id="refresh">Refresh</button>
-    <button type="button" id="export" title="Everything on this page, as a JSON file">Export…</button>
+    <button type="button" id="export" title="Everything, as a ZIP: a folder per VOD, a JSON file per trace stage">Export…</button>
     <button type="button" id="clear" class="danger" title="Empty the dev log and the auto-save run history (saved audio stays)">Clear logs</button>
   </header>
   <div id="notDev" class="notice" hidden>This is not the dev version (it is a store install): nothing is recorded. Load the extension as a temporary add-on (Firefox) or unpacked (Chrome).</div>
@@ -21,6 +21,7 @@
 
   <nav>
     <button type="button" data-tab="log" class="on">Log</button>
+    <button type="button" data-tab="trace">Trace</button>
     <button type="button" data-tab="runs">Auto-save runs</button>
     <button type="button" data-tab="vods">VODs</button>
     <button type="button" data-tab="requests">Requests</button>
@@ -43,6 +44,30 @@
       <button type="button" id="copyLog" title="Copy the lines shown, as text">Copy shown</button>
     </div>
     <div id="log" class="log"></div>
+  </section>
+
+  <section id="tab-trace" class="tab" hidden>
+    <p class="muted">Every step, technically: playlists read and rewritten, each request (URL without its query, HTTP status, headers, time), the rate limiter, each part's check, how each played part was answered (same quality, saved copy, donor quality, MPEG-TS PIDs and PTS, MP4 tracks, splice details or why it failed), saving (download, AAC frames, packing, storage), compression and auto-save. Click a row for its data; click a part number to follow that part through every stage.</p>
+    <div class="filters">
+      <input id="tvod" type="search" list="tvods" placeholder="VOD folder (part of it)…" autocomplete="off" spellcheck="false">
+      <datalist id="tvods"></datalist>
+      <input id="tseg" type="number" min="0" placeholder="part #" aria-label="Part number">
+      <input id="tq" type="search" placeholder="Words in the text or data (e.g. 403 audio_only)…" autocomplete="off" spellcheck="false">
+      <select id="tlimit" aria-label="How many">
+        <option value="1000">newest 1,000</option>
+        <option value="5000" selected>newest 5,000</option>
+        <option value="20000">newest 20,000</option>
+      </select>
+      <button type="button" id="tload">Search</button>
+    </div>
+    <div class="filters" id="tstages"></div>
+    <div class="filters">
+      <span id="tcount" class="muted"></span>
+      <span class="grow"></span>
+      <button type="button" id="texpand">Expand all</button>
+      <button type="button" id="tcopy" title="The rows shown, with their data, as JSON">Copy as JSON</button>
+    </div>
+    <div id="trace" class="log"></div>
   </section>
 
   <section id="tab-runs" class="tab" hidden>

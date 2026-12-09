@@ -3,28 +3,62 @@
 import { scope } from '../shared/scope.js';
 import { capSize, HAS_MUTED_RE, jobName, MUTED_RE } from '../shared/constants.js';
 import { INSTANCE, IS_PAGE, mp4Dirs, ORIGIN, playlists, post, realFetch, renditions, RESTRICTED, segments, settings, vodIdsByBase } from '../shared/state.js';
-import { log, shortUrl } from '../shared/logger.js';
+import { log, shortUrl, trace, tracing } from '../shared/logger.js';
+import { ranges } from '../recovery/trace-info.js';
 import { currentJob, forgetCurrent, jobs, switchVod } from '../recovery/recovery-state.js';
 import { scheduleResult, sendState } from '../recovery/ui-report.js';
 import { checkAll, checkMore } from '../recovery/scan-scheduler.js';
 
 // ------------------------------------------------------------ playlists
+// For the trace: what the master playlist says about how it was served.
+// An allowlist: Twitch also sends the viewer's IP address (USER-IP), a
+// serving id and the country, which are never kept; anything new is left
+// out until added here. Qualities Twitch withheld
+// (com.amazon.ivs.unavailable-media, base64 JSON) are decoded.
+const SAFE_SESSION_DATA = new Set(['ORIGIN', 'CLUSTER', 'MANIFEST-CLUSTER', 'SUPPRESS', 'ABS']);
+export function masterTags(text) {
+  const out = { sessionData: {} };
+  for (const raw of text.split('\n')) {
+    const line = raw.trim();
+    const sd = /^#EXT-X-SESSION-DATA:.*DATA-ID="([^"]*)".*VALUE="([^"]*)"/.exec(line);
+    if (sd) {
+      if (SAFE_SESSION_DATA.has(sd[1])) out.sessionData[sd[1]] = sd[2];
+      else if (sd[1] === 'com.amazon.ivs.unavailable-media') {
+        try { out.unavailable = JSON.parse(atob(sd[2])).map((v) => ({ variant: v['STABLE-VARIANT-ID'], codecs: v.CODECS, bandwidth: v.BANDWIDTH, reasons: v.FILTER_REASONS })); } catch (e) { out.unavailable = 'unreadable'; }
+      }
+      continue;
+    }
+    const m = /^#EXT-X-(VERSION|INDEPENDENT-SEGMENTS)(?::(.*))?$/.exec(line);
+    if (m) out[m[1].toLowerCase()] = m[2] === undefined ? true : m[2];
+  }
+  return out;
+}
+
+// A VOD folder URL's last part: the key saved audio and traces use (job.vodKey).
+const folderKey = (vodBase) => vodBase.slice(vodBase.lastIndexOf('/', vodBase.length - 2) + 1, -1);
 export function readMaster(text, masterUrl) {
-  if (/\/v\d+\/playlist\//.test(String(masterUrl || ''))) return; // stitched ad playlist, not a VOD
+  if (/\/v\d+\/playlist\//.test(String(masterUrl || ''))) { trace('playlist', null, 'master playlist ignored: a stitched ad playlist (/vN/playlist/), not the VOD', { url: masterUrl }); return; }
   const byVod = new Map();
   const mp4ByVod = new Map();
   // "/vod/123.m3u8", or "/vod/v2/123.m3u8" (Twitch's player since late 2026).
   const idMatch = String(masterUrl || '').match(/\/vod\/(?:v\d+\/)?(\d+)\.m3u8/);
   let nextMp4 = false;
+  let inf = '';
+  const variants = []; // for the trace
+  const attr = (line, name) => { const m = line.match(new RegExp(`[:,]${name}=("([^"]*)"|[^,]*)`)); return m ? (m[2] !== undefined ? m[2] : m[1]) : undefined; };
   for (const raw of text.split('\n')) {
     const line = raw.trim();
     if (!line) continue;
     if (line[0] === '#') {
-      if (line.startsWith('#EXT-X-STREAM-INF:')) nextMp4 = /CODECS="[^"]*(?:hev1|hvc1|av01)/i.test(line);
+      if (line.startsWith('#EXT-X-STREAM-INF:')) { nextMp4 = /CODECS="[^"]*(?:hev1|hvc1|av01)/i.test(line); inf = line; }
       continue;
     }
+    if (inf && tracing()) variants.push({ uri: line.split('?')[0], bandwidth: Number(attr(inf, 'BANDWIDTH')) || undefined, resolution: attr(inf, 'RESOLUTION'), codecs: attr(inf, 'CODECS'), frameRate: attr(inf, 'FRAME-RATE'), video: attr(inf, 'VIDEO'), mp4: nextMp4 });
+    inf = '';
     try {
       const u = new URL(line, masterUrl).href.split('?')[0];
+      // A live stream's (or an ad's) variant: not a VOD folder.
+      if (/\/v\d+\/playlist\//.test(u)) { nextMp4 = false; continue; }
       const dirEnd = u.lastIndexOf('/');
       const vodEnd = u.lastIndexOf('/', dirEnd - 1);
       const vodBase = u.slice(0, vodEnd + 1);
@@ -38,6 +72,10 @@ export function readMaster(text, masterUrl) {
     } catch (e) { /* ignore */ }
     nextMp4 = false;
   }
+  if (!byVod.size) {
+    trace('playlist', null, 'master playlist ignored: no VOD quality in it (a live stream or an ad)', { url: masterUrl, variants });
+    return;
+  }
   for (const [vodBase, dirs] of byVod) {
     renditions.set(vodBase, dirs);
     if (idMatch) vodIdsByBase.set(vodBase, idMatch[1]);
@@ -50,6 +88,12 @@ export function readMaster(text, masterUrl) {
     post({ type: 'master', vodBase, dirs, vodId: idMatch ? idMatch[1] : null, mp4: mp4ByVod.has(vodBase) ? [...mp4ByVod.get(vodBase)] : [] });
   }
   log('debug', `master playlist${idMatch ? ' of VOD ' + idMatch[1] : ''}: ${[...byVod.values()].flat().join(', ') || 'no qualities'}`);
+  if (tracing()) {
+    const tags = masterTags(text);
+    trace('playlist', byVod.size ? { vodKey: folderKey([...byVod.keys()][0]) } : null, `master playlist${idMatch ? ' of VOD ' + idMatch[1] : ''}: ${variants.length} variant(s)`, {
+      url: masterUrl, vodId: idMatch ? idMatch[1] : null, folders: [...byVod.keys()], qualities: Object.fromEntries(byVod), mp4Qualities: Object.fromEntries([...mp4ByVod].map(([k, v]) => [k, [...v]])), variants, tags,
+    });
+  }
 }
 
 // `existing`: the job made from an earlier copy of this playlist. A VOD that
@@ -80,6 +124,7 @@ export function rewritePlaylist(text, playlistUrl, auto, existing) {
   const lines = text.split('\n');
   let time = 0;
   let duration = 0;
+  let files = 0; // for the trace
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i].trim();
     if (line.startsWith('#EXTINF:')) { duration = parseFloat(line.slice(8)) || 0; continue; }
@@ -90,6 +135,7 @@ export function rewritePlaylist(text, playlistUrl, auto, existing) {
       continue;
     }
     if (!line || line[0] === '#') continue;
+    files++;
     const m = line.match(MUTED_RE);
     if (m) {
       const segNum = Number(m[2]);
@@ -135,8 +181,20 @@ export function rewritePlaylist(text, playlistUrl, auto, existing) {
       job.done = kept.filter((x) => x.source !== undefined).length;
       job.found = kept.filter((x) => x.source).length;
       log('info', `${jobName(job)}: Twitch changed the muted parts: ${removed} no longer muted, ${added.length} newly muted, ${kept.length} muted now`);
+      trace('playlist', job, `Twitch re-muted: ${removed} no longer muted, ${added.length} newly muted`, { noLongerMuted: removed, newlyMuted: ranges(added.map((x) => x.num)), mutedNow: kept.length });
       scheduleResult(job);
     }
+  }
+  if (tracing()) {
+    const tag = (name) => { const l = lines.find((x) => x.trim().startsWith(name)); return l ? l.trim().slice(name.length) : undefined; };
+    trace('playlist', job, `${existing ? 'quality playlist reloaded' : 'quality playlist read'}: ${job.dir}, ${files} files, ${job.segs.length} muted` + (added.length && existing ? `, ${added.length} new` : ''), {
+      url: playlistUrl, quality: job.dir, vodFolder: vodBase, vodId: job.vodId, live: job.live, endList: !job.live, files, durationSec: +time.toFixed(3),
+      targetDuration: tag('#EXT-X-TARGETDURATION:'), mediaSequence: tag('#EXT-X-MEDIA-SEQUENCE:'), playlistType: tag('#EXT-X-PLAYLIST-TYPE:'), version: tag('#EXT-X-VERSION:'),
+      container: job.mp4 ? 'fragmented MP4 (.mp4, CMAF)' : 'MPEG-TS (.ts)', initName: job.initName,
+      muted: job.segs.length, mutedSec: +job.segs.reduce((n, x) => n + x.duration, 0).toFixed(3), mutedParts: ranges(job.segs.map((x) => x.num)), newParts: existing ? ranges(added.map((x) => x.num)) : undefined,
+      example: job.segs[0] ? { num: job.segs[0].num, startSec: job.segs[0].start, durationSec: job.segs[0].duration, muted: job.segs[0].urls.muted, rewrittenTo: job.segs[0].urls['.ts'], unmutedBackup: job.segs[0].urls['-unmuted.ts'] } : null,
+      auto: !!auto,
+    });
   }
   if (!job.segs.length) return null;
   job.total = time;
@@ -175,6 +233,7 @@ export async function handleOther(input, init, url) {
   if (!res.ok) {
     // e.g. 403 for a sub-only VOD: another extension may answer instead.
     log('debug', `playlist request refused (${res.status}): ${url}`);
+    trace('playlist', null, `playlist request refused: HTTP ${res.status}`, { url, status: res.status, statusText: res.statusText });
     return res;
   }
   try {
@@ -206,12 +265,14 @@ export async function handleOther(input, init, url) {
         const files = text.split('\n').map((l) => l.trim()).filter((l) => l && l[0] !== '#');
         log('info', `playlist ${playlistUrl}: no muted part in it (${files.length} files, e.g. ${files.slice(0, 2).map(shortUrl).join(', ') || 'none'})`);
       }
+      trace('playlist', { vodKey: folderKey(vodBase) }, 'playlist without muted parts: served as it is', { url: playlistUrl, endList: text.includes('#EXT-X-ENDLIST'), files: (text.match(/#EXTINF/g) || []).length });
       switchVod(vodBase, null);
       return res;
     }
     if (RESTRICTED) {
       const muted = (text.match(/-muted\.(ts|mp4)/g) || []).length;
       if (!restrictedNoted.has(vodBase)) { restrictedNoted.add(vodBase); capSize(restrictedNoted); log('info', `VOD ${vodBase}: ${muted} muted parts not checked: Twitch only gives their original sound to www.twitch.tv, not to ${ORIGIN}`); }
+      trace('playlist', { vodKey: folderKey(vodBase) }, `restricted origin ${ORIGIN}: ${muted} muted parts left as they are`, { url: playlistUrl, origin: ORIGIN, muted });
       post({ type: 'restricted', vod: vodBase, muted, origin: ORIGIN });
       return res;
     }
@@ -233,6 +294,7 @@ export async function handleOther(input, init, url) {
   } catch (e) {
     if ((init && init.signal && init.signal.aborted) || (e && e.name === 'AbortError')) return res;
     log('error', `could not rewrite the playlist ${url}: this VOD plays muted as usual`, e);
+    trace('playlist', null, 'playlist rewrite failed', { url, error: e, stack: e && e.stack });
     return res;
   }
 }
