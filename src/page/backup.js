@@ -32,6 +32,7 @@ if (IS_PAGE) {
     // Dev version (popup/dev.html): the persistent log (store/dev-db.js).
     devLog: (limit, since) => callStore('devLogRead', [limit, since]),
     devTrace: (filter) => callStore('devLogQuery', [Object.assign({}, filter, { traces: true })]),
+    devRequests: (since) => callStore('devRequestCounts', [since]),
     devLogClear: () => callStore('devLogClear'),
   };
 }

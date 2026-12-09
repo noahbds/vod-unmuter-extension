@@ -139,4 +139,33 @@ export async function devLogQuery(f = {}) {
   })) || [];
 }
 
+// Request counts per VOD, from the request traces (stage 'request': the
+// check's, saving's and the player's, in every tab and worker, kept like the
+// rest of the dev log): { vodKey: { first, last, kinds: { kind: { status:
+// n } }, bytes, handed } }. (Each context's own counts, request-stats.js,
+// die with it: the player's worker, a closed auto-save tab.) A trace with
+// no VOD (its check already gone) is filed by its URL's folder.
+export async function devRequestCounts(since = 0) {
+  return (await run('readonly', (store, out) => {
+    const counts = {};
+    const cur = store.openCursor(null, 'prev');
+    cur.onsuccess = () => {
+      const c = cur.result;
+      if (!c || c.value.t < since) { out.value = counts; return; }
+      const l = c.value, d = l.data;
+      if (l.stage === 'request' && d && d.kind && d.status !== undefined) {
+        const key = l.vod || String(d.url || '').split('?')[0].split('/').slice(-3, -2)[0] || '?';
+        const s = counts[key] || (counts[key] = { first: l.t, last: l.t, kinds: {}, bytes: 0, handed: 0 });
+        const k = s.kinds[d.kind] || (s.kinds[d.kind] = {});
+        k[d.status] = (k[d.status] || 0) + 1;
+        s.bytes += Number(d.bytes) || 0;
+        if (d.bodyHandedToSaving) s.handed++;
+        s.first = Math.min(s.first, l.t);
+        s.last = Math.max(s.last, l.t);
+      }
+      c.continue();
+    };
+  })) || {};
+}
+
 export const devLogClear = () => run('readwrite', (store) => { store.clear(); }).then(() => true);

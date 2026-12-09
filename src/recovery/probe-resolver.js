@@ -101,14 +101,14 @@ export async function fetchPatient(limiter, url, init, kind = 'save') {
     try {
       const r = await realFetch.call(scope, url, init);
       countRequest(url, kind, r.status, r.ok ? bodySize(r) : 0);
-      if (tracing()) trace('request', aboutUrl(url), `${kind} GET ${r.status}${r.ok ? ` ${bodySize(r)} B` : ''} in ${msSince(t0)} ms: ${url}`, { kind, url, status: r.status, ms: msSince(t0), attempt: attempt + 1, headers: headersOf(r), part: numOf(url) });
+      if (tracing()) trace('request', aboutUrl(url), `${kind} GET ${r.status}${r.ok ? ` ${bodySize(r)} B` : ''} in ${msSince(t0)} ms: ${url}`, { kind, url, status: r.status, bytes: r.ok ? bodySize(r) : 0, ms: msSince(t0), attempt: attempt + 1, headers: headersOf(r), part: numOf(url) });
       if (!isBusy(r.status)) { limiter.calm(); return r; }
       last = r;
       try { r.body && r.body.cancel(); } catch (e) { /* ignore */ }
       if (attempt < 2) await backOff(limiter, r, attempt);
     } catch (e) {
       countRequest(url, kind, 'error');
-      trace('request', aboutUrl(url), `${kind} GET failed (network) after ${msSince(t0)} ms: ${url}`, { kind, url, error: e, ms: msSince(t0), attempt: attempt + 1, part: numOf(url) });
+      trace('request', aboutUrl(url), `${kind} GET failed (network) after ${msSince(t0)} ms: ${url}`, { kind, url, status: 'error', error: e, ms: msSince(t0), attempt: attempt + 1, part: numOf(url) });
       if (attempt < 2) await sleep(300 * (attempt + 1));
     }
   }
@@ -142,7 +142,7 @@ async function probeOnce(url, kind = 'check') {
       note.tries.push(r.status);
       if (tracing()) {
         trace('request', aboutUrl(url), `${kind} GET ${r.status} in ${Date.now() - t0} ms (${taken ? 'body handed to saving' : 'body aborted after the headers'}): ${url}`,
-          { kind, url, status: r.status, ms: Date.now() - t0, attempt: attempt + 1, headers: headersOf(r), bodyHandedToSaving: taken, part: numOf(url), method: 'GET + abort (HEAD fails CORS on Twitch\'s CDN)' });
+          { kind, url, status: r.status, bytes: taken ? bodySize(r) : 0, ms: Date.now() - t0, attempt: attempt + 1, headers: headersOf(r), bodyHandedToSaving: taken, part: numOf(url), method: 'GET + abort (HEAD fails CORS on Twitch\'s CDN)' });
       }
       if (isBusy(r.status)) {
         await backOff(limited, r, attempt);
@@ -153,7 +153,7 @@ async function probeOnce(url, kind = 'check') {
       if (isMiss(r.status)) { markMissing(url, jobOf(url)); return false; }
     } catch (e) {
       ctrl.abort(); countRequest(url, kind, 'error'); note.ms += Date.now() - t0; note.tries.push('network error'); /* network hiccup: retry */
-      trace('request', aboutUrl(url), `${kind} GET failed (network) after ${Date.now() - t0} ms, try ${attempt + 1} of 3: ${url}`, { kind, url, error: e, ms: Date.now() - t0, attempt: attempt + 1, part: numOf(url) });
+      trace('request', aboutUrl(url), `${kind} GET failed (network) after ${Date.now() - t0} ms, try ${attempt + 1} of 3: ${url}`, { kind, url, status: 'error', error: e, ms: Date.now() - t0, attempt: attempt + 1, part: numOf(url) });
     }
     await sleep(300 * (attempt + 1));
   }
@@ -164,7 +164,7 @@ async function probeOnce(url, kind = 'check') {
 }
 // For the trace: a file URL's quality folder and part number.
 const dirOf = (url) => { const p = String(url).split('?')[0].split('/'); return p[p.length - 2]; };
-const aboutUrl = (url) => { const j = jobOf(url); return j ? { vodKey: j.vodKey, dir: dirOf(url), num: numOf(url) } : null; };
+export const aboutUrl = (url) => { const j = jobOf(url); return j ? { vodKey: j.vodKey, dir: dirOf(url), num: numOf(url) } : null; };
 const numOf = (url) => { const m = /\/(\d+)(?:-muted|-unmuted)?\.(?:ts|mp4)(?:\?|$)/.exec(String(url)); return m ? +m[1] : undefined; };
 
 // urgent = the player is waiting for it: skip the background queue.

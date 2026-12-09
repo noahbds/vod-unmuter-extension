@@ -44,12 +44,14 @@ function describeRequests(s) {
   return kinds.map((k) => `${k} ${Object.entries(s.kinds[k]).map(([st, n]) => `${st}×${n}`).join(' ')}`).join(' · ') +
     (s.handed ? ` · ${s.handed} handed to saving` : '') + (s.bytes ? ` · ${(s.bytes / 1e6).toFixed(1)} MB` : '');
 }
-// "…/1700000000_berlu_123456_…/" -> "berlu"
-const folderName = (folder) => {
-  const last = String(folder).split('/').filter(Boolean).pop() || folder;
-  const parts = last.split('_');
-  return parts.length >= 4 ? `${parts.slice(1, -2).join('_')} (${last.slice(0, 10)}…)` : last;
-};
+// A VOD key ("<hash>_<channel>_<stream id>_<start, s>", Twitch's folder
+// name) as "channel · day · title": from the saved VOD when there is one.
+function vodLabel(key) {
+  const v = ((data.page && data.page.vods) || []).find((x) => x.vod === key);
+  if (v && (v.channel || v.title)) return [v.channel, v.streamedAt ? new Date(v.streamedAt).toLocaleDateString() : '', v.title].filter(Boolean).join(' · ');
+  const m = /^[0-9a-f]{20}_(.+)_\d+_(\d{10})$/.exec(String(key));
+  return m ? `${m[1]} · ${new Date(+m[2] * 1000).toLocaleDateString()}` : String(key);
+}
 
 // ---------------------------------------------------------------- load
 async function load() {
@@ -202,11 +204,14 @@ function renderVods() {
 // ---- requests
 function renderRequests() {
   const stats = (data.page && data.page.requests) || {};
-  const rows = Object.entries(stats).sort((a, b) => b[1].started - a[1].started);
+  const rows = Object.entries(stats).sort((a, b) => b[1].last - a[1].last);
+  const total = (s) => Object.values(s.kinds).reduce((n, k) => n + Object.values(k).reduce((a, b) => a + b, 0), 0);
   $('requests').replaceChildren(rows.length
-    ? el('table', null, el('thead', null, el('tr', null, ['VOD', 'Since', 'Requests'].map((t) => el('th', null, t)))),
-      el('tbody', null, rows.map(([folder, s]) => el('tr', null, el('td', { title: folder }, folderName(folder)), el('td', null, when(s.started)), el('td', { class: 'req' }, describeRequests(s))))))
-    : el('p', { class: 'muted' }, data.page ? 'No request made by that Twitch tab yet.' : 'Needs the Twitch page (see above).'));
+    ? el('table', null, el('thead', null, el('tr', null, ['VOD', 'First', 'Last', 'Total', 'Requests (kind status×count)'].map((t) => el('th', null, t)))),
+      el('tbody', null, rows.map(([key, s]) => el('tr', null,
+        el('td', { title: key }, vodLabel(key)), el('td', null, when(s.first)), el('td', null, when(s.last)), el('td', { class: 'num' }, total(s)),
+        el('td', { class: 'req' }, describeRequests(s))))))
+    : el('p', { class: 'muted' }, data.page ? 'No request recorded yet.' : 'Needs the Twitch page (see above).'));
 }
 
 // ---- trace

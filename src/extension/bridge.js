@@ -10,7 +10,7 @@ import { cleanSettings, DEFAULTS } from '../common/settings.js';
 import { BADGE_CSS, WHERE_CSS } from '../common/log-style.js';
 import { isTwitchLogin } from '../common/twitch.js';
 import {
-  ACTION_AUTOSAVE, ACTION_COMPRESS, ACTION_DIAG, ACTION_FOLLOWS, fromPage, PAGE_ADD_AUTO_CHANNEL, PAGE_APPLY_BACKUP_SETTINGS,
+  ACTION_AUTOSAVE, ACTION_COMPRESS, ACTION_DEVLOG, ACTION_DEVTRACE, ACTION_DIAG, ACTION_FOLLOWS, fromPage, PAGE_ADD_AUTO_CHANNEL, PAGE_APPLY_BACKUP_SETTINGS,
   PAGE_GET_SETTINGS, PAGE_SAVED_LIST, PAGE_STORAGE_REPLY, postToPage, VU_AUTO_CHECK_NOW, VU_AUTO_PING, VU_AUTOSAVE,
   VU_AUTOSAVE_DONE, VU_AUTOSAVE_FINISHED, VU_STORAGE,
 } from '../common/protocol.js';
@@ -100,8 +100,10 @@ function onExtensionMessage(msg, sender, sendResponse) {
 
   // Popup (through the background): saved audio.
   if (msg.vu === VU_STORAGE) {
-    askPage({ action: msg.action, vodKeys: msg.vodKeys, pinned: msg.pinned, quality: msg.quality },
-      msg.action === ACTION_DIAG ? 4000 : msg.action === ACTION_COMPRESS ? 5 * 60 * 1000 : msg.action === ACTION_FOLLOWS ? 60000 : 15000)
+    // (filter, limit, since: the Dev page's searches; without them the page
+    // answered every search with the newest lines, unfiltered.)
+    askPage({ action: msg.action, vodKeys: msg.vodKeys, pinned: msg.pinned, quality: msg.quality, filter: msg.filter, limit: msg.limit, since: msg.since },
+      msg.action === ACTION_DIAG ? 4000 : msg.action === ACTION_COMPRESS ? 5 * 60 * 1000 : msg.action === ACTION_FOLLOWS || msg.action === ACTION_DEVTRACE || msg.action === ACTION_DEVLOG ? 60000 : 15000)
       .then((reply) => { cacheSavedList(reply); sendResponse(reply); });
     return true; // answer asynchronously
   }

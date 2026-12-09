@@ -55,11 +55,12 @@ export function startPageBridge() {
     if (request.action === ACTION_DEVLOG || request.action === ACTION_DEVLOG_CLEAR) {
       if (!store) return { error: 'unavailable' };
       if (request.action === ACTION_DEVLOG_CLEAR) return { cleared: await store.devLogClear() };
-      const debug = window.__vodUnmuterDebug;
       return {
         lines: (await store.devLog(Math.min(Number(request.limit) || 20000, 40000), Number(request.since) || 0)) || [],
         vods: await store.list(),
-        requests: debug && debug.requestStats ? debug.requestStats() : null,
+        // From the persistent log: every tab's and worker's requests (this
+        // page's own counts, request-stats.js, miss the player's worker).
+        requests: store.devRequests ? await store.devRequests(0) : null,
       };
     }
     work({ type: 'menu', action: request.action });

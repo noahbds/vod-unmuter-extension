@@ -2,6 +2,13 @@
 
 ## 2.0.2 (in progress: not released yet)
 
+- **Dev page: the Trace filters and the Requests tab work.** The extension
+  passed only some fields on to the Twitch tab, so every Trace search
+  answered with the newest lines, unfiltered (and Export… read only its
+  first page of traces). The Requests tab showed the answering tab's own
+  counts, usually none: the player's requests are made in its worker. It
+  now counts from the dev log's request traces (every tab and worker, 7
+  days), the player's own requests included, with the first and last time.
 - **A separate dev version.** The build makes `dist/chrome-dev/`,
   `dist/firefox-dev/` and `…-dev.zip`: "Twitch VOD Unmuter (dev)", with the
   Dev page and its traces always on. The release builds no longer contain

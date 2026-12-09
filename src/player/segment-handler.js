@@ -10,7 +10,7 @@ import { adtsInfo, muxAdts, packetsToAdts, splitAdts } from '../media/adts-muxer
 import { adtsToMp4Audio, extractMp4Audio, mp4AudioToAdts, spliceMp4Audio } from '../media/fragmented-mp4.js';
 import { markMissing } from '../storage/gone-cache.js';
 import { loadRecord, loadSaved, recordToFrames } from '../storage/saved-audio.js';
-import { donorSources, donorUrlFor, loadInit, probe } from '../recovery/probe-resolver.js';
+import { aboutUrl, donorSources, donorUrlFor, loadInit, probe } from '../recovery/probe-resolver.js';
 import { jobOf, jobs, noteActivity } from '../recovery/recovery-state.js';
 import { scheduleResult } from '../recovery/ui-report.js';
 import { retryUnknown } from '../recovery/scan-scheduler.js';
@@ -31,10 +31,21 @@ export const canSaveFetched = (seg) =>
 // Downloads the muted segment and puts `audio` into it (MP4 VOD: `ownInit`
 // is the init file of the quality being watched).
 // A request to Twitch for the player, counted (request-stats.js).
+// Traced too (stage 'request', like the check's and saving's requests):
+// the Dev page's Requests tab counts from those.
 function playFetch(url, input, init) {
+  const t0 = Date.now();
   return realFetch.call(scope, requestFor(url, input), init).then(
-    (r) => { countRequest(url, 'play', r.status, r.ok ? bodySize(r) : 0); return r; },
-    (e) => { countRequest(url, 'play', 'error'); throw e; });
+    (r) => {
+      countRequest(url, 'play', r.status, r.ok ? bodySize(r) : 0);
+      if (tracing()) trace('request', aboutUrl(url), `play GET ${r.status}${r.ok ? ` ${bodySize(r)} B` : ''} in ${Date.now() - t0} ms: ${url}`, { kind: 'play', url, status: r.status, bytes: r.ok ? bodySize(r) : 0, ms: Date.now() - t0, headers: headersOf(r) });
+      return r;
+    },
+    (e) => {
+      countRequest(url, 'play', 'error');
+      trace('request', aboutUrl(url), `play GET failed (network or aborted by the player) after ${Date.now() - t0} ms: ${url}`, { kind: 'play', url, status: 'error', error: e, ms: Date.now() - t0 });
+      throw e;
+    });
 }
 
 // `ev` (dev version's trace): gets the muted file's download and the
