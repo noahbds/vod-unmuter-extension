@@ -30,7 +30,11 @@ async function send() {
   // Dev version (temporary or unpacked install, noted by background.js).
   let dev = false;
   try { dev = !!(await api.storage.local.get({ devInstall: false })).devInstall; } catch (e) { /* ignore */ }
-  postToPage(window, { settings: Object.assign({}, settings, { version, followedLogins, dev }) });
+  // The WebAssembly AAC encoder's address (media/aac-wasm.js): the page
+  // can't know the extension's.
+  let aacEncoderUrl = null;
+  try { aacEncoderUrl = api.runtime.getURL('src/aac-encoder.js'); } catch (e) { /* ignore */ }
+  postToPage(window, { settings: Object.assign({}, settings, { version, followedLogins, dev, aacEncoderUrl }) });
 }
 
 // The counter's panel offers to auto-save the channel of a VOD whose

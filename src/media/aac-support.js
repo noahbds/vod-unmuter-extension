@@ -1,6 +1,6 @@
 // Hook module (page and player worker): see src/hook/core.js.
 //
-// Can this browser make AAC at all? (Firefox can't.) Told to the UI, so it
+// Can this browser make AAC at all? (Firefox: with the WebAssembly encoder.) Told to the UI, so it
 // doesn't promise compressed saves that won't happen. (Compressing itself
 // happens in the storage worker: src/store/compress-db.js.)
 import { canEncodeAac } from './aac-config.js';

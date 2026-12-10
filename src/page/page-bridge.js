@@ -4,6 +4,8 @@ import {
   ACTION_AUTOSAVE, ACTION_COMPRESS, ACTION_DELETE, ACTION_DEVLOG, ACTION_DEVTRACE, ACTION_DEVLOG_CLEAR, ACTION_DIAG, ACTION_FOLLOWS, ACTION_LIST, ACTION_PIN, CHANNEL,
   fromBridge, PAGE_GET_SETTINGS, PAGE_STORAGE_REPLY, postToBridge, WORK_EVENT,
 } from '../common/protocol.js';
+import { callStore } from '../storage/client.js';
+import { RESTRICTED } from '../shared/state.js';
 
 // 3) Talk to the extension (bridge.js, isolated world): settings go to every
 //    hook instance and the UI; the popup's saved-audio requests and
@@ -88,6 +90,10 @@ export function startPageBridge() {
     if (!fromBridge(ev, window)) return;
     if (ev.data.work) work(ev.data.work);
     if (ev.data.settings) {
+      // The storage worker's WebAssembly AAC encoder (media/aac-wasm.js),
+      // for browsers whose WebCodecs can't encode AAC.
+      const url = ev.data.settings.aacEncoderUrl;
+      if (url && !RESTRICTED && (!lastSettings || lastSettings.aacEncoderUrl !== url)) callStore('setAacEncoder', [url]).catch(() => {});
       lastSettings = ev.data.settings;
       if (relay) relay.postMessage({ type: 'settings', settings: lastSettings });
     }

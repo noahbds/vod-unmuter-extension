@@ -24,7 +24,7 @@ FEATURES
 • Green seek bar: unmuted parts in green, still-muted parts in red. Hover one to see its time, where its sound comes from, whether it's saved, and why it's still muted if it is.
 • Clear explanations: the counter's panel says why a VOD isn't fully unmuted (e.g. "Twitch deleted the original sound: the stream ended 3 days ago") and offers to auto-save that channel's next VODs.
 • Fast: an estimate within seconds, then every muted part is checked. VODs whose sound Twitch deleted long ago are recognized in seconds, and opening a VOD again is almost instant.
-• Save audio for later: keeps the sound of muted parts on your computer, compressed in Chrome, Edge and Brave (about 0.75 MB per muted minute; Firefox keeps it lossless, 1.1 to 2.4 MB), with a storage limit and automatic deletion after the delay you choose. Save the whole VOD, or only the parts ahead of where you are (handy when you resume a stream you watched live).
+• Save audio for later: keeps the sound of muted parts on your computer, compressed to about 0.75 MB per muted minute, with a storage limit and automatic deletion after the delay you choose. Save the whole VOD, or only the parts ahead of where you are (handy when you resume a stream you watched live).
 • Saved audio in the menu: grouped by channel, pin the VODs to keep forever, export one VOD to a file.
 • Auto-save channels: add your favorite channels, or turn on "Channels I follow", and their new VODs (and live streams) are saved without you opening them. Optional notifications when it's done.
 • Backups: export your saved audio to a file and import it again, in the same browser or another one.
@@ -43,9 +43,6 @@ Twitch deletes the original sound of muted parts 13 to 32 hours after a stream e
 
 Does it work with subscriber-only VODs?
 Yes, when you're logged in to Twitch with a subscribed account.
-
-Why does saving use more space in Firefox?
-Firefox can't compress audio to AAC, so saves stay lossless there (about 1.1 to 2.4 MB per muted minute instead of 0.75).
 
 Why doesn't it work on embedded players or the mobile site?
 Twitch only gives the original sound to www.twitch.tv. The counter offers to open the VOD there.
@@ -157,7 +154,7 @@ Restores the sound in muted parts of Twitch VODs, using Twitch's original audio 
 
 **Keep the sound for later**
 
-* **Save audio:** the whole VOD, or only the parts ahead of where you are (handy to resume a stream you watched live). Storage limit and automatic cleanup. In Firefox, saved audio stays lossless (1.1 to 2.4 MB per muted minute).
+* **Save audio:** the whole VOD, or only the parts ahead of where you are (handy to resume a stream you watched live). Storage limit and automatic cleanup.
 * **Auto-save channels:** new VODs of the channels you choose (or of every channel you follow) are saved in the background, even if you don't open them. Optional notifications.
 * **Saved audio list:** grouped by channel, pin the VODs to keep, export to a file and import it in another browser.
 
@@ -186,7 +183,7 @@ Restores the sound in muted parts of Twitch VODs, using Twitch's original audio 
 ### Notes aux testeurs (reviewer notes)
 
 ```
-Every script is bundled with esbuild (unminified, names kept; comments are removed) from the ES modules under src/ and popup/: src/hook.js (entry src/hook/page-entry.js), src/ui.js (src/ui/entry.js), src/background.js (src/extension/background.js), src/bridge.js (src/extension/bridge.js), popup/popup.js and popup/welcome.js. HTML, CSS, icons and LICENSE are copied as they are. The source code is attached (twitch-vod-unmuter-source-<version>.zip). To rebuild with Node 22+: npm ci && node build.mjs, which gives the same files in dist/firefox. Source repository: https://github.com/noahbds/vod-unmuter-extension
+Every script is bundled with esbuild (unminified, names kept; comments are removed) from the ES modules under src/ and popup/: src/hook.js (entry src/hook/page-entry.js), src/ui.js (src/ui/entry.js), src/background.js (src/extension/background.js), src/bridge.js (src/extension/bridge.js), popup/popup.js and popup/welcome.js. HTML, CSS, icons and LICENSE are copied as they are. One third-party file is copied unchanged from npm: src/aac-encoder.js is node_modules/@mediabunny/aac-encoder/dist/bundles/mediabunny-aac-encoder.worker.js (version 1.66.6, pinned in package-lock.json; source: https://github.com/Vanilagy/mediabunny/tree/main/packages/aac-encoder). It's FFmpeg's AAC encoder built to WebAssembly (MPL-2.0; FFmpeg LGPL-2.1, licenses in licenses/aac-encoder/), used only to compress saved audio, because Firefox's WebCodecs has no AAC encoder. It's web-accessible for www.twitch.tv only: the extension's storage worker on twitch.tv fetches it and runs it in a worker of its own. The source code is attached (twitch-vod-unmuter-source-<version>.zip). To rebuild with Node 22+: npm ci && node build.mjs, which gives the same files in dist/firefox. Source repository: https://github.com/noahbds/vod-unmuter-extension
 
 How to test (no Twitch account needed):
 1. Open a Twitch VOD that ended less than ~10 hours ago and has muted parts (red marks on the seek bar). Muted parts play with sound; a counter "restored / muted" appears next to the player's settings button.

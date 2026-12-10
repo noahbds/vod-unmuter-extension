@@ -22,7 +22,7 @@ export function scheduleCompress(job) {
 }
 
 // What a run can do: AAC at the chosen quality, where the browser can make
-// AAC (Firefox can't: media/aac-support.js); otherwise (and for "Original")
+// AAC (media/aac-support.js: Firefox too, with the WebAssembly encoder); otherwise (and for "Original")
 // only 1.x's older formats packed losslessly.
 const targetKbps = () => (aacSupported === false ? 0 : KBPS[settings.saveQuality] || 0);
 

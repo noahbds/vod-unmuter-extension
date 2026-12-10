@@ -1,7 +1,8 @@
 // Shared by the hook and the popup. No state.
 //
 // Which AAC encoder settings this browser's WebCodecs accepts. Firefox has no
-// AAC encoder: there, saved audio stays lossless.
+// AAC encoder: there, the storage worker uses FFmpeg's, built to WebAssembly
+// (media/aac-wasm.js), and WebCodecs only decodes.
 import { scope } from '../shared/scope.js';
 
 // Bitrates of the "High" and "Small" saved qualities ("Original" = lossless).
@@ -22,5 +23,12 @@ export async function pickAacConfig(sampleRate, channels, kbps) {
   return null;
 }
 
-// Can this browser make AAC at all?
-export const canEncodeAac = async () => !!(await pickAacConfig(48000, 2, 96));
+// Can this browser make AAC at all? With WebCodecs, or with the WebAssembly
+// encoder, which needs WebCodecs to decode AAC (compressing decodes first).
+export async function canEncodeAac() {
+  if (await pickAacConfig(48000, 2, 96)) return true;
+  if (typeof WebAssembly !== 'object' || typeof scope.AudioDecoder !== 'function') return false;
+  try {
+    return !!(await scope.AudioDecoder.isConfigSupported({ codec: 'mp4a.40.2', sampleRate: 48000, numberOfChannels: 2 })).supported;
+  } catch (e) { return false; }
+}

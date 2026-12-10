@@ -206,7 +206,8 @@ Saving happens in two steps, so it never slows down what you're watching:
    (deflate, about −13% to −20%).
 2. **In the background, a few seconds later:** with *High* or *Small* quality,
    it's re-encoded to a lower bitrate with the browser's own AAC encoder
-   (WebCodecs).
+   (WebCodecs). Firefox has none: there it's FFmpeg's AAC encoder, built to
+   WebAssembly (see [below](#aac-in-firefox)), and only used for this.
 
 | Saved quality | Size per muted minute | Notes |
 |---|---|---|
@@ -216,15 +217,27 @@ Saving happens in two steps, so it never slows down what you're watching:
 
 Re-encoding is seamless: AAC encoders add about 44 ms of silence at the start
 of every encode, which would leave a gap every 10 seconds. The extension
-encodes each segment with the end of the previous one in front of it and cuts
-exactly at the segment's start. The encoder's delay is measured on your machine
-the first time. Tested result: the restored sound is in sync to the sample,
-with no dip at the joins.
+encodes each segment with the end of the previous one in front of it and the
+start of the next one behind it (AAC frames overlap: a segment's last frame
+also carries the next one's start), and cuts exactly at the segment's start
+and end. The encoder's delay is measured on your machine the first time.
+Tested result: the restored sound is in sync to the sample, with no dip at the
+joins (between two compressed parts: 37–40 dB signal-to-noise at 96 kbps in
+Firefox, 21–26 dB in Chrome).
 
-**Firefox can't encode AAC**, so there saved audio always stays in lossless
-*Original* quality (1.1–2.4 MB per muted minute, 2–3× more than *High*): plan
-a bigger storage limit. The popup and the counter's panel say so. Older uncompressed saves are compressed the next
-time you open that VOD.
+Older uncompressed saves are compressed the next time you open that VOD.
+
+#### AAC in Firefox
+
+Firefox's WebCodecs decodes AAC but can't encode it. There, compressing uses
+FFmpeg's AAC encoder built to WebAssembly, from
+[@mediabunny/aac-encoder](https://www.npmjs.com/package/@mediabunny/aac-encoder)
+(MPL-2.0; FFmpeg is LGPL-2.1: licenses in `licenses/aac-encoder/`). Its file,
+`src/aac-encoder.js` (0.9 MB), is shipped unchanged and only loaded the first
+time something is compressed, in a worker of its own that stops when
+compressing is over. Speed: 30 seconds of stereo in about 0.5 s. A browser
+with neither (no WebCodecs AAC decoder) keeps saves lossless (*Original*,
+1.1–2.4 MB per muted minute), and the popup says so.
 
 ### Storage limit
 
@@ -277,8 +290,7 @@ file* in the counter's panel) opens a page on twitch.tv where you can:
   (Chrome ↔ Firefox works). Segments already saved are kept as they are.
   Imported VODs count as saved on the import day for *Delete saved audio
   after*. VODs open in other tabs use the imported sound right away.
-- **Compress lossless saves:** re-encode them to your *Saved quality*
-  (Chrome; Firefox has no AAC encoder).
+- **Compress lossless saves:** re-encode them to your *Saved quality*.
 
 The page is `https://www.twitch.tv/robots.txt#vod-unmuter-backup`: it has to be
 on twitch.tv because that's where the audio is stored.
@@ -568,7 +580,8 @@ src/hook/              Bundle entries of src/hook.js, which runs in the page
                        worker-entry.js (the worker's copy), page-entry.js
   shared/              constants, shared state, logging, scope (window/self)
   media/               MPEG-TS (find, extract, splice audio), ADTS <-> TS,
-                       compression (deflate, AAC re-encoding with WebCodecs)
+                       compression (deflate, AAC re-encoding with WebCodecs,
+                       or WebAssembly where it can't: aac-wasm.js)
   storage/             the hook's side of saved audio and the deleted-files
                        cache (asks src/store/)
 src/store/             The storage worker: a worker each Twitch page starts
@@ -589,6 +602,9 @@ src/common/            Shared by every part: settings defaults, Twitch API,
 popup/                 Settings, saved-audio manager, first-run page, shared
                        channel input helper
 icons/                 Extension icons (16, 32, 48, 128 px)
+licenses/              Built in: licenses of the WebAssembly AAC encoder
+                       (build.mjs ships its worker build unchanged, from
+                       node_modules, as src/aac-encoder.js)
 art/                   Logo sources (SVG), 512 px logo, store images (1280x800,
                        440x280); original-*: alternative logo without Twitch's shape
 ```

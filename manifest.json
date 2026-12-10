@@ -34,6 +34,16 @@
     "https://player.twitch.tv/*",
     "https://gql.twitch.tv/*"
   ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "src/aac-encoder.js"
+      ],
+      "matches": [
+        "https://www.twitch.tv/*"
+      ]
+    }
+  ],
   "content_scripts": [
     {
       "matches": [

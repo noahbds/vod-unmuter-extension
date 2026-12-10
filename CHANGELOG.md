@@ -2,6 +2,25 @@
 
 ## 2.0.2 (in progress: not released yet)
 
+- **Firefox compresses saved audio.** Firefox's WebCodecs can decode AAC
+  but not encode it, so saves stayed lossless there (1.1 to 2.4 MB per
+  muted minute instead of 0.75 with *High*). Compressing now uses FFmpeg's
+  AAC encoder built to WebAssembly (@mediabunny/aac-encoder, MPL-2.0;
+  FFmpeg: LGPL-2.1) where WebCodecs has none. It's shipped unchanged as
+  `src/aac-encoder.js` (0.9 MB, a web-accessible file for www.twitch.tv:
+  the storage worker fetches it), loaded only the first time something is
+  compressed, in a worker of its own that stops 30 s after. Measured in
+  Firefox 161: 30 seconds of stereo compressed in about 0.5 s.
+- **No more dropout at each join between compressed parts.** AAC frames
+  overlap: a part's last frame also carries the start of the next one.
+  Each part was encoded with silence after it, so every part following a
+  compressed part started with a dropout of about 10 ms (measured: Chrome's
+  encoder and FFmpeg's alike; a tick every 10 seconds in a compressed muted
+  stretch). Each part is now encoded with the start of the next saved part
+  behind it, and with two more frames of lead in front (FFmpeg's encoder
+  takes the silence before an encode for an onset and changes its first
+  windows). The worst 5 ms at a join, against the original: 0 dB before;
+  now 37 to 40 dB at 96 kbps (Firefox) and 21 to 26 dB (Chrome).
 - **Auto-save reaches VODs up to a week old.** Twitch deletes muted parts'
   originals within about a day, but sometimes keeps its "-unmuted" backups
   longer: a VOD 38 hours old still had all 756. Auto-save only looked at
@@ -37,10 +56,11 @@
 - **Compressing only when it can change something.** After saving, each
   VOD's saved parts were read again by a compression run, twice when
   auto-save saved it (saving's end and auto-save both asked), even with
-  nothing new to compress: with the "Original" saved quality, and in
-  Firefox, which has no AAC encoder, a run can at most repack 1.x's older
+  nothing new to compress: with the "Original" saved quality, and in a
+  browser with no AAC encoder, a run can at most repack 1.x's older
   formats. A run now happens only when parts were saved since the last one
-  or the saved quality changed, and Firefox asks for no AAC.
+  or the saved quality changed, and a browser with no AAC encoder asks for
+  no AAC.
 - **Dev page: the Trace filters and the Requests tab work.** The extension
   passed only some fields on to the Twitch tab, so every Trace search
   answered with the newest lines, unfiltered (and Export… read only its
