@@ -14,6 +14,7 @@ import { dropBehind, maybeSaveAll } from '../recovery/save-jobs.js';
 import { compressJob } from '../recovery/compress-jobs.js';
 
 // ------------------------------------------------------------ messages
+let settingsLoaded = false; // the first 'settings' message has arrived
 if (channel) {
   channel.addEventListener('message', async (ev) => {
     const m = ev.data;
@@ -38,7 +39,15 @@ if (channel) {
     if (m.type === 'settings' && m.settings) {
       const before = updateSettings(m.settings);
       const changed = Object.keys(settings).filter((k) => k in before && JSON.stringify(settings[k]) !== JSON.stringify(before[k]));
-      if (changed.length) log('debug', `settings: ${changed.map((k) => `${k} ${JSON.stringify(before[k])} → ${JSON.stringify(settings[k])}`).join(', ')}`);
+      // The first message loads the saved settings over the defaults: that
+      // is no change by the user, so it is logged as what was loaded.
+      const show = JSON.stringify;
+      if (changed.length) {
+        log('debug', settingsLoaded
+          ? `settings changed: ${changed.map((k) => `${k} ${show(before[k])} → ${show(settings[k])}`).join(', ')}`
+          : `settings loaded: ${changed.map((k) => `${k} ${show(settings[k])} (default ${show(before[k])})`).join(', ')}`);
+      }
+      settingsLoaded = true;
       if (IS_PAGE) expireSaved(Number(settings.keepDays) || 0).catch(() => {});
       for (const job of jobs) {
         if (settings.saveAudio && !before.saveAudio) job.savedAll = false;
