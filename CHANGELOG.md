@@ -2,6 +2,16 @@
 
 ## 2.0.2 (in progress: not released yet)
 
+- **Auto-save right after a stream ends.** Twitch mutes a VOD a few
+  minutes after its stream ends (never while it's live, in every case
+  measured), and deletes some muted parts' originals from minutes to hours
+  later: VODs checked by the 20-minute run 1.5 hours after their end had
+  lost every muted part. While an auto-save channel is live, and for 3
+  hours after its stream ends, Twitch's API is now asked every 2 minutes
+  how much of the VOD is muted (one small request for all of them, no
+  Twitch tab), and new muting starts an auto-save run at once. Measured on
+  a real VOD: muted 2–4 minutes after the end, saved 15 seconds later, all
+  126 parts. (The README said Twitch mutes streams while live: it doesn't.)
 - **Compressing only when it can change something.** After saving, each
   VOD's saved parts were read again by a compression run, twice when
   auto-save saved it (saving's end and auto-save both asked), even with

@@ -6,7 +6,9 @@
 // (Twitch deletes the originals within about a day), ask a twitch.tv tab to
 // save its muted parts: an open one, or our own background one
 // (twitch.tv/robots.txt, shown as a VOD Unmuter page: ui/work-page.js), closed
-// when done.
+// when done. And right after a stream ends: Twitch mutes a VOD minutes after
+// its end, so while a channel is live and for 3 hours after, Twitch's API is
+// asked every 2 minutes, and new muting starts a run at once (end-watch.js).
 //
 // The saving itself happens in the page (hook.js), because saved audio lives
 // in twitch.tv's browser storage and subscriber-only VODs need the viewer's
@@ -15,11 +17,13 @@
 // Its parts: state.js (logging, saved state), twitch-vods.js (which VODs to
 // save), tabs.js (where to run), results.js (results, badge, notifications),
 // menu-relay.js (the popup's saved-audio requests, sent to a Twitch page),
-// followed.js (the channels the viewer follows).
+// followed.js (the channels the viewer follows), end-watch.js (streams live
+// or just ended).
 // Every event listener is registered here, when the worker starts.
 import { DEFAULTS } from '../common/settings.js';
 import { api, log, session, updateState } from './state.js';
 import { findWork } from './twitch-vods.js';
+import { endWatchTick, WATCH_ALARM, WATCH_EVERY_MINUTES } from './end-watch.js';
 import { closeOwnTabLater, isTabStillBusy, onCloseAlarm, pickTab, sendTo, tabClosed } from './tabs.js';
 import { recordResult, refreshBadge } from './results.js';
 import { askTwitchTab } from './menu-relay.js';
@@ -31,8 +35,12 @@ const EVERY_MINUTES = 20;
 const BUSY_MINUTES = 45;      // safety: forget a run that never reported back
 
 // ------------------------------------------------------------------ schedule
+// The 20-minute run, and the look at streams live or just ended
+// (end-watch.js). Created at install and browser start only: re-creating an
+// alarm each time the worker wakes would push it back.
 function schedule() {
   api.alarms.create(ALARM, { periodInMinutes: EVERY_MINUTES, delayInMinutes: 1 });
+  api.alarms.create(WATCH_ALARM, { periodInMinutes: WATCH_EVERY_MINUTES, delayInMinutes: 1 });
 }
 api.runtime.onInstalled.addListener((details) => {
   schedule();
@@ -41,7 +49,10 @@ api.runtime.onInstalled.addListener((details) => {
   if (details && details.reason === 'install') api.tabs.create({ url: api.runtime.getURL('popup/welcome.html') }).catch(() => {});
 });
 api.runtime.onStartup.addListener(schedule);
-api.alarms.onAlarm.addListener((alarm) => { if (alarm.name === ALARM) check(false); });
+api.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === ALARM) check(false, 'alarm');
+  if (alarm.name === WATCH_ALARM) endWatchTick(() => check(false, 'end-watch'));
+});
 api.alarms.onAlarm.addListener(onCloseAlarm);
 
 // ------------------------------------------------------------------ check
@@ -50,20 +61,30 @@ api.alarms.onAlarm.addListener(onCloseAlarm);
 // same VOD and sent it twice to the same tab, which refused the second
 // ("still busy"). Now an alarm during a run is covered by that run, and a
 // "check now" during a run makes one more run right after it (however
-// many were asked meanwhile).
+// many were asked meanwhile). A run for new muting (end-watch.js) waits
+// for the current one too, since that one may have started before it.
 let running = null;
 let queued = null;
-function check(force) {
+let queuedForce = false, queuedKind = 'asked'; // the queued run: forced if any of its askers was
+function check(force, kind = force ? 'asked' : 'alarm') {
   if (!running) {
-    running = checkRun(force).finally(() => { running = null; });
+    running = checkRun(force, kind).finally(() => { running = null; });
     return running;
   }
-  if (!force) return running;
-  if (!queued) queued = running.catch(() => {}).then(() => { queued = null; return check(true); });
+  if (!force && kind !== 'end-watch') return running;
+  if (force && !queuedForce) { queuedForce = true; queuedKind = kind; }
+  if (!queuedForce) queuedKind = kind;
+  if (!queued) {
+    queued = running.catch(() => {}).then(() => {
+      const f = queuedForce, k = queuedKind;
+      queued = null; queuedForce = false;
+      return check(f, k);
+    });
+  }
   return queued;
 }
 
-async function checkRun(force) {
+async function checkRun(force, kind) {
   const settings = await api.storage.sync.get(DEFAULTS);
   if (!settings.saveAudio || (!settings.autoChannels.length && !settings.autoFollowed)) {
     if (force) log('info', `auto-save: nothing to do: ${!settings.saveAudio ? 'saving is off in the menu' : 'no channel in the auto-save list'}`);
@@ -103,7 +124,7 @@ async function checkRun(force) {
     log('info', 'auto-save: nothing to do: no channel in the auto-save list' + (followed ? ' and no followed channel known' : ''));
     return { ok: true, work: 0 };
   }
-  log('info', `auto-save run (${force ? 'asked now' : `every ${EVERY_MINUTES} min`}): looking at ${channels.length} channel(s)` +
+  log('info', `auto-save run (${force ? 'asked now' : kind === 'end-watch' ? 'a stream just ended: new muting' : `every ${EVERY_MINUTES} min`}): looking at ${channels.length} channel(s)` +
     (followed ? ` (${settings.autoChannels.length} added by hand, ${(followed.logins || []).length} followed)` : '') +
     `: ${channels.length > 30 ? channels.slice(0, 30).join(', ') + ', …' : channels.join(', ')}`);
 

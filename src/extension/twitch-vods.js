@@ -5,15 +5,15 @@ import { hoursAgo, log } from './state.js';
 
 const WINDOW_HOURS = 36;      // after this, Twitch has deleted the originals
 const RETRY_MINUTES = 15;     // don't redo a VOD more often than this
-// A stream still live: Twitch keeps a muted part's original for about a day,
-// so every 2 hours is enough (and then once right after it ends). Checking
+// A stream still live: Twitch mutes it only after it ends (end-watch.js
+// then starts a run within minutes), so every 2 hours is enough. Checking
 // every run would open the Twitch tab every 20 minutes whenever one of the
 // channels is live, which with "Channels I follow" is nearly always.
 const LIVE_EVERY_MINUTES = 120;
 export const MUTE_LATE_HOURS = 12; // Twitch can still mute parts this long after a stream (results.js too)
 
 // Seconds of the VOD Twitch has muted, or null when Twitch didn't say.
-function mutedSecondsOf(v) {
+export function mutedSecondsOf(v) {
   const conn = v && v.muteInfo ? v.muteInfo.mutedSegmentConnection : undefined;
   if (conn === undefined) return null;
   return ((conn && conn.nodes) || []).reduce((sum, n) => sum + (Number(n && n.duration) || 0), 0);
