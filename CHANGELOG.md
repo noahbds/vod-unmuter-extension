@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.0.2 (in progress: not released yet)
+## 2.1.0 (in progress: not released yet)
 
 - **Firefox compresses saved audio.** Firefox's WebCodecs can decode AAC
   but not encode it, so saves stayed lossless there (1.1 to 2.4 MB per
