@@ -195,9 +195,30 @@ Why some code looks unusual:
 - It fetches Twitch's own files (playlists and 10-second video segments from Twitch's CDN) to find the original, unmuted audio, and splices that audio into the muted segments (MPEG-TS packets, in JavaScript).
 - gql.twitch.tv is called with Twitch's public web client id (the one twitch.tv itself uses) to list recent VODs of the channels the user adds to auto-save, and how much of each is muted. With "Channels I follow" on, the list of followed channels is read from gql.twitch.tv in the twitch.tv page, with the user's login, like Twitch's own site. For subscriber-only VODs, the user's Twitch "auth-token" cookie is read in the twitch.tv page and sent only to gql.twitch.tv to get a playback token, exactly like Twitch's player.
 - Auto-save, and the menu's saved-audio list when no Twitch tab is open, may open https://www.twitch.tv/robots.txt#vod-unmuter-work in a background tab (and close it when done), because Twitch only serves the original files to www.twitch.tv pages and saved audio is in twitch.tv's storage. The extension replaces that page's text with its own status page (what it's saving, progress, why the tab is open).
-- Saved audio lives in twitch.tv's IndexedDB (so it survives removing the extension). The page script starts a small worker from a Blob (src/store/worker-entry.js, bundled into src/hook.js as a string) that owns that database and re-encodes saved audio to AAC with WebCodecs, so neither the page nor Twitch's video player worker is slowed down by it. The page talks to it over a MessageChannel.
+- Saved audio lives in twitch.tv's IndexedDB (so it survives removing the extension). The page script starts a small worker from a Blob (src/store/worker-entry.js, bundled into src/hook.js as a string) that owns that database and re-encodes saved audio to AAC with WebCodecs (in Firefox, which can't encode AAC, with the WebAssembly encoder above, which this worker starts as a worker of its own from src/aac-encoder.js), so neither the page nor Twitch's video player worker is slowed down by it. The page talks to it over a MessageChannel.
 - Optional compatibility with the TwitchNoSub extension (subscriber-only VODs): if TwitchNoSub left the address of its own player patch in twitch.tv's localStorage (key tns_internal_patch_url), auto-save loads that file, and only that file (an extension URL ending in src/patch_amazonworker.js), with importScripts in a small worker. It is code from another installed extension, never from the web.
 - No remote code, no eval, no analytics. Data stays in the browser (see the privacy policy).
+```
+
+### Release notes for version 2.1.0
+
+```
+Auto-save:
+• Saves right after a stream ends. Twitch mutes a VOD a few minutes after the stream, and sometimes deletes the sound soon after: auto-save now notices within 2 minutes instead of 20.
+• Also checks VODs up to a week old, since Twitch sometimes keeps the sound longer than a day.
+• The background Twitch tab no longer stays open after it's done.
+• Adding several channels at once no longer makes runs trip over each other.
+
+Saving:
+• Downloads much less: each part comes from the smallest quality that still has it (a VOD that needed 1.5 GB of downloads now needs a fraction of that).
+• No longer gives up when Twitch is busy.
+
+Saved audio:
+• Firefox now compresses saved audio too ("High" and "Small" quality: about 0.75 MB per muted minute instead of 1.1 to 2.4).
+• Compressed audio no longer has a tiny gap between parts, or at the end of each muted stretch.
+
+Fixes:
+• Watching a live channel no longer adds a fake quality to the VOD's list.
 ```
 
 ### Release notes for version 2.0.0
