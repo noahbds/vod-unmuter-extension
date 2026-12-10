@@ -5,8 +5,9 @@
 // seamless join, was saved with its first part (`lead`, see
 // recovery/save-jobs.js).
 //
-// Each part is re-encoded with the end of the part before it in front, then
-// cut exactly at its own start (see media/aac-encode.js reencode).
+// Each part is re-encoded with the end of the part before it in front and
+// the start of the part after it behind (when saved), then cut exactly at
+// its own start and end (see media/aac-encode.js reencode).
 import { log } from './log.js';
 import { audioRange, idb } from './db.js';
 import { listSaved, loadRecord, putRecord, savedChanged } from './saved-db.js';
@@ -16,6 +17,8 @@ import { inflate } from '../media/deflate.js';
 import { currentRecord, recBytes } from '../storage/records.js';
 
 const LEAD_FRAMES = 8;
+// Of the next saved part, encoded after each part (see reencode's nextHead).
+const NEXT_FRAMES = 3;
 
 // The ADTS frames of a record in a current format ("adts" or "aac").
 async function framesOf(rec) {
@@ -53,10 +56,12 @@ async function compressOne(vod, kbps, onProgress) {
   const numSet = new Set(nums);
   const count = { aac: 0, lossless: 0, already: 0, kept: 0, failed: 0 };
   let freed = 0, info = null, prev = { num: null, frames: null }, done = 0;
+  let ahead = null; // { num, rec }: the next part, already read for its start
   for (const num of nums) {
     done++;
     if (onProgress && (done % 5 === 0 || done === nums.length)) onProgress(done, nums.length);
-    const rec = await loadRecord(vod, num);
+    const rec = ahead && ahead.num === num ? ahead.rec : await loadRecord(vod, num);
+    ahead = null;
     if (!rec) continue;
     if (kbps && rec.fmt === 'aac' && (!rec.kbps || rec.kbps <= kbps)) { count.already++; prev = { num: null, frames: null }; continue; }
     const current = await currentRecord(rec); // 1.x's formats: lossless "adts" first
@@ -70,10 +75,16 @@ async function compressOne(vod, kbps, onProgress) {
         if (prev.num === num - 1 && prev.frames) lead = prev.frames.slice(-LEAD_FRAMES);
         else if (numSet.has(num - 1)) lead = (await framesOf(await currentRecord(await loadRecord(vod, num - 1)))).slice(-LEAD_FRAMES);
         else if (rec.lead) lead = splitAdts(rec.lead).slice(-LEAD_FRAMES);
-        const pcm = await decodeFrames(lead.concat(frames), audioInfo);
-        const skip = lead.length * 1024;
+        let after = [];
+        if (numSet.has(num + 1)) {
+          ahead = { num: num + 1, rec: await loadRecord(vod, num + 1) };
+          after = (await framesOf(await currentRecord(ahead.rec))).slice(0, NEXT_FRAMES);
+        }
+        const pcm = await decodeFrames(lead.concat(frames, after), audioInfo);
+        const skip = lead.length * 1024, end = skip + frames.length * 1024;
         const data = await reencode(lead.length ? pcm.map((c) => c.subarray(0, skip)) : null,
-          pcm.map((c) => c.subarray(skip)), audioInfo, kbps, delay, frames.length);
+          pcm.map((c) => c.subarray(skip, end)), audioInfo, kbps, delay, frames.length,
+          after.length ? pcm.map((c) => c.subarray(end)) : null);
         if (data) next = Object.assign({ fmt: 'aac', type: 0x0f, pts: current.pts, kbps, data }, rec.lead ? { lead: rec.lead } : {});
       } catch (e) {
         count.failed++;

@@ -5,10 +5,12 @@ import { scope } from '../shared/scope.js';
 import { pickAacConfig } from './aac-config.js';
 export { KBPS } from './aac-config.js';
 import { concat, wrapAdts } from './adts-muxer.js';
+import { wasmAvailable, wasmEncodePcm } from './aac-wasm.js';
 
 
 // ---- re-encoding (saving step 2, "High" / "Small" quality) --------------
-// Uses WebCodecs. Each segment is encoded with the end of the previous
+// Uses WebCodecs, or where it can't encode AAC (Firefox), FFmpeg's encoder
+// built to WebAssembly (aac-wasm.js); decoding is WebCodecs' in both. Each segment is encoded with the end of the previous
 // segment in front of it and then cut exactly at its own start: AAC
 // encoders add ~44 ms of silence at the start of every encode, which
 // would otherwise leave a gap every 10 seconds.
@@ -44,7 +46,10 @@ export async function decodeFrames(frames, info) {
 
 async function encodePcm(chans, info, kbps) {
   const picked = await pickAacConfig(info.sampleRate, info.channels, kbps);
-  if (!picked) throw new Error('AAC encoder unsupported');
+  if (!picked) {
+    if (wasmAvailable()) return wasmEncodePcm(chans, info, kbps);
+    throw new Error('AAC encoder unsupported');
+  }
   const frames = [];
   let failed = null;
   const enc = new scope.AudioEncoder({
@@ -75,16 +80,17 @@ async function encodePcm(chans, info, kbps) {
 }
 
 // The encoder's start-up delay differs between systems (2112 samples on
-// macOS): measure it once by encoding noise and finding where it lands.
-// null: this browser has no AAC encoder (Firefox).
+// macOS; FFmpeg's: 1024): measure it once by encoding noise and finding
+// where it lands. null: no AAC encoder here (or the WebAssembly one failed
+// to start: not remembered, tried again next time).
 export async function encoderDelay(info, kbps) {
   const key = info.sampleRate + '|' + info.channels + '|' + kbps;
   if (delays.has(key)) return delays.get(key);
-  let delay = null;
+  let delay = null, picked = null;
   try {
-    const picked = await pickAacConfig(info.sampleRate, info.channels, kbps);
+    picked = await pickAacConfig(info.sampleRate, info.channels, kbps);
     const dcfg = { codec: 'mp4a.40.2', sampleRate: info.sampleRate, numberOfChannels: info.channels };
-    if (picked && (await scope.AudioDecoder.isConfigSupported(dcfg)).supported) {
+    if ((picked || wasmAvailable()) && (await scope.AudioDecoder.isConfigSupported(dcfg)).supported) {
       let seed = 12345;
       const noise = new Float32Array(info.sampleRate);
       // Low-passed noise: never repeats (no false matches) and AAC encodes
@@ -107,20 +113,33 @@ export async function encoderDelay(info, kbps) {
       if (best > 0.8) delay = bestLag;
     }
   } catch (e) { delay = null; }
-  delays.set(key, delay);
+  if (delay !== null || picked || !wasmAvailable()) delays.set(key, delay);
   return delay;
 }
 
 // prevTail: the decoded end of the previous segment (or null = silence).
-export async function reencode(prevTail, cur, info, kbps, delay, frameCount) {
-  const K = Math.ceil(delay / 1024) + 1;
+// nextHead: the decoded start of the next one, if saved (or null). AAC
+// frames overlap: the segment's last frame also carries the start of the
+// next one, which the next segment's first frame completes. Encoded with
+// silence after it, it carries silence there, and the next segment starts
+// with a 10 ms dropout (measured: Chrome's encoder and FFmpeg's alike).
+//
+// The encode starts with silence before the lead, which the encoder takes
+// for an onset: its first frames get transition windows, which don't
+// overlap cleanly with the previous segment's last frame. Two more frames
+// of lead keep those out of what's kept (FFmpeg's encoder, delay 1024: a
+// dropout of ~10 ms at each join without them; Chrome's: no difference).
+export async function reencode(prevTail, cur, info, kbps, delay, frameCount, nextHead = null) {
+  const K = Math.ceil(delay / 1024) + 3;
   const lead = 1024 * K - delay; // samples placed before the segment start
   const n = cur[0].length;
+  const after = nextHead ? nextHead[0].length : 0;
   const input = cur.map((ch, c) => {
-    const x = new Float32Array(lead + n);
+    const x = new Float32Array(lead + n + after);
     const prev = prevTail && prevTail[c];
     if (prev && prev.length) x.set(prev.subarray(Math.max(0, prev.length - lead)), lead - Math.min(lead, prev.length));
     x.set(ch, lead);
+    if (after) x.set(nextHead[c], lead + n);
     return x;
   });
   const frames = await encodePcm(input, info, kbps);

@@ -42,7 +42,8 @@ export async function loadSettings() {
   settingsReady();
 }
 
-// Firefox has no AAC encoder: High and Small can't be made there.
+// No AAC encoder at all (neither WebCodecs nor the WebAssembly one, which
+// needs WebCodecs to decode AAC): High and Small can't be made there.
 let aac = true;
 (async () => {
   aac = await canEncodeAac();

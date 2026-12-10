@@ -27,7 +27,11 @@ async function send() {
   } catch (e) { /* ignore */ }
   let version = '';
   try { version = api.runtime.getManifest().version; } catch (e) { /* ignore */ }
-  postToPage(window, { settings: Object.assign({}, settings, { version, followedLogins }) });
+  // The WebAssembly AAC encoder's address (media/aac-wasm.js): the page
+  // can't know the extension's.
+  let aacEncoderUrl = null;
+  try { aacEncoderUrl = api.runtime.getURL('src/aac-encoder.js'); } catch (e) { /* ignore */ }
+  postToPage(window, { settings: Object.assign({}, settings, { version, followedLogins, aacEncoderUrl }) });
 }
 
 // The counter's panel offers to auto-save the channel of a VOD whose

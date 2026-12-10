@@ -50,6 +50,17 @@ const SCRIPTS = {
   'popup/welcome.js': 'popup/welcome.js',
 };
 
+// Third-party files shipped unchanged: dist path -> file under node_modules.
+// The WebAssembly AAC encoder for browsers whose WebCodecs has none
+// (src/media/aac-wasm.js), with its licenses (MPL-2.0; FFmpeg: LGPL-2.1).
+const AAC = 'node_modules/@mediabunny/aac-encoder/';
+const VENDOR = {
+  'src/aac-encoder.js': AAC + 'dist/bundles/mediabunny-aac-encoder.worker.js',
+  'licenses/aac-encoder/LICENSE': AAC + 'LICENSE',
+  'licenses/aac-encoder/ffmpeg/LICENSE.md': AAC + 'licenses/ffmpeg/LICENSE.md',
+  'licenses/aac-encoder/ffmpeg/COPYING.LGPLv2.1': AAC + 'licenses/ffmpeg/COPYING.LGPLv2.1',
+};
+
 const readText = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
 // ---------------------------------------------------------------- files
@@ -87,6 +98,7 @@ function copyInto(target, bundles) {
   };
   for (const rel of sourceFiles()) if (!isModule(rel)) write(rel, fs.readFileSync(path.join(ROOT, rel)));
   for (const [rel, code] of Object.entries(bundles)) write(rel, code);
+  for (const [rel, from] of Object.entries(VENDOR)) write(rel, fs.readFileSync(path.join(ROOT, from)));
   return files;
 }
 
@@ -260,6 +272,11 @@ async function main() {
   const { workerCode, inputs, ...bundles } = await buildBundles();
   checkAllBundled(inputs);
   checkSyntax(sourceFiles().filter((f) => !isModule(f)).concat(Object.keys(bundles)), bundles);
+  for (const [rel, from] of Object.entries(VENDOR)) {
+    if (!fs.existsSync(path.join(ROOT, from))) throw new Error(`${from} is missing: run npm ci`);
+    if (rel.endsWith('.js')) checkSyntax([rel], { [rel]: readText(from) });
+  }
+  if (!(base.web_accessible_resources || []).some((w) => w.resources.includes('src/aac-encoder.js'))) throw new Error('manifest.json: src/aac-encoder.js must be web-accessible (the storage worker fetches it)');
   await sandboxCheck(bundles[HOOK]);
   await uiSandboxCheck(bundles[UI]);
   const kb = (code) => (code.length / 1024).toFixed(0) + ' KB';

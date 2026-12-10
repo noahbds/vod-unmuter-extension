@@ -5,13 +5,14 @@ import { clearGone, goneAdd, goneGet, goneMerge } from './gone-db.js';
 import { exportSaved, importSaved, readBackupHeader } from './backup-db.js';
 import { openDb } from './db.js';
 import { compressVod, compressVods } from './compress-db.js';
+import { setAacEncoder } from '../media/aac-wasm.js';
 
 // Whether the database opens here (false e.g. in a private window).
 const available = async () => !!(await openDb());
 
 export const storeApi = {
   available, invalidateSavedTotal, loadSavedNums, loadRecord, putRecord, deleteSavedSegments, deleteSavedVods, updateVodInfo, listSaved, expireSaved, makeRoom, saveRecord,
-  addRecords, mergeVods, goneAdd, goneGet, goneMerge, clearGone, exportSaved, importSaved, readBackupHeader, compressVod, compressVods,
+  addRecords, mergeVods, goneAdd, goneGet, goneMerge, clearGone, exportSaved, importSaved, readBackupHeader, compressVod, compressVods, setAacEncoder,
 };
 // Functions whose last argument is a progress callback (sent as messages).
 export const WITH_PROGRESS = new Set(['importSaved', 'compressVod', 'compressVods']);
