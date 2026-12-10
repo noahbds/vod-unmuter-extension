@@ -33,8 +33,11 @@ async function waitForLoad(tabId) {
 // One at a time: two requests at once (the menu and an auto-save run) would
 // each open a tab, and only one would be remembered (the other stayed open).
 let picking = Promise.resolve();
-export function pickTab(opts) {
-  const run = picking.then(() => pickTabNow(opts), () => pickTabNow(opts));
+export const pickTab = (opts) => queued(() => pickTabNow(opts));
+// Picking a tab and closing strays take turns: a stray close in between
+// would see the tab being opened before it's remembered as ours, and close it.
+function queued(fn) {
+  const run = picking.then(fn, fn);
   picking = run.catch(() => {});
   return run;
 }
@@ -43,7 +46,7 @@ async function pickTabNow({ open, front = false } = {}) {
   if (!(await hasTwitchAccess(api))) return { noAccess: true };
   const own = await ownTabNow();
   if (own) return { tab: own, opened: true };
-  await closeStrayWorkTabs();
+  await closeStrayNow();
   const tabs = (await api.tabs.query({ url: TWITCH_TABS }).catch(() => [])).filter((t) => !isWorkTab(t));
   if (tabs.length) {
     tabs.sort(front ? (a, b) => b.active - a.active : (a, b) => (a.active - b.active) || (a.audible - b.audible));
@@ -70,7 +73,8 @@ async function ownTabNow() {
 
 // Our pages that aren't our tab (any more): one the browser restored after
 // a restart (the extension had forgotten it), or one opened twice. Closed.
-export async function closeStrayWorkTabs() {
+export const closeStrayWorkTabs = () => queued(closeStrayNow);
+async function closeStrayNow() {
   const { ownTab, autoTab } = await session.get({ ownTab: null, autoTab: null });
   const tabs = await api.tabs.query({ url: 'https://www.twitch.tv/robots.txt*' }).catch(() => []);
   const stray = tabs.filter((t) => isWorkTab(t) && t.id !== ownTab && t.id !== autoTab).map((t) => t.id);
