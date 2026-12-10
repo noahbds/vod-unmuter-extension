@@ -1,6 +1,6 @@
 # Privacy policy: Twitch VOD Unmuter
 
-*Last updated: November 23, 2026*
+*Last updated: December 10, 2026*
 
 Twitch VOD Unmuter is a browser extension that restores the sound in muted
 parts of Twitch VODs. This policy explains what data it handles. In short:
@@ -43,7 +43,8 @@ The extension only contacts Twitch:
 - `usher.ttvnw.net` and Twitch's video servers (CloudFront): VOD playlists and
   video segments.
 - `gql.twitch.tv`: Twitch's API, to list recent VODs of the channels you add
-  to auto-save, to get access to a VOD, and (if you turn it on) to read the
+  to auto-save and how much of each is muted (and, while one of them is live
+  and for 3 hours after, whether it is), to get access to a VOD, and (if you turn it on) to read the
   channels you follow.
 
 ## Deleting your data
