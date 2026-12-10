@@ -23,7 +23,7 @@ const safe = (s) => String(s).replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '-').replac
 const day = (t) => (t ? new Date(t).toISOString().slice(0, 10) : '');
 const stamp = (t) => new Date(t).toISOString().replace('T', ' ').slice(0, 23);
 
-// Traces kept before 2.0.2's fix may hold the viewer's IP address, serving
+// Traces kept before 2.1.0's fix may hold the viewer's IP address, serving
 // id or country from a master playlist's session data: blanked here, so no
 // export carries them whatever the log holds.
 // (Escaped once in a JSON string, or more inside a truncated trace's JSON.)
