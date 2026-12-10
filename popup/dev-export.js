@@ -77,6 +77,9 @@ export function muteTimeline(w) {
   return {
     vodId: w.vodId, channel: w.channel, firstSeen: stamp(w.firstSeenAt), lastLook: stamp(w.lastAt), live: w.live,
     endedAt: w.endedAt ? stamp(w.endedAt) : null, endSeen: w.endSeenAt ? stamp(w.endSeenAt) : null,
+    // Muted at the watch's first look: when it happened isn't known, only
+    // that it was before (firstMutedMinutesAfterEnd is then a most).
+    firstMutedAtFirstLook: firstMuted ? !firstMuted.prevAt : undefined,
     firstMutedMinutesAfterEnd: firstMuted ? afterEnd(firstMuted.at, w.endedAt) : null,
     firstMutedWindowMinutes: firstMuted && firstMuted.prevAt ? Math.round((firstMuted.at - firstMuted.prevAt) / 6e3) / 10 : null,
     events: (w.events || []).map((e) => ({ time: stamp(e.at), previousLook: e.prevAt ? stamp(e.prevAt) : null, live: e.live, mutedSec: e.mutedSec, minutesAfterEnd: e.live ? null : afterEnd(e.at, w.endedAt) })),

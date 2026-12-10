@@ -105,7 +105,7 @@ function check(force, kind = force ? 'asked' : 'alarm') {
 }
 
 async function checkLogged(force, kind) {
-  if (!isDevMode()) return checkRun(force);
+  if (!isDevMode()) return checkRun(force, kind);
   const at = Date.now();
   const last = (await devLastRuns()).filter((r) => r.kind === 'alarm' || r.kind === 'asked').pop();
   const gap = last ? at - last.at : null;
@@ -113,7 +113,7 @@ async function checkLogged(force, kind) {
     log('info', `dev: no auto-save run for ${(gap / 36e5).toFixed(1)} h (since ${new Date(last.at).toLocaleString()}): the computer was asleep or off, or the browser closed`);
   }
   let result = null, error = '';
-  try { result = await checkRun(force); } catch (e) { error = (e && e.message) || String(e); throw e; } finally {
+  try { result = await checkRun(force, kind); } catch (e) { error = (e && e.message) || String(e); throw e; } finally {
     await devRun({ at, kind, gap, ms: Date.now() - at, result: describeRun(result, error) });
   }
   return result;
@@ -128,7 +128,7 @@ function describeRun(r, error) {
   return r.ok ? 'nothing to save' : 'could not reach the Twitch tab';
 }
 
-async function checkRun(force) {
+async function checkRun(force, kind) {
   const settings = await api.storage.sync.get(DEFAULTS);
   if (!settings.saveAudio || (!settings.autoChannels.length && !settings.autoFollowed)) {
     if (force) log('info', `auto-save: nothing to do: ${!settings.saveAudio ? 'saving is off in the menu' : 'no channel in the auto-save list'}`);
@@ -168,7 +168,7 @@ async function checkRun(force) {
     log('info', 'auto-save: nothing to do: no channel in the auto-save list' + (followed ? ' and no followed channel known' : ''));
     return { ok: true, work: 0 };
   }
-  log('info', `auto-save run (${force ? 'asked now' : `every ${EVERY_MINUTES} min`}): looking at ${channels.length} channel(s)` +
+  log('info', `auto-save run (${force ? 'asked now' : kind === 'mute-watch' ? 'asked by the mute watch: new muting' : `every ${EVERY_MINUTES} min`}): looking at ${channels.length} channel(s)` +
     (followed ? ` (${settings.autoChannels.length} added by hand, ${(followed.logins || []).length} followed)` : '') +
     `: ${channels.length > 30 ? channels.slice(0, 30).join(', ') + ', …' : channels.join(', ')}`);
 
