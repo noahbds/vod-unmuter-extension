@@ -50,13 +50,17 @@
   auto-save channels the status was a wall of text, with channels repeated.
   It's now one note naming each channel once (the first 5, then "and N
   more").
-- **Says when TwitchNoSub is too old to be used.** TwitchNoSub 0.9.3 for
-  Chrome (its latest release) loads its player patch from the web
-  (jsDelivr), which auto-save won't run, and leaves no address for it, so
-  subscriber-only VODs said "install TwitchNoSub" although it was
-  installed. Auto-save now recognizes it and says its newer code (from its
-  GitHub page) works; the menu says so too. Checked on a subscriber-only
-  VOD: 0.9.3 is explained, the newer code saves it.
+- **TwitchNoSub's current code works again, and 0.9.3 is explained.**
+  Auto-save found TwitchNoSub's patch through an address it left in
+  twitch.tv's localStorage; its current code (November 2026) no longer
+  leaves it there, so subscriber-only VODs said "install TwitchNoSub"
+  although it was installed. Auto-save now reads the address where every
+  version keeps it, its page script's own `patch_url`. TwitchNoSub 0.9.3
+  for Chrome (its latest release) loads that patch from the web (jsDelivr),
+  which auto-save won't run: it now says so, and that its newer code from
+  GitHub works; the menu says so too. Checked on a subscriber-only VOD:
+  TwitchNoSub's current code and its code from before saved it, 0.9.3 is
+  explained.
 - **Auto-save reaches VODs up to a week old.** Twitch deletes muted parts'
   originals within about a day, but sometimes keeps its "-unmuted" backups
   longer: a VOD 38 hours old still had all 756. Auto-save only looked at
