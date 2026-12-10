@@ -40,6 +40,11 @@
   used it in the last minute or a run is going in it (looked at again
   every minute); one tab is opened at a time; and any VOD Unmuter tab
   nothing uses (a restored one) is closed, at startup and by each run.
+- **No more "errors" for subscriber-only VODs.** Auto-save can't save a
+  subscriber-only VOD without access (an account subscribed to the
+  channel, or TwitchNoSub), and logged it as a warning each time, which
+  Chrome lists on the extension's Errors page. It's now a normal log line
+  (the menu still says why the VOD isn't saved).
 - **Auto-save reaches VODs up to a week old.** Twitch deletes muted parts'
   originals within about a day, but sometimes keeps its "-unmuted" backups
   longer: a VOD 38 hours old still had all 756. Auto-save only looked at
