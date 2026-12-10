@@ -24,31 +24,39 @@ if (IS_PAGE) scope.__vodUnmuterAuto = { save: (vodId, meta) => autoSave(vodId, m
 // TwitchNoSub (another extension) plays subscriber-only VODs without a
 // subscription: it patches the player worker's fetch so a refused usher
 // request is answered with a playlist it builds from the VOD's storyboard
-// address. Its content script leaves the address of that patch in
-// twitch.tv's localStorage. When it's there, auto-save loads the same patch
-// in a small worker of its own and asks it for the playlist, so whatever
-// TwitchNoSub knows how to open can be saved too.
+// address. Auto-save loads the same patch in a small worker of its own and
+// asks it for the playlist, so whatever TwitchNoSub knows how to open can be
+// saved too. Where the patch's address is:
+// - TwitchNoSub's page script keeps it in its global `patch_url`, in every
+//   version: the extension's own file in its current code (master, since
+//   November 2026) and its Firefox build; jsDelivr in 0.9.3 for Chrome;
+// - its code from February to November 2026 also left it in twitch.tv's
+//   localStorage (the current code doesn't any more).
+// Only TwitchNoSub's own patch file is ever loaded: any script on twitch.tv
+// could write either place, so nothing else is accepted.
+const TNS_PATCH = /^(chrome|moz|safari-web)-extension:\/\/[^/]+\/src\/patch_amazonworker\.js$/;
 const TNS_PATCH_KEY = 'tns_internal_patch_url';
+function tnsPageUrl() {
+  try {
+    // eslint-disable-next-line no-undef
+    return typeof patch_url === 'string' ? patch_url : '';
+  } catch (e) { return ''; }
+}
 function twitchNoSubPatch() {
+  const fromPage = tnsPageUrl();
+  if (TNS_PATCH.test(fromPage)) return fromPage;
   try {
     const url = scope.localStorage.getItem(TNS_PATCH_KEY);
-    // Only TwitchNoSub's own patch file: localStorage can be written by any
-    // script on twitch.tv, so nothing else is loaded from it.
-    return /^(chrome|moz|safari-web)-extension:\/\/[^/]+\/src\/patch_amazonworker\.js$/.test(url || '') ? url : null;
+    return TNS_PATCH.test(url || '') ? url : null;
   } catch (e) { return null; }
 }
 
-// TwitchNoSub up to 0.9.3 for Chrome (its latest release in December 2026)
-// leaves no address: its page script imports the patch from the web
-// (jsDelivr), code auto-save won't run. Its page script's own global says so.
+// TwitchNoSub 0.9.3 for Chrome (its latest release in December 2026): its
+// page script imports the patch from the web (jsDelivr), code auto-save
+// won't run.
 const OLD_TNS_CDN = /^https:\/\/cdn\.jsdelivr\.net\/gh\/besuper\/TwitchNoSub@/;
-export const OLD_TNS_ERROR = 'subscriber-only: TwitchNoSub is installed, but its version for Chrome loads its code from the web, which auto-save won\'t run: its newer code (github.com/besuper/TwitchNoSub) works';
-function oldTwitchNoSub() {
-  try {
-    // eslint-disable-next-line no-undef
-    return typeof patch_url === 'string' && OLD_TNS_CDN.test(patch_url);
-  } catch (e) { return false; }
-}
+const OLD_TNS_ERROR = 'subscriber-only: TwitchNoSub is installed, but its version for Chrome loads its code from the web, which auto-save won\'t run: its newer code (github.com/besuper/TwitchNoSub) works';
+const oldTwitchNoSub = () => OLD_TNS_CDN.test(tnsPageUrl());
 
 // Resolves to { status, text, error } or null (patch didn't load: e.g.
 // TwitchNoSub was uninstalled and its address is stale; or timed out).
