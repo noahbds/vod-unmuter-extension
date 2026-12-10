@@ -83,6 +83,7 @@ export function rewritePlaylist(text, playlistUrl, auto, existing) {
   const lines = text.split('\n');
   let time = 0;
   let duration = 0;
+  let files = 0;
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i].trim();
     if (line.startsWith('#EXTINF:')) { duration = parseFloat(line.slice(8)) || 0; continue; }
@@ -93,6 +94,7 @@ export function rewritePlaylist(text, playlistUrl, auto, existing) {
       continue;
     }
     if (!line || line[0] === '#') continue;
+    files++;
     const m = line.match(MUTED_RE);
     if (m) {
       const segNum = Number(m[2]);
@@ -143,6 +145,7 @@ export function rewritePlaylist(text, playlistUrl, auto, existing) {
   }
   if (!job.segs.length) return null;
   job.total = time;
+  job.files = files; // parts 0 to files - 1 (save-jobs.js: a stretch's last part fetches the next one's start)
   const out = { text: lines.join('\n'), raw: job.live ? text : null, job };
   if (existing) {
     if (added.length) {

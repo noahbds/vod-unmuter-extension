@@ -4,7 +4,7 @@
 // a minute after the last request. (Just looking needs none: the popup shows
 // the extension's copy of the list first, see popup/saved-list.js.)
 import { log, updateState } from './state.js';
-import { closeOwnTabLater, pickTab, send } from './tabs.js';
+import { menuUsedOwnTab, pickTab, send } from './tabs.js';
 import { ACTION_DELETE, ACTION_LIST, VU_STORAGE } from '../common/protocol.js';
 
 export async function askTwitchTab(request, open) {
@@ -21,7 +21,7 @@ export async function askTwitchTab(request, open) {
   }
   const reply = await send(tabId, Object.assign({ vu: VU_STORAGE }, request));
   if (deletedIds.length && reply && !reply.error) await forgetAutoSaved(deletedIds);
-  if (picked.opened) closeOwnTabLater(60);
+  if (picked.opened) await menuUsedOwnTab();
   return reply || { error: 'the Twitch tab did not answer' };
 }
 

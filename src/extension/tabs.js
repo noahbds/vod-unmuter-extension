@@ -4,7 +4,7 @@
 // an open one, or our own (twitch.tv/robots.txt, opened in the background and
 // shown as a VOD Unmuter page: ui/work-page.js). There is at most one of our
 // own; it closes once nothing needs it.
-import { api, session } from './state.js';
+import { api, log, session } from './state.js';
 import { hasTwitchAccess } from '../common/access.js';
 import { VU_AUTO_PING } from '../common/protocol.js';
 
@@ -13,6 +13,7 @@ import { VU_AUTO_PING } from '../common/protocol.js';
 const WORK_URL = 'https://www.twitch.tv/robots.txt#vod-unmuter-work';
 export const TWITCH_TABS = ['https://www.twitch.tv/*'];
 const CLOSE_ALARM = 'vu-own-tab-close';
+const isWorkTab = (tab) => !!(tab && typeof tab.url === 'string' && tab.url.startsWith(WORK_URL));
 
 async function waitForLoad(tabId) {
   for (let i = 0; i < 60; i++) {
@@ -29,13 +30,21 @@ async function waitForLoad(tabId) {
 // no page of it would answer), or null (none open, and `open` is false).
 // `front`: prefer the tab the user is looking at (the menu); otherwise one
 // they aren't (auto-save).
-export async function pickTab({ open, front = false } = {}) {
+// One at a time: two requests at once (the menu and an auto-save run) would
+// each open a tab, and only one would be remembered (the other stayed open).
+let picking = Promise.resolve();
+export function pickTab(opts) {
+  const run = picking.then(() => pickTabNow(opts), () => pickTabNow(opts));
+  picking = run.catch(() => {});
+  return run;
+}
+
+async function pickTabNow({ open, front = false } = {}) {
   if (!(await hasTwitchAccess(api))) return { noAccess: true };
-  const { ownTab } = await session.get({ ownTab: null });
-  // By id first: our tab is ours even if the URL filter misses it.
-  const own = ownTab !== null && await api.tabs.get(ownTab).catch(() => null);
+  const own = await ownTabNow();
   if (own) return { tab: own, opened: true };
-  const tabs = await api.tabs.query({ url: TWITCH_TABS }).catch(() => []);
+  await closeStrayWorkTabs();
+  const tabs = (await api.tabs.query({ url: TWITCH_TABS }).catch(() => [])).filter((t) => !isWorkTab(t));
   if (tabs.length) {
     tabs.sort(front ? (a, b) => b.active - a.active : (a, b) => (a.active - b.active) || (a.audible - b.audible));
     return { tab: tabs[0], opened: false };
@@ -46,6 +55,29 @@ export async function pickTab({ open, front = false } = {}) {
   await session.set({ ownTab: tab.id });
   await waitForLoad(tab.id);
   return { tab, opened: true };
+}
+
+// Our tab, if it's still open. By id, but only if it's still our page: a
+// tab id remembered from before a restart may now be one of the viewer's.
+async function ownTabNow() {
+  const { ownTab } = await session.get({ ownTab: null });
+  if (ownTab === null) return null;
+  const tab = await api.tabs.get(ownTab).catch(() => null);
+  if (tab && (isWorkTab(tab) || tab.status === 'loading')) return tab;
+  await session.set({ ownTab: null });
+  return null;
+}
+
+// Our pages that aren't our tab (any more): one the browser restored after
+// a restart (the extension had forgotten it), or one opened twice. Closed.
+export async function closeStrayWorkTabs() {
+  const { ownTab, autoTab } = await session.get({ ownTab: null, autoTab: null });
+  const tabs = await api.tabs.query({ url: 'https://www.twitch.tv/robots.txt*' }).catch(() => []);
+  const stray = tabs.filter((t) => isWorkTab(t) && t.id !== ownTab && t.id !== autoTab).map((t) => t.id);
+  if (!stray.length) return 0;
+  log('info', `closing ${stray.length} VOD Unmuter work tab(s) nothing uses any more (tab ${stray.join(', ')})`);
+  await api.tabs.remove(stray).catch(() => {});
+  return stray.length;
 }
 
 // Sends a bridge.js message to a tab, waiting for its scripts to load.
@@ -64,19 +96,51 @@ export const sendTo = (picked, message) => (picked && picked.tab ? send(picked.t
 
 // Our own tab: closed `delaySeconds` from now (the menu: a minute, in case
 // another request follows; auto-save: a moment, so its page says "All done"),
-// unless an auto-save is running in it by then.
+// unless an auto-save is running in it by then: then it's looked at again
+// every minute until that run is over (it used to be left open for good).
 export async function closeOwnTabLater(delaySeconds) {
   if (delaySeconds >= 30) { api.alarms.create(CLOSE_ALARM, { delayInMinutes: delaySeconds / 60 }); return; }
   await new Promise((r) => setTimeout(r, delaySeconds * 1000));
   await closeOwnTab();
 }
 
+// An auto-save run is going in our tab (and hasn't been given up on).
+async function busyInOwnTab(ownTab) {
+  const { autoTab, autoBusyUntil } = await session.get({ autoTab: null, autoBusyUntil: 0 });
+  return autoTab === ownTab && autoBusyUntil > Date.now();
+}
+
 async function closeOwnTab() {
-  const { ownTab, autoBusyUntil } = await session.get({ ownTab: null, autoBusyUntil: 0 });
-  if (ownTab === null || autoBusyUntil > Date.now()) return false;
+  const { ownTab } = await session.get({ ownTab: null });
+  if (ownTab === null) return false;
+  if (await busyInOwnTab(ownTab)) { api.alarms.create(CLOSE_ALARM, { delayInMinutes: 1 }); return false; }
   await session.set({ ownTab: null });
   await api.tabs.remove(ownTab).catch(() => {});
+  log('info', `closed our background tab (tab ${ownTab}): nothing needs it`);
   return true;
+}
+
+// End of an auto-save run that didn't use our tab (nothing to save, or
+// saved elsewhere): our tab, if one is still open, closes now, unless the
+// menu used it a moment ago (its alarm closes it) or a run is going in it.
+const MENU_KEEP_MS = 60000;
+export async function closeOwnTabIfIdle() {
+  const { ownTab, menuUsedAt } = await session.get({ ownTab: null, menuUsedAt: 0 });
+  if (ownTab !== null && Date.now() - menuUsedAt >= MENU_KEEP_MS) await closeOwnTab();
+  return closeStrayWorkTabs();
+}
+
+// The menu used our tab: kept a minute, in case another request follows.
+export async function menuUsedOwnTab() {
+  await session.set({ menuUsedAt: Date.now() });
+  await closeOwnTabLater(MENU_KEEP_MS / 1000);
+}
+
+// An auto-save run was handed to our tab: if it never reports back, the tab
+// still closes once the run is given up on (closeOwnTab checks every minute
+// from then).
+export function closeOwnTabAfter(minutes) {
+  api.alarms.create(CLOSE_ALARM, { delayInMinutes: minutes });
 }
 
 export function onCloseAlarm(alarm) {
