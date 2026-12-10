@@ -71,6 +71,7 @@ export function vodFolders(vodKeys, vods, ids = new Map()) {
 // each change's minutes after the stream's end, with the window it happened
 // in (between the previous look and this one).
 const afterEnd = (t, end) => (end && t ? Math.round((t - end) / 6e3) / 10 : null);
+const outcomeOf = (o) => ({ time: stamp(o.at), ok: o.ok, error: o.error, muted: o.muted, restorable: o.restorable, deleted: o.deleted, saved: o.saved, minutesAfterEnd: o.minutesAfterEnd, minutesAfterMuted: o.minutesAfterMuted });
 export function muteTimeline(w) {
   const firstMuted = (w.events || []).find((e) => e.mutedSec > 0);
   return {
@@ -79,7 +80,8 @@ export function muteTimeline(w) {
     firstMutedMinutesAfterEnd: firstMuted ? afterEnd(firstMuted.at, w.endedAt) : null,
     firstMutedWindowMinutes: firstMuted && firstMuted.prevAt ? Math.round((firstMuted.at - firstMuted.prevAt) / 6e3) / 10 : null,
     events: (w.events || []).map((e) => ({ time: stamp(e.at), previousLook: e.prevAt ? stamp(e.prevAt) : null, live: e.live, mutedSec: e.mutedSec, minutesAfterEnd: e.live ? null : afterEnd(e.at, w.endedAt) })),
-    checks: (w.checks || []).map((c) => ({ time: stamp(c.at), mutedSec: c.mutedSec, result: c.result, minutesAfterEnd: c.minutesAfterEnd })),
+    checks: (w.checks || []).map((c) => ({ time: stamp(c.at), mutedSec: c.mutedSec, result: c.result, minutesAfterEnd: c.minutesAfterEnd, found: c.outcome ? outcomeOf(c.outcome) : undefined })),
+    results: (w.results || []).map(outcomeOf),
   };
 }
 

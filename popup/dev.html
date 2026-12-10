@@ -25,6 +25,7 @@
     <button type="button" data-tab="runs">Auto-save runs</button>
     <button type="button" data-tab="vods">VODs</button>
     <button type="button" data-tab="requests">Requests</button>
+    <button type="button" data-tab="mute">Mute watch</button>
   </nav>
 
   <section id="tab-log" class="tab">
@@ -84,6 +85,11 @@
   <section id="tab-requests" class="tab" hidden>
     <p class="muted">Every request the extension made to Twitch for each VOD's files (checks, saving, the player, auto-save; every tab), counted from the dev log (kept 7 days). Kinds: check, probe (the player waiting), save, lead (end of the part before a muted stretch), play.</p>
     <div id="requests"></div>
+  </section>
+
+  <section id="tab-mute" class="tab" hidden>
+    <p class="muted">When Twitch mutes each auto-save VOD, and what was left of the originals. Every 2 min (while the browser is open and the computer awake), Twitch's API is asked how much of each VOD is muted, while live and for 6 h after the end; a change happened between the previous look and the one that saw it. New muting starts an auto-save run at once: <b>Its check</b> says how many muted originals were still there, and how soon after the muting was seen.</p>
+    <div id="mute"></div>
   </section>
 
   <script src="dev.js"></script>

@@ -3,6 +3,7 @@
 import { api, EMPTY_STATE, log, session, updateState } from './state.js';
 import { currentAutoList } from './followed.js';
 import { MUTE_LATE_HOURS } from './twitch-vods.js';
+import { noteMuteResult } from './mute-watch.js';
 
 // Nothing muted yet, in the MUTE_LATE_HOURS after the stream: the tab
 // checks again this often (only when Twitch's API doesn't say: twitch-vods.js).
@@ -56,6 +57,7 @@ async function notify(rec, result, before) {
 }
 
 export function recordResult(result) {
+  noteMuteResult(result).catch(() => {}); // dev version: the mute watch's timeline
   if (result.ok) {
     log('info', `VOD ${result.vodId}: ${result.muted ? `${result.saved || 0} of ${result.restorable || 0} restorable muted parts saved` +
       ` (${((result.bytes || 0) / 1e6).toFixed(1)} MB)` + (result.muted > result.restorable ? ` · ${result.muted - result.restorable} of ${result.muted} already deleted by Twitch` : '') +

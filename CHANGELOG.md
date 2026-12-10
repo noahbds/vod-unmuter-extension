@@ -7,9 +7,12 @@
   the end (no Twitch tab needed). It keeps each change with the previous
   look, so when the muting appeared is known to within 2 minutes, and asks
   for an auto-save run as soon as new muting shows: that run's check says
-  how many originals were already deleted. It goes into the export as
-  `background/mute-watch.json`, `background/mute-timeline.json`, and each
-  VOD's `vod.json`. Auto-save's 20-minute runs never saw a VOD muted while
+  how many originals were already deleted. The Dev page shows it: a Mute
+  watch tab (each VOD, when its muting was first seen, what its check
+  found), lines in the Log tab when a stream ends, muting appears and the
+  check answers, and a "mute-watch" stage in the Trace tab. It goes into
+  the export as `background/mute-watch.json`,
+  `background/mute-timeline.json`, and each VOD's `vod.json`. Auto-save's 20-minute runs never saw a VOD muted while
   it was live, and some had every muted original gone 1.5 h after the end.
   This measures whether saving while live is worth building.
 - **Compressing only when it can change something.** After saving, each

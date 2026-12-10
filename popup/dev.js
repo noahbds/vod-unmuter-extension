@@ -82,6 +82,7 @@ function render() {
   renderRuns();
   renderVods();
   renderRequests();
+  renderMute();
   renderTraceVods();
 }
 
@@ -201,6 +202,36 @@ function renderVods() {
   }) : [el('p', { class: 'muted' }, data.page ? 'No check history yet (kept from this version on, for VODs with something saved).' : 'Needs the Twitch page (see above).')]));
 }
 
+// ---- mute watch (background mute-watch.js)
+function renderMute() {
+  const list = Object.values(data.muteWatch || {}).sort((a, b) => (b.endedAt || Infinity) - (a.endedAt || Infinity) || b.firstSeenAt - a.firstSeenAt);
+  const firstMuted = (w) => (w.events || []).find((e) => e.mutedSec > 0);
+  const between = (e) => (e && e.prevAt ? ` (between ${when(e.prevAt)} and ${when(e.at)})` : '');
+  const checkOf = (w) => (w.checks || []).filter((c) => c.outcome).pop() || (w.checks || []).slice(-1)[0];
+  const describeCheck = (c) => {
+    if (!c) return '';
+    const o = c.outcome;
+    if (!o) return `${when(c.at)}: ${c.result}${/^saving/.test(c.result) ? ', waiting for its result' : ''}`;
+    if (!o.ok) return `${when(o.at)}: not saved: ${o.error}`;
+    return `${when(o.at)}${o.minutesAfterMuted !== null ? `, ${o.minutesAfterMuted} min after the muting was seen` : ''}: ${o.restorable} of ${o.muted} still there, ${o.deleted} already deleted`;
+  };
+  $('mute').replaceChildren(list.length
+    ? el('table', null, el('thead', null, el('tr', null, ['VOD', 'State', 'Muted now', 'Muted first seen', 'Its check', 'Last look'].map((t) => el('th', null, t)))),
+      el('tbody', null, list.map((w) => {
+        const m = firstMuted(w);
+        const c = checkOf(w);
+        const bad = c && c.outcome && c.outcome.deleted > 0;
+        return el('tr', null,
+          el('td', { title: `VOD ${w.vodId}` }, `${w.channel || '?'} · ${w.vodId}`),
+          el('td', null, w.live ? 'live' : w.endedAt ? `ended ${when(w.endedAt)}` : '?'),
+          el('td', { class: 'num' }, w.mutedSec === null || w.mutedSec === undefined ? '?' : `${w.mutedSec} s`),
+          el('td', null, m ? (m.live ? `while live, ${when(m.at)}` : `${span(Math.max(0, m.at - w.endedAt))} after the end${between(m)}`) : w.live ? 'not yet' : 'not yet (watched 6 h after the end)'),
+          el('td', { class: bad ? 'bad' : '' }, describeCheck(c)),
+          el('td', null, ago(w.lastAt)));
+      })))
+    : el('p', { class: 'muted' }, data.dev ? 'Nothing watched yet: VODs of the auto-save channels show here once an auto-save run has seen them live or just ended (looks every 2 min).' : 'The dev version only.'));
+}
+
 // ---- requests
 function renderRequests() {
   const stats = (data.page && data.page.requests) || {};
@@ -226,6 +257,7 @@ const STAGES = {
   save: 'saving: plan, downloads, AAC frames, packing, storage, leads',
   compress: 'AAC re-encoding in the storage worker',
   'auto-save': 'auto-save: VOD selection (background), token, playlists, timings',
+  'mute-watch': 'mute watch (background): Twitch\'s muted seconds every 2 min, the runs it asked for, what their checks found',
 };
 let traceRows = [];
 let traceTimer = null;
@@ -363,9 +395,11 @@ $('clear').addEventListener('click', async () => {
 
 // New background lines and runs show as they come.
 api.storage.onChanged.addListener((changes, area) => {
-  if (area !== 'local' || !(changes.devBgLog || changes.devRuns)) return;
+  if (area !== 'local' || !(changes.devBgLog || changes.devRuns || changes.devMuteWatch)) return;
   if (changes.devBgLog) data.bg = changes.devBgLog.newValue || [];
   if (changes.devRuns) data.runs = changes.devRuns.newValue || [];
+  if (changes.devMuteWatch) data.muteWatch = changes.devMuteWatch.newValue || {};
+  renderMute();
   renderSummary();
   renderLog();
   renderRuns();
