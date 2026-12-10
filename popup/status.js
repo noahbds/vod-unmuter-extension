@@ -20,14 +20,15 @@ async function autoSaveReport() {
   // Subscriber-only without a subscription is expected: a note, not a
   // problem. One note for all of them, each channel named once (a channel
   // can have several such VODs).
-  const subOnly = new Set(), tnsFailed = new Set();
+  const subOnly = new Set(), tnsFailed = new Set(), tnsOld = new Set();
   for (const [id, v] of Object.entries(autoState.vods || {})) {
     if (!autoChannels.includes(v.channel)) continue; // channel removed since
-    if (v.error && /subscriber-only/i.test(v.error)) (/TwitchNoSub is installed/.test(v.error) ? tnsFailed : subOnly).add(v.channel);
+    if (v.error && /subscriber-only/i.test(v.error)) (/loads its code from the web/.test(v.error) ? tnsOld : /TwitchNoSub is installed/.test(v.error) ? tnsFailed : subOnly).add(v.channel);
     else if (v.error) problems.push(`auto-save VOD ${id} (${v.channel}): ${v.error}`);
     if (v.lastRun) lines.push(`  - VOD ${id} (${v.channel}): ${v.saved || 0}/${v.restorable || 0} saved of ${v.muted || 0} muted${v.error ? ', error: ' + v.error : ''}${v.limitReached ? ', limit reached' : ''}`);
   }
   if (subOnly.size) notes.push(`subscriber-only VODs can't be auto-saved without a subscription or TwitchNoSub (${namesOf(subOnly)})`);
+  if (tnsOld.size) notes.push(`TwitchNoSub is installed, but its version for Chrome loads its code from the web, which auto-save won't run: use its newer code from github.com/besuper/TwitchNoSub to auto-save subscriber-only VODs (${namesOf(tnsOld)})`);
   if (tnsFailed.size) notes.push(`TwitchNoSub could not open some subscriber-only VODs (${namesOf(tnsFailed)})`);
   if (autoState.note) problems.push(autoState.note);
   return { lines, problems, notes };

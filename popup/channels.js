@@ -14,7 +14,7 @@ function channelStatus(autoState, login, ch) {
   else if (!ch.lastCheck) status = el('small', null, 'Not checked yet');
   else if (!latest) status = el('small', null, `No recent VOD · checked ${ago(ch.lastCheck)}`);
   else if (latest.running) status = el('small', { class: 'status-run' }, `Saving ${latest.live ? 'the live stream' : 'the latest VOD'}…`);
-  else if (latest.error && /subscriber-only/i.test(latest.error)) status = el('small', null, /TwitchNoSub is installed/.test(latest.error) ? 'Latest VOD is subscriber-only: TwitchNoSub could not open it' : 'Latest VOD is subscriber-only: needs a subscription (or TwitchNoSub) to save');
+  else if (latest.error && /subscriber-only/i.test(latest.error)) status = el('small', null, /loads its code from the web/.test(latest.error) ? 'Latest VOD is subscriber-only: this TwitchNoSub version can\'t be used (see Help)' : /TwitchNoSub is installed/.test(latest.error) ? 'Latest VOD is subscriber-only: TwitchNoSub could not open it' : 'Latest VOD is subscriber-only: needs a subscription (or TwitchNoSub) to save');
   else if (latest.error) status = el('small', { class: 'status-bad' }, latest.error);
   else if (latest.lastRun) {
     status = el('small', { class: latest.saved >= latest.restorable ? 'status-ok' : '' },
