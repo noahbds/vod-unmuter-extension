@@ -177,7 +177,7 @@
   is included (read a page at a time); each JSON file has one entry per
   line, and a README says what is where.
 
-## 2.0.1
+## 2.0.1 (2026-12-07)
 
 - **Saving asks Twitch far less.** Each muted part is now downloaded from the
   file its check already found, instead of first asking audio_only, 480p30 and

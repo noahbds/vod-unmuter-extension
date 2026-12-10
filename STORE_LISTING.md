@@ -211,7 +211,6 @@ Auto-save:
 
 Saving:
 • Downloads much less: each part comes from the smallest quality that still has it (a VOD that needed 1.5 GB of downloads now needs a fraction of that).
-• No longer gives up when Twitch is busy.
 
 Saved audio:
 • Firefox now compresses saved audio too ("High" and "Small" quality: about 0.75 MB per muted minute instead of 1.1 to 2.4).
