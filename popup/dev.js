@@ -57,10 +57,10 @@ function vodLabel(key) {
 async function load() {
   $('refresh').disabled = true;
   $('refresh').textContent = 'Loading…';
-  const local = await api.storage.local.get({ devBgLog: [], devRuns: [], devInstall: false });
+  const local = await api.storage.local.get({ devBgLog: [], devRuns: [], devInstall: false, devMuteWatch: {} });
   const reply = await ask('devlog', { limit: 40000 }, true);
   data = {
-    bg: local.devBgLog || [], runs: local.devRuns || [], dev: !!local.devInstall, loadedAt: Date.now(),
+    bg: local.devBgLog || [], runs: local.devRuns || [], muteWatch: local.devMuteWatch || {}, dev: !!local.devInstall, loadedAt: Date.now(),
     page: reply && !reply.error && !reply.noTab && !reply.noAccess ? reply : null,
     pageError: !reply || reply.error || reply.noTab || reply.noAccess
       ? `The Twitch page's part (page, player and auto-save log, check history, requests) couldn't be read: ${reply && reply.noAccess ? 'the extension isn\'t allowed on twitch.tv' : reply && reply.noTab ? 'no Twitch tab' : 'the Twitch tab didn\'t answer'}. Only the background's part is shown.`
@@ -340,7 +340,7 @@ $('export').addEventListener('click', async () => {
     const traces = data.page ? await allTraces((n) => { b.textContent = `Reading traces… ${n}`; }) : [];
     b.textContent = 'Zipping…';
     const now = Date.now();
-    const files = exportFiles({ now, version: api.runtime.getManifest().version, userAgent: navigator.userAgent, bg: data.bg, runs: data.runs, page: data.page, pageError: data.pageError, traces });
+    const files = exportFiles({ now, version: api.runtime.getManifest().version, userAgent: navigator.userAgent, bg: data.bg, runs: data.runs, muteWatch: data.muteWatch, page: data.page, pageError: data.pageError, traces });
     const zip = await makeZip(files, new Date(now));
     const url = URL.createObjectURL(new Blob([zip], { type: 'application/zip' }));
     const a = el('a', { href: url, download: files[0].name.split('/')[0] + '.zip' });
@@ -355,8 +355,8 @@ $('export').addEventListener('click', async () => {
 });
 
 $('clear').addEventListener('click', async () => {
-  if (!confirm('Empty the dev log (background, page, player, auto-save) and the auto-save run history? Saved audio and the VODs\' check history stay.')) return;
-  await api.storage.local.set({ devBgLog: [], devRuns: [] });
+  if (!confirm('Empty the dev log (background, page, player, auto-save), the auto-save run history and the mute watch\'s timelines? Saved audio and the VODs\' check history stay.')) return;
+  await api.storage.local.set({ devBgLog: [], devRuns: [], devMuteWatch: {} });
   await ask('devlog-clear', null, true);
   load();
 });

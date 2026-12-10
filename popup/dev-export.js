@@ -67,8 +67,24 @@ export function vodFolders(vodKeys, vods, ids = new Map()) {
   return out;
 }
 
+// One VOD's mute watch (background mute-watch.js), readable: times, and
+// each change's minutes after the stream's end, with the window it happened
+// in (between the previous look and this one).
+const afterEnd = (t, end) => (end && t ? Math.round((t - end) / 6e3) / 10 : null);
+export function muteTimeline(w) {
+  const firstMuted = (w.events || []).find((e) => e.mutedSec > 0);
+  return {
+    vodId: w.vodId, channel: w.channel, firstSeen: stamp(w.firstSeenAt), lastLook: stamp(w.lastAt), live: w.live,
+    endedAt: w.endedAt ? stamp(w.endedAt) : null, endSeen: w.endSeenAt ? stamp(w.endSeenAt) : null,
+    firstMutedMinutesAfterEnd: firstMuted ? afterEnd(firstMuted.at, w.endedAt) : null,
+    firstMutedWindowMinutes: firstMuted && firstMuted.prevAt ? Math.round((firstMuted.at - firstMuted.prevAt) / 6e3) / 10 : null,
+    events: (w.events || []).map((e) => ({ time: stamp(e.at), previousLook: e.prevAt ? stamp(e.prevAt) : null, live: e.live, mutedSec: e.mutedSec, minutesAfterEnd: e.live ? null : afterEnd(e.at, w.endedAt) })),
+    checks: (w.checks || []).map((c) => ({ time: stamp(c.at), mutedSec: c.mutedSec, result: c.result, minutesAfterEnd: c.minutesAfterEnd })),
+  };
+}
+
 // d: { now, version, userAgent, bg (background lines, traces included),
-// runs, page: { lines, vods, requests } or null, pageError, traces (the
+// runs, muteWatch (storage.local devMuteWatch), page: { lines, vods, requests } or null, pageError, traces (the
 // page's trace lines) }. Returns [{ name, data }].
 export function exportFiles(d) {
   const root = `vod-unmuter-dev-${new Date(d.now).toISOString().slice(0, 16).replace(/[:T]/g, '-')}/`;
@@ -87,7 +103,7 @@ export function exportFiles(d) {
   const summary = {
     exportedAt: new Date(d.now).toISOString(), version: d.version, userAgent: d.userAgent,
     pageError: d.pageError || undefined,
-    counts: { backgroundLines: d.bg.filter((l) => l.level !== 'trace').length, backgroundTraces: d.bg.filter((l) => l.level === 'trace').length, pageLines: d.page ? d.page.lines.length : 0, pageTraces: traces.length, runs: d.runs.length },
+    counts: { backgroundLines: d.bg.filter((l) => l.level !== 'trace').length, backgroundTraces: d.bg.filter((l) => l.level === 'trace').length, pageLines: d.page ? d.page.lines.length : 0, pageTraces: traces.length, runs: d.runs.length, muteWatched: Object.keys(d.muteWatch || {}).length },
     vods: {},
   };
 
@@ -95,6 +111,9 @@ export function exportFiles(d) {
   add('background/log.txt', asText(d.bg.filter((l) => l.level !== 'trace')));
   add('background/runs.json', jsonLines(d.runs.map((r) => Object.assign({ time: stamp(r.at) }, r))));
   for (const [stage, list] of byStage(d.bg.filter((l) => l.level === 'trace'))) add(`background/${safe(stage)}.json`, jsonLines(list));
+  const timelines = Object.values(d.muteWatch || {}).map(muteTimeline).sort((a, b) => (a.firstSeen < b.firstSeen ? -1 : 1));
+  if (timelines.length) add('background/mute-timeline.json', jsonLines(timelines));
+  const timelineOf = new Map(timelines.map((m) => [m.vodId, m]));
 
   // Page.
   if (d.page) {
@@ -115,6 +134,7 @@ export function exportFiles(d) {
       muted: v ? v.muted : undefined, restorable: v ? v.restorable : undefined, savedParts: v ? v.segments : undefined, savedBytes: v ? v.bytes : undefined,
       requests: d.page && d.page.requests ? Object.entries(d.page.requests).filter(([folder]) => folder.includes(key)).map(([, s]) => s)[0] : undefined,
       checks: v && v.dev ? v.dev.checks : [],
+      muteTimeline: timelineOf.get(String((v && v.vodId) || ids.get(key) || '')),
       traces: Object.fromEntries([...stages].map(([s, l]) => [s, l.length])),
     }, null, 1) + '\n');
     for (const [stage, list] of stages) add(dir + `${safe(stage)}.json`, jsonLines(list));
@@ -132,6 +152,10 @@ const README = `VOD Unmuter: dev version export
 background/     the extension's background: log.txt, runs.json (every auto-save
                 run; "gap" = ms since the previous run), and its traces by stage
                 (auto-save.json: which VODs were picked and why, where they were sent)
+                mute-watch.json: Twitch's muted seconds every 2 min while live and
+                for 6 h after the end, each change with the previous look;
+                mute-timeline.json: the same per VOD, minutes after the end,
+                and the auto-save runs asked as soon as new muting showed
 page/           the Twitch tab's log (page, player, auto-save) and its request counts
 vods/<VOD>/     one folder per VOD (<channel>_<day streamed>_<Twitch id>):
                 vod.json      saved totals and check history (lost parts, timings)

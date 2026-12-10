@@ -13,7 +13,7 @@ const LIVE_EVERY_MINUTES = 120;
 export const MUTE_LATE_HOURS = 12; // Twitch can still mute parts this long after a stream (results.js too)
 
 // Seconds of the VOD Twitch has muted, or null when Twitch didn't say.
-function mutedSecondsOf(v) {
+export function mutedSecondsOf(v) {
   const conn = v && v.muteInfo ? v.muteInfo.mutedSegmentConnection : undefined;
   if (conn === undefined) return null;
   return ((conn && conn.nodes) || []).reduce((sum, n) => sum + (Number(n && n.duration) || 0), 0);

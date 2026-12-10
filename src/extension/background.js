@@ -20,6 +20,7 @@
 import { DEFAULTS } from '../common/settings.js';
 import { api, devLastRuns, devRun, devTrace, isDevMode, log, session, setDevMode, updateState } from './state.js';
 import { findWork } from './twitch-vods.js';
+import { muteWatchTick, startMuteWatch, WATCH_ALARM } from './mute-watch.js';
 import { closeOwnTabLater, isTabStillBusy, onCloseAlarm, pickTab, sendTo, tabClosed } from './tabs.js';
 import { recordResult, refreshBadge } from './results.js';
 import { askTwitchTab } from './menu-relay.js';
@@ -60,7 +61,12 @@ async function noteInstallType() {
   try { await api.storage.local.set({ devInstall: dev }); } catch (e) { /* ignore */ }
 }
 const devStarted = noteInstallType();
-api.alarms.onAlarm.addListener((alarm) => { if (alarm.name === ALARM) check(false, 'alarm'); });
+// Dev version: the mute watch (mute-watch.js), its alarm every 2 minutes.
+devStarted.then(startMuteWatch);
+api.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === ALARM) check(false, 'alarm');
+  if (alarm.name === WATCH_ALARM) devStarted.then(() => muteWatchTick(() => check(false, 'mute-watch')));
+});
 api.alarms.onAlarm.addListener(onCloseAlarm);
 
 // ------------------------------------------------------------------ check
@@ -78,13 +84,23 @@ const GAP_MINUTES = EVERY_MINUTES * 2.5;
 // many were asked meanwhile).
 let running = null;
 let queued = null;
+let queuedForce = false, queuedKind = 'asked'; // what the queued run is: forced if any of its askers was
 function check(force, kind = force ? 'asked' : 'alarm') {
   if (!running) {
     running = checkLogged(force, kind).finally(() => { running = null; });
     return running;
   }
-  if (!force) return running;
-  if (!queued) queued = running.catch(() => {}).then(() => { queued = null; return check(true, kind); });
+  // The mute watch's run (dev version) waits too: new muting was just seen.
+  if (!force && kind !== 'mute-watch') return running;
+  if (force && !queuedForce) { queuedForce = true; queuedKind = kind; }
+  if (!queuedForce) queuedKind = kind;
+  if (!queued) {
+    queued = running.catch(() => {}).then(() => {
+      const f = queuedForce, k = queuedKind;
+      queued = null; queuedForce = false;
+      return check(f, k);
+    });
+  }
   return queued;
 }
 
