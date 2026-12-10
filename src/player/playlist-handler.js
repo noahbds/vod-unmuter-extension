@@ -198,6 +198,7 @@ export function rewritePlaylist(text, playlistUrl, auto, existing) {
   }
   if (!job.segs.length) return null;
   job.total = time;
+  job.files = files; // parts 0 to files - 1 (save-jobs.js: a stretch's last part fetches the next one's start)
   const out = { text: lines.join('\n'), raw: job.live ? text : null, job };
   if (existing) {
     if (added.length) {

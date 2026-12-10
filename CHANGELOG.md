@@ -21,6 +21,25 @@
   takes the silence before an encode for an onset and changes its first
   windows). The worst 5 ms at a join, against the original: 0 dB before;
   now 37 to 40 dB at 96 kbps (Firefox) and 21 to 26 dB (Chrome).
+- **No more dropout at the end of each compressed muted stretch.** The
+  part after a stretch plays from Twitch and isn't saved, so compressing
+  the stretch's last part had nothing to put after it, and that part
+  started with the same ~10 ms dropout. Saving now also keeps the first 3
+  AAC frames of the part after each stretch (`trail`, under 1 KB, one more
+  request per stretch), as it keeps the end of the part before (`lead`).
+  Measured in Firefox, the stretch's end: 0.5 dB before, 53 dB after.
+  Stretches saved before this have no trail and keep the dropout.
+- **The background Twitch tab no longer stays open.** Our own tab
+  (twitch.tv/robots.txt) could stay open for good: a run with nothing to
+  save never closed it; its close was skipped, and never tried again,
+  while an auto-save was running in another Twitch tab; two requests at
+  once could open two tabs (one of them forgotten); a run the tab didn't
+  accept, or that never reported back, left it open; and after a browser
+  restart the restored tab was forgotten (and could be used as if it were
+  one of yours, never closed). Now every run closes it unless the menu
+  used it in the last minute or a run is going in it (looked at again
+  every minute); one tab is opened at a time; and any VOD Unmuter tab
+  nothing uses (a restored one) is closed, at startup and by each run.
 - **Auto-save reaches VODs up to a week old.** Twitch deletes muted parts'
   originals within about a day, but sometimes keeps its "-unmuted" backups
   longer: a VOD 38 hours old still had all 756. Auto-save only looked at

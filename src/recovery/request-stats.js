@@ -43,7 +43,7 @@ export const bodySize = (r) => Number(r && r.headers && r.headers.get && r.heade
 export function describeRequests(vodBase) {
   const s = requestStats.get(vodBase);
   if (!s) return 'none yet';
-  const order = ['check', 'probe', 'save', 'lead', 'play'];
+  const order = ['check', 'probe', 'save', 'lead', 'trail', 'play'];
   const kinds = Object.keys(s.kinds).sort((a, b) => order.indexOf(a) - order.indexOf(b));
   const total = kinds.reduce((n, k) => n + Object.values(s.kinds[k]).reduce((a, b) => a + b, 0), 0);
   return `${total} request(s): ` + kinds.map((k) => `${k} ${Object.entries(s.kinds[k]).map(([st, n]) => `${st}×${n}`).join(' ')}`).join(' · ') +

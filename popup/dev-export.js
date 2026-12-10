@@ -171,7 +171,7 @@ vods/<VOD>/     one folder per VOD (<channel>_<day streamed>_<Twitch id>):
                 play.json     each part the player asked for, step by step:
                               donor, demux (PIDs, PTS, AAC frames), splice details
                 handoff.json  check downloads handed straight to saving
-                save.json     saving: downloads, AAC frames, packing, storage, leads
+                save.json     saving: downloads, AAC frames, packing, storage, leads and trails
                 compress.json AAC re-encoding results
                 auto-save.json the page side of auto-save: token, playlists, timings
 other/          traces about no VOD in particular (e.g. limit.json: rate limiting)

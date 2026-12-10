@@ -220,7 +220,9 @@ of every encode, which would leave a gap every 10 seconds. The extension
 encodes each segment with the end of the previous one in front of it and the
 start of the next one behind it (AAC frames overlap: a segment's last frame
 also carries the next one's start), and cuts exactly at the segment's start
-and end. The encoder's delay is measured on your machine the first time.
+and end. Around a muted stretch, the parts before and after play from Twitch
+and aren't saved: saving keeps the last 8 AAC frames of the part before it
+and the first 3 of the part after it (a few KB) for this. The encoder's delay is measured on your machine the first time.
 Tested result: the restored sound is in sync to the sample, with no dip at the
 joins (between two compressed parts: 37–40 dB signal-to-noise at 96 kbps in
 Firefox, 21–26 dB in Chrome).

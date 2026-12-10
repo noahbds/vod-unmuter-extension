@@ -6,8 +6,10 @@
 // recovery/save-jobs.js).
 //
 // Each part is re-encoded with the end of the part before it in front and
-// the start of the part after it behind (when saved), then cut exactly at
-// its own start and end (see media/aac-encode.js reencode).
+// the start of the part after it behind, then cut exactly at its own start
+// and end (see media/aac-encode.js reencode). Around a muted stretch, the
+// parts before and after aren't saved: their frames were saved with it
+// (`lead` with its first part, `trail` with its last: recovery/save-jobs.js).
 import { log } from './log.js';
 import { audioRange, idb } from './db.js';
 import { listSaved, loadRecord, putRecord, savedChanged } from './saved-db.js';
@@ -79,13 +81,13 @@ async function compressOne(vod, kbps, onProgress) {
         if (numSet.has(num + 1)) {
           ahead = { num: num + 1, rec: await loadRecord(vod, num + 1) };
           after = (await framesOf(await currentRecord(ahead.rec))).slice(0, NEXT_FRAMES);
-        }
+        } else if (rec.trail) after = splitAdts(rec.trail).slice(0, NEXT_FRAMES);
         const pcm = await decodeFrames(lead.concat(frames, after), audioInfo);
         const skip = lead.length * 1024, end = skip + frames.length * 1024;
         const data = await reencode(lead.length ? pcm.map((c) => c.subarray(0, skip)) : null,
           pcm.map((c) => c.subarray(skip, end)), audioInfo, kbps, delay, frames.length,
           after.length ? pcm.map((c) => c.subarray(end)) : null);
-        if (data) next = Object.assign({ fmt: 'aac', type: 0x0f, pts: current.pts, kbps, data }, rec.lead ? { lead: rec.lead } : {});
+        if (data) next = Object.assign({ fmt: 'aac', type: 0x0f, pts: current.pts, kbps, data }, rec.lead ? { lead: rec.lead } : {}, rec.trail ? { trail: rec.trail } : {});
       } catch (e) {
         count.failed++;
         log('warn', `compressing part ${num} of VOD ${vod} to AAC ${kbps} kbps failed, it stays lossless`, e);

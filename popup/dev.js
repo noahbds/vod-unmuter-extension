@@ -37,7 +37,7 @@ function when(t) {
 const span = (ms) => (ms == null ? '' : ms < 6e4 ? `${Math.round(ms / 1000)} s` : ms < 36e5 ? `${Math.round(ms / 6e4)} min` : ms < 48 * 36e5 ? `${(ms / 36e5).toFixed(1)} h` : `${(ms / 864e5).toFixed(1)} days`);
 const ago = (t) => (t ? `${span(Date.now() - t)} ago` : 'never');
 const LEVELS = { debug: 0, log: 1, info: 1, warn: 2, error: 3 };
-const ORDER = ['check', 'probe', 'save', 'lead', 'play'];
+const ORDER = ['check', 'probe', 'save', 'lead', 'trail', 'play'];
 function describeRequests(s) {
   if (!s || !s.kinds) return '';
   const kinds = Object.keys(s.kinds).sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b));
@@ -254,7 +254,7 @@ const STAGES = {
   container: 'MP4 or TS per quality, init files (tracks, codecs, timescales)',
   play: 'each part the player asked for: every step, donor, demux and splice details',
   handoff: 'a check\'s download handed straight to saving',
-  save: 'saving: plan, downloads, AAC frames, packing, storage, leads',
+  save: 'saving: plan, downloads, AAC frames, packing, storage, leads and trails',
   compress: 'AAC re-encoding in the storage worker',
   'auto-save': 'auto-save: VOD selection (background), token, playlists, timings',
   'mute-watch': 'mute watch (background): Twitch\'s muted seconds every 2 min, the runs it asked for, what their checks found',

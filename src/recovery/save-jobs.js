@@ -75,16 +75,29 @@ export function storageFullFor(vod) {
   for (const j of jobs) if (j.vodKey === vod) { j.limitReached = true; j.storageFull = true; scheduleResult(j); }
 }
 
-// The end (last 8 AAC frames, a few KB) of segment num-1, which plays
-// normally (it isn't muted), so it is still on Twitch: saved with the first
-// part of a muted stretch, so that compressing it later (in the storage
-// host, without network) joins seamlessly. null when no quality has it.
-async function fetchLead(job, num, query = '') {
-  if (num <= 0) return null; // the VOD's first part: nothing plays before it
+// The parts around a muted stretch play normally (they aren't muted), so
+// they are still on Twitch. Saved with the stretch, so that compressing it
+// later (in the storage worker, without network) joins seamlessly:
+// - lead: the end (last 8 AAC frames, a few KB) of part num-1, with the
+//   stretch's first part (the encoder's priming);
+// - trail: the start (first 3 AAC frames) of part num+1, with the
+//   stretch's last part (AAC frames overlap: the last frame carries the
+//   start of the next part; encoded without it, the part after the stretch
+//   starts with a ~10 ms dropout).
+// null when no quality has it.
+const NEIGHBOR = {
+  lead: { delta: -1, take: (f) => f.slice(-8), what: 'last 8 AAC frames', why: 'the encoder needs the frames before a muted stretch to join it seamlessly when compressing (AAC priming)' },
+  trail: { delta: 1, take: (f) => f.slice(0, 3), what: 'first 3 AAC frames', why: 'the encoder needs the start of the part after a muted stretch to end it seamlessly when compressing (AAC frames overlap)' },
+};
+async function fetchNeighbor(job, num, side, query = '') {
+  const { delta, take, what, why } = NEIGHBOR[side];
+  const other = num + delta;
+  if (other < 0) return null; // the VOD's first part: nothing plays before it
+  if (job.files && other >= job.files) return null; // the VOD's last part (or, still recording, the newest)
   for (const dir of saveDirs(job)) {
     try {
       const ext = await renditionExt(job, dir);
-      const r = await fetchPatient(saveLimited, job.vodBase + dir + '/' + (num - 1) + ext + query, undefined, 'lead');
+      const r = await fetchPatient(saveLimited, job.vodBase + dir + '/' + other + ext + query, undefined, side);
       if (!r || !r.ok) continue;
       const bytes = new Uint8Array(await r.arrayBuffer());
       let frames = null;
@@ -96,16 +109,19 @@ async function fetchLead(job, num, query = '') {
         frames = audio && splitAdts(packetsToAdts(audio.packets));
       }
       if (frames && frames.length) {
-        trace('save', { job, num }, `lead for part ${num}: last 8 AAC frames of part ${num - 1} from ${dir}`, { from: dir, part: num - 1, frames: describeFrames(frames.slice(-8)), why: 'the encoder needs the frames before a muted stretch to join it seamlessly when compressing (AAC priming)' });
-        return concat(frames.slice(-8));
+        trace('save', { job, num }, `${side} for part ${num}: ${what} of part ${other} from ${dir}`, { from: dir, part: other, frames: describeFrames(take(frames)), why });
+        return concat(take(frames));
       }
-      trace('save', { job, num }, `lead for part ${num}: ${dir} answered but had no AAC frames`, { from: dir, bytes: bytes.length });
-    } catch (e) { trace('save', { job, num }, `lead for part ${num}: ${dir} failed`, { from: dir, error: e }); /* try the next quality */ }
+      trace('save', { job, num }, `${side} for part ${num}: ${dir} answered but had no AAC frames`, { from: dir, bytes: bytes.length });
+    } catch (e) { trace('save', { job, num }, `${side} for part ${num}: ${dir} failed`, { from: dir, error: e }); /* try the next quality */ }
   }
-  trace('save', { job, num }, `lead for part ${num}: no quality had part ${num - 1}, saved without a lead`, null);
+  trace('save', { job, num }, `${side} for part ${num}: no quality had part ${other}, saved without a ${side}`, null);
   return null;
 }
-const startsStretch = (job, num) => !((job.byNum && job.byNum.has(num - 1)) || job.segs.some((s) => s.num === num - 1));
+// Muted parts next to it (the part before / after isn't muted: it plays from Twitch).
+const mutedPart = (job, num) => (job.byNum && job.byNum.has(num)) || job.segs.some((s) => s.num === num);
+const startsStretch = (job, num) => !mutedPart(job, num - 1);
+const endsStretch = (job, num) => !mutedPart(job, num + 1);
 
 // `dir`: the quality `bytes` were downloaded from (MP4 files need its init
 // file to find the sound).
@@ -127,7 +143,10 @@ export async function saveFromBytes(seg, bytes, dir, isMp4) {
     if (ev) ev.audio = describeTsAudio(audio);
     pack = () => packLossless(audio);
   }
-  const lead = startsStretch(job, seg.num) ? await fetchLead(job, seg.num, seg.query || '') : null;
+  const [lead, trail] = await Promise.all([
+    startsStretch(job, seg.num) ? fetchNeighbor(job, seg.num, 'lead', seg.query || '') : null,
+    endsStretch(job, seg.num) ? fetchNeighbor(job, seg.num, 'trail', seg.query || '') : null,
+  ]);
   let tStore = 0;
   const info = await serially(async () => {
     if (job.limitReached || job.saved.has(seg.num)) return null;
@@ -135,9 +154,10 @@ export async function saveFromBytes(seg, bytes, dir, isMp4) {
     const rec = await pack();
     if (ev) Object.assign(ev, { packMs: msSince(tp), format: rec.fmt === 'adts' ? 'ADTS AAC frames (TS/PES headers stripped), deflated: bit-exact' : 'raw TS audio packets, deflated', storedBytes: rec.data ? rec.data.length || rec.data.byteLength : undefined, deflated: !!rec.packed, pts: rec.pts });
     if (lead) rec.lead = lead;
+    if (trail) rec.trail = trail;
     tStore = Date.now();
     const saved = await saveRecord(job, seg.num, rec, storageFullFor);
-    if (ev) Object.assign(ev, { storeMs: msSince(tStore), leadBytes: lead ? lead.length : 0, limitReached: !!saved.limitReached, vodBytesNow: saved.record ? saved.record.bytes : undefined, vodPartsNow: saved.record ? saved.record.segments : undefined });
+    if (ev) Object.assign(ev, { storeMs: msSince(tStore), leadBytes: lead ? lead.length : 0, trailBytes: trail ? trail.length : 0, limitReached: !!saved.limitReached, vodBytesNow: saved.record ? saved.record.bytes : undefined, vodPartsNow: saved.record ? saved.record.segments : undefined });
     if (saved.limitReached) {
       job.limitReached = true;
       scheduleResult(job);

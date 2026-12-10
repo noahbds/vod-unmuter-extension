@@ -26,7 +26,7 @@ import { api, devLastRuns, devRun, devTrace, isDevMode, log, session, setDevMode
 import { findWork } from './twitch-vods.js';
 import { endWatchTick, WATCH_ALARM, WATCH_EVERY_MINUTES } from './end-watch.js';
 import { startMuteWatch } from './mute-watch.js';
-import { closeOwnTabLater, isTabStillBusy, onCloseAlarm, pickTab, sendTo, tabClosed } from './tabs.js';
+import { closeOwnTabAfter, closeOwnTabIfIdle, closeOwnTabLater, closeStrayWorkTabs, isTabStillBusy, onCloseAlarm, pickTab, sendTo, tabClosed } from './tabs.js';
 import { recordResult, refreshBadge } from './results.js';
 import { askTwitchTab } from './menu-relay.js';
 import { autoList, currentAutoList, followedIsStale, followedNeedsTab, getFollowed, refreshFollowed } from './followed.js';
@@ -141,6 +141,7 @@ async function checkRun(force, kind) {
   const settings = await api.storage.sync.get(DEFAULTS);
   if (!settings.saveAudio || (!settings.autoChannels.length && !settings.autoFollowed)) {
     if (force) log('info', `auto-save: nothing to do: ${!settings.saveAudio ? 'saving is off in the menu' : 'no channel in the auto-save list'}`);
+    await closeOwnTabIfIdle();
     return { ok: true, work: 0 };
   }
 
@@ -172,8 +173,11 @@ async function checkRun(force, kind) {
     else log('info', `auto-save: the channels you follow can't be read now: ${picked ? 'the extension isn\'t allowed on twitch.tv' : 'no Twitch page available'}`);
   }
   const channels = autoList(settings, followed);
+  // Every way out below that doesn't hand a run to our tab closes it (a
+  // tab left from earlier, e.g. a run that never reported back, used to
+  // stay open until a run had work for it).
   if (!channels.length) {
-    if (picked && picked.opened) closeOwnTabLater(0);
+    await closeOwnTabIfIdle();
     log('info', 'auto-save: nothing to do: no channel in the auto-save list' + (followed ? ' and no followed channel known' : ''));
     return { ok: true, work: 0 };
   }
@@ -199,7 +203,7 @@ async function checkRun(force, kind) {
     state.note = '';
   });
   if (!work.length) {
-    if (picked && picked.opened) closeOwnTabLater(0);
+    await closeOwnTabIfIdle();
     log('info', 'auto-save: nothing to save now');
     return { ok: true, work: 0 };
   }
@@ -233,8 +237,10 @@ async function checkRun(force, kind) {
       for (const id of work) if (s.vods[id]) s.vods[id].running = false;
       s.note = reply && reply.busy ? '' : 'Could not reach the Twitch tab';
     });
+    await closeOwnTabIfIdle();
     return { ok: false };
   }
+  if (picked.opened) closeOwnTabAfter(BUSY_MINUTES + 1); // closed even if the run never reports back
   return { ok: true, work: work.length };
 }
 
@@ -259,6 +265,9 @@ api.storage.onChanged.addListener(async (changes, area) => {
   if (area === 'sync' && changes.autoFollowed && changes.autoFollowed.newValue) check(true);
 });
 api.runtime.onStartup.addListener(refreshBadge);
+// The browser may have restored our work tab from the last session: it was
+// forgotten with the session, nothing will use it.
+api.runtime.onStartup.addListener(() => { closeStrayWorkTabs().catch(() => {}); });
 
 async function finished(sender) {
   const { autoQueued } = await session.get({ autoQueued: false });
@@ -272,6 +281,7 @@ async function finished(sender) {
   const ours = !!(sender && sender.tab && sender.tab.id === ownTab);
   log('info', `auto-save run finished${ours ? '; closing the background tab' : ''}`);
   if (ours) closeOwnTabLater(3); // its page says "All done" for a moment
+  else await closeOwnTabIfIdle();
 }
 
 api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
