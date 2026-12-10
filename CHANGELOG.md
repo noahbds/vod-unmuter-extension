@@ -2,6 +2,19 @@
 
 ## 2.0.2 (in progress: not released yet)
 
+- **Auto-save reaches VODs up to a week old.** Twitch deletes muted parts'
+  originals within about a day, but sometimes keeps its "-unmuted" backups
+  longer: a VOD 38 hours old still had all 756. Auto-save only looked at
+  VODs that ended less than 36 hours ago; it now checks those up to 7 days
+  old once, at most 2 of them per run. One with nothing left costs a sample
+  of 24 parts.
+- **Saving tries the smaller qualities' "-unmuted" backups.** When a part's
+  original was gone and only its "-unmuted" backup was left, saving
+  downloaded it from Source (~11.5 MB per 10 s at 1080p60: 8.7 GB for one
+  VOD's 181 MB of sound): smaller qualities were tried only for their
+  original, believed to be the only file there. Their "-unmuted" backups
+  exist too (seen in 360p30), so saving now tries the same kind of file the
+  check found, and counts each kind's odds apart.
 - **Auto-save right after a stream ends.** Twitch mutes a VOD a few
   minutes after its stream ends (never while it's live, in every case
   measured), and deletes some muted parts' originals from minutes to hours

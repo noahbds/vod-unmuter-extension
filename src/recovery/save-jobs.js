@@ -163,7 +163,7 @@ function takeFromCheck(url, response) {
   const path = url.split('?')[0];
   const job = jobs.find((j) => path.startsWith(j.vodBase) && (j.auto || isCurrent(j)));
   if (!job || !savingOn(job) || job.limitReached || job.savedAll) return false;
-  const m = /^([^/]+)\/(\d+)(?:-unmuted)?\.(ts|mp4)$/.exec(path.slice(job.vodBase.length));
+  const m = /^([^/]+)\/(\d+)(-unmuted)?\.(ts|mp4)$/.exec(path.slice(job.vodBase.length));
   if (!m) return false;
   const num = +m[2];
   const seg = (job.byNum && job.byNum.get(num)) || job.segs.find((s) => s.num === num);
@@ -176,16 +176,19 @@ function takeFromCheck(url, response) {
   // not taken, saving downloads the smaller file. (An untried quality
   // doesn't block it: the check's file costs nothing more, saving's tries
   // of the smaller ones decide.)
-  const smaller = smallerFirst(seg, m[1], undefined, (d) => urlFor(seg, d + '/.ts'), true);
+  // (Of the same kind as the check's file: its "-unmuted" backup when
+  // that's what the check found.)
+  const sfx = m[3] ? '-unmuted.ts' : '.ts';
+  const smaller = smallerFirst(seg, m[1], undefined, (d) => urlFor(seg, d + '/' + sfx), true, sfx);
   if (smaller.length) {
-    trace('handoff', seg, `part ${num}: not taken from the check (${m[1]}): saving tries ${smaller.join(', ')} first (smaller)`, { url, quality: m[1], smaller, odds: smallerOdds.get(job.vodBase) });
+    trace('handoff', seg, `part ${num}: not taken from the check (${m[1]}${sfx === '.ts' ? '' : ', ' + sfx}): saving tries ${smaller.join(', ')} first (smaller)`, { url, quality: m[1], suffix: sfx, smaller, odds: smallerOdds.get(job.vodBase) });
     return false;
   }
   let done;
   handing.set(num, new Promise((resolve) => { done = resolve; }));
   const taken = saveLimited.tryRun(async () => {
     try {
-      await saveFromBytes(seg, new Uint8Array(await response.arrayBuffer()), m[1], m[3] === 'mp4');
+      await saveFromBytes(seg, new Uint8Array(await response.arrayBuffer()), m[1], m[4] === 'mp4');
       if (job.saved.has(num)) {
         const q = prettyQuality(m[1]);
         job.fromCheck = job.fromCheck || {};
@@ -257,18 +260,18 @@ export async function maybeSaveAll(job) {
       const ext = await renditionExt(job, dir);
       const url = urlFor(seg, dir + '/' + sfx, ext);
       if (known.get(url) === false) {
-        if (smaller) noteSmallerSkip(job, dir);
+        if (smaller) noteSmallerSkip(job, dir + '/' + sfx);
         trace('save', seg, `part ${seg.num}: ${dir}/${sfx} known as deleted, skipped`, { url });
         continue;
       }
       try {
         const r = await fetchPatient(saveLimited, url, { cache: 'no-store' }, 'save');
-        if (!r) { if (smaller) noteSmallerSkip(job, dir); throw new Error('network error, 3 tries'); }
+        if (!r) { if (smaller) noteSmallerSkip(job, dir + '/' + sfx); throw new Error('network error, 3 tries'); }
         if (smaller && (r.ok || isMiss(r.status))) {
-          noteSmallerAnswer(job, dir, r.ok);
+          noteSmallerAnswer(job, dir + '/' + sfx, r.ok);
           if (r.ok) smallerHits[prettyQuality(dir)] = (smallerHits[prettyQuality(dir)] || 0) + 1;
           else smallerMisses++;
-          trace('save', seg, `part ${seg.num}: smaller quality ${dir} ${r.ok ? 'found: downloaded instead of the bigger file' : `deleted (${r.status})`}`, { url, status: r.status, odds: smallerOdds.get(job.vodBase) });
+          trace('save', seg, `part ${seg.num}: smaller quality ${dir}${sfx === '.ts' ? '' : ` (${sfx})`} ${r.ok ? 'found: downloaded instead of the bigger file' : `deleted (${r.status})`}`, { url, status: r.status, odds: smallerOdds.get(job.vodBase) });
         }
         if (!r.ok) { if (isMiss(r.status)) markMissing(url, jobOf(url)); continue; }
         known.set(url, true);

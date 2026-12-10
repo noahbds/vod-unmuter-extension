@@ -46,7 +46,7 @@ function renderFollowed(on, followed, autoChannels, autoState) {
   $('followedSummary').classList.toggle('status-bad', !!followed && !!followed.error);
   const list = $('followedList');
   list.replaceChildren();
-  if (!recent.length) list.append(el('p', { class: 'muted' }, logins.length ? 'No VOD in the last 36 hours.' : 'Nothing to show.'));
+  if (!recent.length) list.append(el('p', { class: 'muted' }, logins.length ? 'No VOD in the last 7 days.' : 'Nothing to show.'));
   for (const { login } of recent) {
     const ch = autoState.channels[login] || {};
     list.append(el('div', { class: 'item' },
