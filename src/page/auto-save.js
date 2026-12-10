@@ -153,6 +153,7 @@ async function autoSave(vodId, meta) {
           throw new Error('subscriber-only: TwitchNoSub is installed but could not open this VOD');
         }
       } else if (oldTwitchNoSub()) {
+        note('TwitchNoSub: old version', { patch: 'loaded from the web (jsDelivr): not run' });
         throw new Error(OLD_TNS_ERROR);
       }
     }
