@@ -280,8 +280,13 @@ on twitch.tv because that's where the audio is stored.
 
 Add channels in the popup (name, `@name` or a twitch.tv link). Every 20
 minutes the extension looks for VODs from those channels that are **live or
-ended less than 36 hours ago**, and saves their muted parts without you
+ended less than 7 days ago**, and saves their muted parts without you
 playing them.
+
+- **Older VODs:** Twitch deletes muted parts' originals within about a day,
+  but sometimes keeps its "-unmuted" backups longer (a VOD 38 hours old still
+  had all of them). So VODs from 36 hours to 7 days old are checked once
+  too, at most 2 per run. One with nothing left costs a sample of 24 parts.
 
 - **Right after a stream ends:** Twitch mutes a VOD a few minutes after its
   stream ends (not while it's live), and can delete the originals of muted

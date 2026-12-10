@@ -3,7 +3,15 @@
 import { gql as twitchGql } from '../common/twitch.js';
 import { hoursAgo, log } from './state.js';
 
-const WINDOW_HOURS = 36;      // after this, Twitch has deleted the originals
+// How far back. Twitch deletes muted parts' originals 13 to 32 hours after
+// the stream (measured on 81 VODs), but sometimes keeps their "-unmuted"
+// backups longer: a VOD 38 h old still had all 756. So VODs up to a week
+// old are checked once (a VOD with nothing left costs a sample of 24 parts:
+// scan-scheduler.js), at most LATE_PER_RUN of them per run (the others wait
+// for later runs), so a first run doesn't check dozens at once.
+const WINDOW_HOURS = 7 * 24;
+const LATE_AFTER_HOURS = 36;
+const LATE_PER_RUN = 2;
 const RETRY_MINUTES = 15;     // don't redo a VOD more often than this
 // A stream still live: Twitch mutes it only after it ends (end-watch.js
 // then starts a run within minutes), so every 2 hours is enough. Checking
@@ -38,6 +46,7 @@ export async function findWork(channels, state, force, saved = new Map()) {
   // Channels with nothing to do get one summary line, not one line each
   // (with "Channels I follow" there can be hundreds).
   const quiet = { none: 0, done: 0, waiting: 0 };
+  let lateTaken = 0;
   for (let start = 0; start < channels.length; start += GQL_BATCH) {
     const batch = channels.slice(start, start + GQL_BATCH);
     let data = null, batchErr = null;
@@ -100,11 +109,14 @@ export async function findWork(channels, state, force, saved = new Map()) {
         if (!force && live && mutedSeconds === null && rec.lastRun && now - rec.lastRun < LIVE_EVERY_MINUTES * 6e4) { notes.push(`${what}: checked ${hoursAgo(rec.lastRun)}, again every ${LIVE_EVERY_MINUTES / 60} h while live`); continue; }
         if (!force && rec.lastRun && now - rec.lastRun < RETRY_MINUTES * 6e4) { notes.push(`${what}: tried ${hoursAgo(rec.lastRun)}, again after ${RETRY_MINUTES} min`); continue; }
         if (!force && rec.retryAfter && now < rec.retryAfter) { notes.push(`${what}: ${rec.error || 'nothing muted yet'}, checked again at ${new Date(rec.retryAfter).toLocaleTimeString()}`); continue; }
-        notes.push(`${what}: to save`);
+        const late = !live && now - endedAt > LATE_AFTER_HOURS * 36e5;
+        if (late && lateTaken >= LATE_PER_RUN) { notes.push(`${what}: older than ${LATE_AFTER_HOURS} h, checked in a later run (${LATE_PER_RUN} such VODs per run)`); continue; }
+        if (late) lateTaken++;
+        notes.push(`${what}: to save${late ? ' (older VOD: Twitch may have kept "-unmuted" backups)' : ''}`);
         work.push(v.id);
       }
       if (!notes.length) quiet.none++;
-      else if (notes.some((n) => /: to save$/.test(n))) log('info', `${ch.name}: ${notes.join(' · ')}`);
+      else if (notes.some((n) => /: to save( \(|$)/.test(n))) log('info', `${ch.name}: ${notes.join(' · ')}`);
       else if (notes.every((n) => /: done \(/.test(n))) quiet.done++;
       else quiet.waiting++;
     });
@@ -112,7 +124,7 @@ export async function findWork(channels, state, force, saved = new Map()) {
   const parts = [];
   if (quiet.done) parts.push(`${quiet.done} with their recent VODs done (saved, or nothing muted)`);
   if (quiet.waiting) parts.push(`${quiet.waiting} with nothing to save right now (nothing muted yet, all saved so far, or checked a moment ago)`);
-  if (quiet.none) parts.push(`${quiet.none} with no VOD in the last ${WINDOW_HOURS} h`);
+  if (quiet.none) parts.push(`${quiet.none} with no VOD in the last ${WINDOW_HOURS / 24} days`);
   if (parts.length) log('info', `other channels: ${parts.join(', ')}`);
   // Forget VODs older than Twitch's 60-day limit.
   for (const [id, v] of Object.entries(state.vods)) {

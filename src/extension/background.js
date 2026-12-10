@@ -2,8 +2,9 @@
 //
 // Auto-save: every 20 minutes, look at the channels in the popup's auto-save
 // list (and, with "Channels I follow" on, the channels the viewer follows:
-// followed.js). For each VOD that is live or ended less than 36 hours ago
-// (Twitch deletes the originals within about a day), ask a twitch.tv tab to
+// followed.js). For each VOD that is live or ended less than 7 days ago
+// (Twitch deletes the originals within about a day, but sometimes keeps
+// "-unmuted" backups longer: twitch-vods.js), ask a twitch.tv tab to
 // save its muted parts: an open one, or our own background one
 // (twitch.tv/robots.txt, shown as a VOD Unmuter page: ui/work-page.js), closed
 // when done. And right after a stream ends: Twitch mutes a VOD minutes after

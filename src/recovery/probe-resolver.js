@@ -155,8 +155,9 @@ export const allDirs = (job) => renditions.get(job.vodBase) || FALLBACK_DIRS;
 // lower-bitrate sound (~67 and ~50 kbps), so they come last.
 export const donorDirs = (job) => saveDirs(job).filter((d) => d !== job.dir);
 // Other qualities: only the original file name. Twitch's "-unmuted"
-// backup has never turned up in another quality in our tests, and checking
-// it would double the requests.
+// backup does exist in other qualities (seen in 360p30), but asking it of
+// every quality would double the check's requests; saving tries it in the
+// smaller qualities (smallerFirst).
 export function donorSources(seg, dirs) {
   return (dirs || donorDirs(seg.job)).map((dir) => dir + '/.ts');
 }
@@ -344,12 +345,18 @@ export function saveDirs(job) {
 // first tries the smaller qualities, as long as they pay off on this VOD:
 // Twitch deletes muted parts' files quality by quality (audio_only was
 // gone for every muted part asked in that VOD), so each smaller quality is
-// tried on a few parts, then only while it is found often enough.
-// Per VOD folder: quality -> { started, answered, found }.
+// tried on a few parts, then only while it is found often enough. Its
+// original file and its "-unmuted" backup are counted apart: one can be
+// deleted and not the other (a VOD 38 h old: every Source original gone,
+// every "-unmuted" backup there, in Source and in 360p30 alike).
+// Per VOD folder: "quality/suffix" ("480p30/.ts", "480p30/-unmuted.ts";
+// a bare quality is its ".ts") -> { started, answered, found }.
 const SMALLER_TRIES = 3;      // tried this many times before its answers decide
 const SMALLER_HIT_RATE = 0.25; // then only while found at least this often
 export const smallerOdds = new Map();
-function oddsOf(job, dir) {
+const oddsKey = (source) => (source.includes('/') ? source : source + '/.ts');
+function oddsOf(job, source) {
+  const dir = oddsKey(source);
   let v = smallerOdds.get(job.vodBase);
   if (!v) { v = new Map(); smallerOdds.set(job.vodBase, v); if (smallerOdds.size > 50) smallerOdds.delete(smallerOdds.keys().next().value); }
   if (!v.has(dir)) v.set(dir, { started: 0, answered: 0, found: 0 });
@@ -370,14 +377,14 @@ export function noteSmallerAnswer(job, dir, found) {
   if (found) o.found++;
 }
 
-// The smaller qualities to try before `dir` for this part (its '.ts' file
-// only: Twitch's "-unmuted" backup never turned up in another quality),
-// smallest first: promising (`proven`: see smallerPromising), and not
-// already known as deleted.
-export function smallerFirst(seg, dir, dirs = saveDirs(seg.job), urlOf = null, proven = false) {
+// The smaller qualities to try before `dir` for this part, smallest first:
+// the same kind of file the check found (`sfx`: its original '.ts', or its
+// '-unmuted.ts' backup when only that was left), promising (`proven`: see
+// smallerPromising), and not already known as deleted.
+export function smallerFirst(seg, dir, dirs = saveDirs(seg.job), urlOf = null, proven = false, sfx = '.ts') {
   const at = dirs.indexOf(dir);
   if (at <= 0) return [];
-  return dirs.slice(0, at).filter((d) => d !== dir && smallerPromising(seg.job, d, proven) && !(urlOf && known.get(urlOf(d)) === false));
+  return dirs.slice(0, at).filter((d) => d !== dir && smallerPromising(seg.job, d + '/' + sfx, proven) && !(urlOf && known.get(urlOf(d)) === false));
 }
 
 // The files to download a part's sound from, in order: smaller qualities
@@ -395,8 +402,8 @@ export function saveOrder(seg, dirs = saveDirs(seg.job), reserve = false) {
   const slash = src.indexOf('/');
   const first = slash < 0 ? [seg.job.dir, src] : [src.slice(0, slash), src.slice(slash + 1)];
   if (!dirs.includes(first[0])) return all;
-  const smaller = smallerFirst(seg, first[0], dirs).map((d) => [d, '.ts', true]);
-  if (reserve) for (const [d] of smaller) noteSmallerStart(seg.job, d);
+  const smaller = smallerFirst(seg, first[0], dirs, null, false, first[1]).map((d) => [d, first[1], true]);
+  if (reserve) for (const [d, x] of smaller) noteSmallerStart(seg.job, d + '/' + x);
   const head = [...smaller, first];
   return [...head, ...all.filter(([d, s]) => !head.some(([hd, hs]) => hd === d && hs === s))];
 }
