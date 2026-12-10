@@ -45,6 +45,11 @@
   channel, or TwitchNoSub), and logged it as a warning each time, which
   Chrome lists on the extension's Errors page. It's now a normal log line
   (the menu still says why the VOD isn't saved).
+- **A short note for subscriber-only VODs in the menu's status.** It said
+  "<channel>'s latest VOD is subscriber-only…" once per VOD, so with many
+  auto-save channels the status was a wall of text, with channels repeated.
+  It's now one note naming each channel once (the first 5, then "and N
+  more").
 - **Auto-save reaches VODs up to a week old.** Twitch deletes muted parts'
   originals within about a day, but sometimes keeps its "-unmuted" backups
   longer: a VOD 38 hours old still had all 756. Auto-save only looked at
