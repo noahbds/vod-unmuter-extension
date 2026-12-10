@@ -95,7 +95,7 @@
   once" although nothing was asked; it now says "already known, not asked",
   as it did for the Source files.
 
-## 2.0.1
+## 2.0.1 (2026-12-07)
 
 - **Saving asks Twitch far less.** Each muted part is now downloaded from the
   file its check already found, instead of first asking audio_only, 480p30 and
