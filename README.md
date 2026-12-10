@@ -336,7 +336,9 @@ playing them.
   Without a subscription, they're saved if
   [TwitchNoSub](https://github.com/besuper/TwitchNoSub) is installed: auto-save
   asks TwitchNoSub for the VOD's playlist, the same way it opens the VOD in the
-  player.
+  player. On Chrome this needs TwitchNoSub's newer code (from its GitHub
+  page): its 0.9.3 release for Chrome loads its code from the web, which
+  VOD Unmuter won't run.
 - **Suggestions:** channels whose VODs you saved but don't auto-save show as
   "+ channel" buttons. The counter's panel also offers to auto-save a channel
   when its VOD's originals are already gone.
@@ -497,7 +499,9 @@ The VOD doesn't fit in your limit. Raise *Storage limit*, choose a smaller
 **Auto-save shows "subscriber-only"**
 The VOD needs a subscription. Log in to Twitch in this browser with a
 subscribed account, or install TwitchNoSub. If it says TwitchNoSub could not
-open the VOD, check that the VOD plays with TwitchNoSub on twitch.tv.
+open the VOD, check that the VOD plays with TwitchNoSub on twitch.tv. If it
+says TwitchNoSub's version loads its code from the web (TwitchNoSub 0.9.3 for
+Chrome), load TwitchNoSub's newer code from its GitHub page instead.
 
 **Auto-save says "Waiting for a Twitch tab to be open"**
 *Open a Twitch tab if needed* is off and no Twitch tab is open. Open one, or

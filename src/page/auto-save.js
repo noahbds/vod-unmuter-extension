@@ -38,6 +38,18 @@ function twitchNoSubPatch() {
   } catch (e) { return null; }
 }
 
+// TwitchNoSub up to 0.9.3 for Chrome (its latest release in December 2026)
+// leaves no address: its page script imports the patch from the web
+// (jsDelivr), code auto-save won't run. Its page script's own global says so.
+const OLD_TNS_CDN = /^https:\/\/cdn\.jsdelivr\.net\/gh\/besuper\/TwitchNoSub@/;
+export const OLD_TNS_ERROR = 'subscriber-only: TwitchNoSub is installed, but its version for Chrome loads its code from the web, which auto-save won\'t run: its newer code (github.com/besuper/TwitchNoSub) works';
+function oldTwitchNoSub() {
+  try {
+    // eslint-disable-next-line no-undef
+    return typeof patch_url === 'string' && OLD_TNS_CDN.test(patch_url);
+  } catch (e) { return false; }
+}
+
 // Resolves to { status, text, error } or null (patch didn't load: e.g.
 // TwitchNoSub was uninstalled and its address is stale; or timed out).
 function fetchWithTwitchNoSub(patchUrl, url) {
@@ -130,6 +142,8 @@ async function autoSave(vodId, meta) {
           log('info', '@auto-save', `VOD ${vodId}: TwitchNoSub could not open it`, r ? `(${r.status}${r.error ? ': ' + r.error : ''})` : '(no answer)');
           throw new Error('subscriber-only: TwitchNoSub is installed but could not open this VOD');
         }
+      } else if (oldTwitchNoSub()) {
+        throw new Error(OLD_TNS_ERROR);
       }
     }
     if (!master) {
