@@ -180,7 +180,10 @@ async function autoSave(vodId, meta) {
       (out.muted > out.restorable ? ` (${out.muted - out.restorable} already deleted by Twitch)` : ''));
   } catch (e) {
     out.error = (e && e.message) || String(e);
-    log('warn', '@auto-save', `VOD ${vodId}:`, out.error);
+    // Subscriber-only, without access: expected (not a fault), and the next
+    // runs wait 3 hours before trying it again (results.js). A warning here
+    // would be listed by Chrome as one of the extension's errors.
+    log(/subscriber-only/i.test(out.error) ? 'info' : 'warn', '@auto-save', `VOD ${vodId}:`, out.error);
   } finally {
     // Forget it, so the next run starts fresh and memory is freed.
     if (job) evictVodState(job.vodBase, job);
