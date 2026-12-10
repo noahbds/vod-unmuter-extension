@@ -2,19 +2,25 @@
 
 ## 2.0.2 (in progress: not released yet)
 
-- **Dev version: the mute watch.** Every 2 minutes, it asks Twitch's API
-  how much of each auto-save VOD is muted, while live and for 6 hours after
-  the end (no Twitch tab needed). It keeps each change with the previous
-  look, so when the muting appeared is known to within 2 minutes, and asks
-  for an auto-save run as soon as new muting shows: that run's check says
-  how many originals were already deleted. The Dev page shows it: a Mute
-  watch tab (each VOD, when its muting was first seen, what its check
-  found), lines in the Log tab when a stream ends, muting appears and the
-  check answers, and a "mute-watch" stage in the Trace tab. It goes into
-  the export as `background/mute-watch.json`,
-  `background/mute-timeline.json`, and each VOD's `vod.json`. Auto-save's 20-minute runs never saw a VOD muted while
-  it was live, and some had every muted original gone 1.5 h after the end.
-  This measures whether saving while live is worth building.
+- **Auto-save right after a stream ends.** Twitch mutes a VOD a few
+  minutes after its stream ends (never while it's live, in every case
+  measured), and deletes some muted parts' originals from minutes to hours
+  later: VODs checked by the 20-minute run 1.5 hours after their end had
+  lost every muted part. While an auto-save channel is live, and for 3
+  hours after its stream ends, Twitch's API is now asked every 2 minutes
+  how much of the VOD is muted (one small request for all of them, no
+  Twitch tab), and new muting starts an auto-save run at once. Measured on
+  a real VOD: muted 2–4 minutes after the end, saved 15 seconds later, all
+  126 parts. (The README said Twitch mutes streams while live: it doesn't.)
+- **Dev version: the mute watch.** It records what the end watch (above)
+  sees: each look's muted seconds, each change with the previous look, so
+  when the muting appeared is known to within 2 minutes, and what the run
+  it started found (originals still there, already deleted). The Dev page
+  shows it: a Mute watch tab, lines in the Log tab when a stream ends,
+  muting appears and the check answers, and a "mute-watch" stage in the
+  Trace tab. It goes into the export as `background/mute-watch.json`,
+  `background/mute-timeline.json`, and each VOD's `vod.json`. This
+  measures whether saving while live is worth building.
 - **Compressing only when it can change something.** After saving, each
   VOD's saved parts were read again by a compression run, twice when
   auto-save saved it (saving's end and auto-save both asked), even with

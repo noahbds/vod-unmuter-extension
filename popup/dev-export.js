@@ -158,7 +158,7 @@ background/     the extension's background: log.txt, runs.json (every auto-save
                 run; "gap" = ms since the previous run), and its traces by stage
                 (auto-save.json: which VODs were picked and why, where they were sent)
                 mute-watch.json: Twitch's muted seconds every 2 min while live and
-                for 6 h after the end, each change with the previous look;
+                for 3 h after the end, each change with the previous look;
                 mute-timeline.json: the same per VOD, minutes after the end,
                 and the auto-save runs asked as soon as new muting showed
 page/           the Twitch tab's log (page, player, auto-save) and its request counts

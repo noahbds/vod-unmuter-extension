@@ -225,7 +225,7 @@ function renderMute() {
           el('td', { title: `VOD ${w.vodId}` }, `${w.channel || '?'} · ${w.vodId}`),
           el('td', null, w.live ? 'live' : w.endedAt ? `ended ${when(w.endedAt)}` : '?'),
           el('td', { class: 'num' }, w.mutedSec === null || w.mutedSec === undefined ? '?' : `${w.mutedSec} s`),
-          el('td', null, m ? (!m.prevAt ? `already muted at the first look (${m.live ? 'while live' : `${span(Math.max(0, m.at - w.endedAt))} after the end`}): when isn't known` : m.live ? `while live${between(m)}` : `${span(Math.max(0, m.at - w.endedAt))} after the end${between(m)}`) : w.live ? 'not yet' : 'not yet (watched 6 h after the end)'),
+          el('td', null, m ? (!m.prevAt ? `already muted at the first look (${m.live ? 'while live' : `${span(Math.max(0, m.at - w.endedAt))} after the end`}): when isn't known` : m.live ? `while live${between(m)}` : `${span(Math.max(0, m.at - w.endedAt))} after the end${between(m)}`) : w.live ? 'not yet' : 'not yet (watched 3 h after the end)'),
           el('td', { class: bad ? 'bad' : '' }, describeCheck(c)),
           el('td', null, ago(w.lastAt)));
       })))

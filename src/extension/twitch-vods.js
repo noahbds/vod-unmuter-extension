@@ -5,8 +5,8 @@ import { devTrace, hoursAgo, log } from './state.js';
 
 const WINDOW_HOURS = 36;      // after this, Twitch has deleted the originals
 const RETRY_MINUTES = 15;     // don't redo a VOD more often than this
-// A stream still live: Twitch keeps a muted part's original for about a day,
-// so every 2 hours is enough (and then once right after it ends). Checking
+// A stream still live: Twitch mutes it only after it ends (end-watch.js
+// then starts a run within minutes), so every 2 hours is enough. Checking
 // every run would open the Twitch tab every 20 minutes whenever one of the
 // channels is live, which with "Channels I follow" is nearly always.
 const LIVE_EVERY_MINUTES = 120;

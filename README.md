@@ -290,8 +290,16 @@ on twitch.tv because that's where the audio is stored.
 Add channels in the popup (name, `@name` or a twitch.tv link). Every 20
 minutes the extension looks for VODs from those channels that are **live or
 ended less than 36 hours ago**, and saves their muted parts without you
-playing them. Live streams are included because Twitch mutes them while
-they're still live; they're re-checked until they end.
+playing them.
+
+- **Right after a stream ends:** Twitch mutes a VOD a few minutes after its
+  stream ends (not while it's live), and can delete the originals of muted
+  parts from minutes to hours later. So while one of your channels is live,
+  and for 3 hours after its stream ends, the extension asks Twitch's API
+  every 2 minutes how much of the VOD is muted (one small request, no Twitch
+  tab), and saves new muting at once instead of at the next 20-minute run.
+  Nothing runs while the computer is asleep: a stream that ends then is
+  saved when it wakes up.
 
 - **Where it runs:** in a Twitch tab, because Twitch only gives the original
   files to www.twitch.tv pages and saved audio lives in twitch.tv's storage.
