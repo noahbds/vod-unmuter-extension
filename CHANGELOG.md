@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.1.1 (in progress: not released yet)
+
+- **1.x is no longer converted.** 2.0 updated 1.x's saved audio in place,
+  and no one runs 1.x anymore, so the one-time update is gone: no merge of
+  1.x's separate list of deleted files, no conversion of its older record
+  formats, no rewrite of its database layout, and the old "Parts I play"
+  setting isn't renamed anymore. A database 1.x left behind (twitch.tv's
+  storage outlives the extension) still opens; what 1.x saved in it isn't
+  listed. Backup files: parts in 1.x's uncompressed format are skipped.
+- **"Original" quality no longer reads every saved part after saving.** It
+  only had 1.x's formats to repack; now there's nothing to do, so no run.
+- Menu status: one short note for subscriber-only VODs.
+- Auto-save says when TwitchNoSub is too old to be used, and finds its
+  patch in its page script.
+
 ## 2.1.0 (2026-12-10)
 
 - **Firefox compresses saved audio.** Firefox's WebCodecs can decode AAC

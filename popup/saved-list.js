@@ -92,8 +92,7 @@ function render(reply) {
   $('deleteAll').hidden = true;
   $('savedCount').textContent = '';
   if (reply.never) {
-    // No copy yet (first run, or an update from 1.x before any Twitch page
-    // was opened): read it once, on request.
+    // No copy yet (first run, before any Twitch page was opened): read it once, on request.
     $('savedFilter').hidden = true;
     box.append(el('p', { class: 'muted' }, 'Saved audio is kept in twitch.tv\'s storage. Open any Twitch page once and it shows up here.'),
       el('button', { type: 'button', onclick: async (e) => { e.target.disabled = true; e.target.textContent = 'Reading…'; render(await ask('list')); } }, 'Read it now'));

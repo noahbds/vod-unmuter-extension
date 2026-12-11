@@ -1,5 +1,5 @@
 // Storage worker (src/store/): runs in a worker of the twitch.tv page, so
-// saved audio lives in twitch.tv's storage, as in 1.x. See worker-entry.js.
+// saved audio lives in twitch.tv's storage. See worker-entry.js.
 
 import { scope } from '../shared/scope.js';
 import { log } from './log.js';
@@ -14,38 +14,19 @@ import { log } from './log.js';
 //   gone:  { vod, updated, files: { "<quality>/<suffix>": [segment numbers] } }
 //          files Twitch deleted (they never come back): opening the VOD
 //          again skips checking them
-//   meta:  "<name>" -> value: what maintenance.js already did
+//   meta:  unused (it was for 2.0's one-time update of 1.x's data; kept so
+//          the layout stays version 3)
 const DB_VERSION = 3;
 
-// Version 1 is what 1.x made: counters in `vods`, no `parts`, the deleted
-// files in a separate database (merged by maintenance.js, which also
-// converts 1.x's older record formats: neither can wait inside an upgrade).
-function upgrade(db, tx, oldVersion) {
-  if (oldVersion < 1) {
-    db.createObjectStore('audio');
-    db.createObjectStore('vods', { keyPath: 'vod' });
+// Creates the stores a database lacks. Every install since 2.0 has them
+// all. 1.x's version 1 (it can outlive 1.x: twitch.tv's storage stays when
+// the extension is removed) is no longer converted: it only gets the missing
+// stores, so the database still opens, and what 1.x saved there isn't listed.
+const STORES = { audio: undefined, vods: { keyPath: 'vod' }, parts: undefined, gone: { keyPath: 'vod' }, meta: undefined };
+function upgrade(db) {
+  for (const [name, options] of Object.entries(STORES)) {
+    if (!db.objectStoreNames.contains(name)) db.createObjectStore(name, options);
   }
-  if (oldVersion < 2) {
-    const parts = db.createObjectStore('parts');
-    db.createObjectStore('gone', { keyPath: 'vod' });
-    if (oldVersion >= 1) {
-      tx.objectStore('audio').openCursor().onsuccess = (ev) => {
-        const c = ev.target.result;
-        if (!c) return;
-        const rec = c.value;
-        parts.put({ bytes: (rec.data || rec.packets).byteLength }, c.key);
-        c.continue();
-      };
-      tx.objectStore('vods').openCursor().onsuccess = (ev) => {
-        const c = ev.target.result;
-        if (!c) return;
-        const { segments, bytes, ...meta } = c.value; // eslint-disable-line no-unused-vars
-        c.update(meta);
-        c.continue();
-      };
-    }
-  }
-  if (oldVersion < 3) db.createObjectStore('meta');
 }
 
 let dbPromise = null;
@@ -53,7 +34,7 @@ export function openDb() {
   if (!dbPromise) {
     dbPromise = new Promise((resolve, reject) => {
       const req = scope.indexedDB.open('vod-unmuter', DB_VERSION);
-      req.onupgradeneeded = (ev) => upgrade(req.result, req.transaction, ev ? ev.oldVersion : 0);
+      req.onupgradeneeded = () => upgrade(req.result);
       // A tab still running an older version holds the database open: the
       // upgrade waits for it to close (or reload).
       req.onblocked = () => log('info', 'the saved-audio database is being upgraded: waiting for other Twitch tabs running an older version to close or reload');

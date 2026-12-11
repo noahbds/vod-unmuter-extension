@@ -95,7 +95,7 @@ function dispatch(q) {
 // workers' that page/store-relay.js passes on), so the extension's copy of
 // the saved list (the menu's) can be refreshed.
 const CHANGES = new Set(['putRecord', 'deleteSavedSegments', 'deleteSavedVods', 'updateVodInfo', 'noteVodCheck', 'expireSaved', 'makeRoom', 'saveRecord',
-  'addRecords', 'mergeVods', 'importSaved', 'compressVod', 'compressVods']);
+  'addRecords', 'importSaved', 'compressVod', 'compressVods']);
 let onChange = null;
 export function onSavedChange(fn) { onChange = fn; }
 

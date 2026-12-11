@@ -22,8 +22,8 @@ export function scheduleCompress(job) {
 }
 
 // What a run can do: AAC at the chosen quality, where the browser can make
-// AAC (media/aac-support.js: Firefox too, with the WebAssembly encoder); otherwise (and for "Original")
-// only 1.x's older formats packed losslessly.
+// AAC (media/aac-support.js: Firefox too, with the WebAssembly encoder);
+// otherwise (and for "Original") nothing: 0.
 const targetKbps = () => (aacSupported === false ? 0 : KBPS[settings.saveQuality] || 0);
 
 // One compression run at a time per VOD. A run is only worth it when parts
@@ -34,7 +34,7 @@ const targetKbps = () => (aacSupported === false ? 0 : KBPS[settings.saveQuality
 // A request during a run queues one more run only if it would change
 // something. Resolves when done.
 export function compressJob(job) {
-  if (!savingOn(job) || !job.saved.size) return Promise.resolve();
+  if (!savingOn(job) || !job.saved.size || !targetKbps()) return Promise.resolve();
   const want = { adds: job.savedAdds || 0, kbps: targetKbps() };
   const same = (x) => x && x.adds === want.adds && x.kbps === want.kbps;
   if (job.compressPromise) {
@@ -66,7 +66,7 @@ async function runCompress(job, kbps) {
     scheduleResult(job);
   }
   trace('compress', job, res ? `compression run: ${res.changed || 0} part(s) changed, ${((res.freed || 0) / 1e6).toFixed(2)} MB freed in ${Date.now() - started} ms` : 'compression run: no result (storage unavailable or failed)', res ? {
-    kbps: kbps || (KBPS[settings.saveQuality] ? 'lossless only (this browser has no AAC encoder)' : 'lossless only ("Original")'), ms: Date.now() - started, parts: job.saved.size, changed: res.changed, freedBytes: res.freed, count: res.count, quotaExceeded: !!res.quotaExceeded, vodBytesAfter: res.info ? res.info.bytes : undefined,
+    kbps, ms: Date.now() - started, parts: job.saved.size, changed: res.changed, freedBytes: res.freed, count: res.count, quotaExceeded: !!res.quotaExceeded, vodBytesAfter: res.info ? res.info.bytes : undefined,
     where: 'storage worker (twitch.tv origin): AAC re-encode with WebCodecs AudioEncoder, lead frames prime the encoder at each muted stretch',
   } : null);
   if (!res) return;
@@ -75,10 +75,10 @@ async function runCompress(job, kbps) {
   const { count } = res;
   if (res.changed || count.failed) {
     log('info', `${jobName(job)}: compressed ${res.changed} saved part(s) in ${((Date.now() - started) / 1000).toFixed(1)} s, ${(res.freed / 1e6).toFixed(1)} MB freed` +
-      ` (${[count.aac && `${count.aac} re-encoded to AAC ${kbps} kbps`, count.lossless && `${count.lossless} packed losslessly`].filter(Boolean).join(', ')})` +
+      ` (re-encoded to AAC ${kbps} kbps)` +
       ` · ${((job.savedBytes || 0) / 1e6).toFixed(1)} MB saved for this VOD now` +
       (count.already ? ` · ${count.already} were already AAC` : '') +
-      (count.kept ? ` · ${count.kept} kept as they were (${kbps ? 'no AAC encoder, or not smaller' : '"Original" quality: lossless only'})` : '') +
+      (count.kept ? ` · ${count.kept} kept as they were (no AAC encoder, or not smaller)` : '') +
       (count.failed ? ` · ${count.failed} failed, kept lossless` : ''));
   }
   // Compression may have made room to save the rest.
@@ -92,7 +92,8 @@ async function runCompress(job, kbps) {
 // Compression of already-saved VODs (the popup's "Saved quality", the
 // backup page): no network, in the storage worker.
 export async function compressSaved(vodKeys, quality, onProgress) {
-  const res = await callStore('compressVods', [vodKeys || null, aacSupported === false ? 0 : KBPS[quality || settings.saveQuality] || 0], onProgress);
+  const kbps = aacSupported === false ? 0 : KBPS[quality || settings.saveQuality] || 0;
+  const res = kbps ? await callStore('compressVods', [vodKeys || null, kbps], onProgress) : null;
   if (!res) return { vods: 0, changed: 0, freed: 0 };
   for (const info of res.infos || []) {
     for (const j of jobs) if (j.vodKey === info.vod) { j.savedBytes = info.bytes; if (j.finished) scheduleResult(j); }
