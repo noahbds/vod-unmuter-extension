@@ -33,11 +33,6 @@ export async function loadSettings() {
       if (key === 'saveQuality' && value !== 'original') ask('compress', { quality: value }).then(reloadSaved);
     });
   }
-  // "Parts I play" was replaced by "Parts I haven't played".
-  if (settings.saveMode === 'watched') {
-    $('saveMode').value = 'unplayed';
-    await api.storage.sync.set({ saveMode: 'unplayed' });
-  }
   refreshDependents();
   settingsReady();
 }

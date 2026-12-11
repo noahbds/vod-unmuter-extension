@@ -1,5 +1,37 @@
 # Changelog
 
+## 2.1.1 (2026-12-11)
+
+- **1.x is no longer converted.** 2.0 updated 1.x's saved audio in place,
+  and no one runs 1.x anymore, so the one-time update is gone: no merge of
+  1.x's separate list of deleted files, no conversion of its older record
+  formats, no rewrite of its database layout, and the old "Parts I play"
+  setting isn't renamed anymore. Backup files: parts in 1.x's uncompressed
+  format are skipped.
+- **What 1.x left in twitch.tv's storage is deleted.** twitch.tv's storage
+  outlives the extension, so removing 1.x and later installing 2.x left 1.x's
+  database there, no longer read. The saved-audio database moves to version
+  4: a database 1.x left is emptied, its separate `vod-unmuter-gone` is
+  deleted, and 2.x's unused `meta` store is dropped (2.x saves are kept). A
+  Twitch tab still running an older version says to reload it instead of
+  blaming a private window.
+- **"Original" quality no longer reads every saved part after saving.** It
+  only had 1.x's formats to repack; now there's nothing to do, so no run.
+- **Clearer page in the auto-save tab.** Each VOD being saved has its own
+  progress bar, with its channel and stream date (VODs often share a
+  title), and the page says how many are left. VODs with nothing left to save
+  are one line per channel. A partly saved VOD says so ("12 of 52 parts
+  saved", and why when the storage limit stopped it) instead of looking
+  complete. The counts start over when the tab is used for another run.
+- **The panel's dots turn purple as parts are saved.** They only did once a
+  part played from its saved copy, so a part just saved stayed green. The
+  panel also updates while saving: each saved part pushed the update back,
+  so fast saves could hold it until the end.
+- Menu: the "Check now" button no longer wraps onto two lines.
+- Menu status: one short note for subscriber-only VODs.
+- Auto-save says when TwitchNoSub is too old to be used, and finds its
+  patch in its page script.
+
 ## 2.1.0 (2026-12-10)
 
 - **Firefox compresses saved audio.** Firefox's WebCodecs can decode AAC
@@ -45,6 +77,22 @@
   channel, or TwitchNoSub), and logged it as a warning each time, which
   Chrome lists on the extension's Errors page. It's now a normal log line
   (the menu still says why the VOD isn't saved).
+- **A short note for subscriber-only VODs in the menu's status.** It said
+  "<channel>'s latest VOD is subscriber-only…" once per VOD, so with many
+  auto-save channels the status was a wall of text, with channels repeated.
+  It's now one note naming each channel once (the first 5, then "and N
+  more").
+- **TwitchNoSub's current code works again, and 0.9.3 is explained.**
+  Auto-save found TwitchNoSub's patch through an address it left in
+  twitch.tv's localStorage; its current code (November 2026) no longer
+  leaves it there, so subscriber-only VODs said "install TwitchNoSub"
+  although it was installed. Auto-save now reads the address where every
+  version keeps it, its page script's own `patch_url`. TwitchNoSub 0.9.3
+  for Chrome (its latest release) loads that patch from the web (jsDelivr),
+  which auto-save won't run: it now says so, and that its newer code from
+  GitHub works; the menu says so too. Checked on a subscriber-only VOD:
+  TwitchNoSub's current code and its code from before saved it, 0.9.3 is
+  explained.
 - **Auto-save reaches VODs up to a week old.** Twitch deletes muted parts'
   originals within about a day, but sometimes keeps its "-unmuted" backups
   longer: a VOD 38 hours old still had all 756. Auto-save only looked at

@@ -28,7 +28,6 @@ export const realFetch = scope.fetch;
 export let settings = defaultSettings();
 // "whole": save every muted part. "unplayed": save the parts not watched
 // yet, and drop a part's saved copy once it has been watched through.
-// (Older versions had "watched"; it now means "unplayed".)
 export const saveMode = () => (settings.saveMode === 'whole' ? 'whole' : 'unplayed');
 // New settings from the extension (via the channel). Returns the previous ones.
 // Saving is on for this job: not switched off, and not deleted from the

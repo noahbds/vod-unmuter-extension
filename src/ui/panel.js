@@ -52,6 +52,20 @@ export function setPanelPinned(open, returnFocus) {
   }
 }
 
+// A muted part is saved on this computer: every one of its segments is (or
+// plays from its saved copy), so it stays unmuted once Twitch deletes the
+// original.
+const isSaved = (r) => r.restored && (r.saved >= r.segments || (!!(r.sources || []).length && r.sources.every((x) => x.kind === 'saved')));
+
+// The dot of a part in the list: gray not checked yet, yellow checked again
+// soon, red still muted, purple saved here, green unmuted but not (all) saved.
+export function dotColor(r) {
+  if (r.kind === 'pending') return '#8a8a93';
+  if (r.kind === 'wait') return '#facc15';
+  if (!r.restored) return '#e84848';
+  return isSaved(r) ? '#a970ff' : '#22c55e';
+}
+
 export function renderBadge() {
   if (ui.badgeVersion === ui.version || !ui.badge) return;
   ui.badgeVersion = ui.version;
@@ -183,12 +197,12 @@ export function renderBadge() {
       return h('div', {
         class: 'vu-row' + (active ? ' vu-row-current' : ''), role: 'button', tabindex: '0',
         'data-start': String(r.start), 'data-end': String(r.end),
-        title: `Jump to ${clock(r.start)}`,
-        'aria-label': `Jump to ${clock(r.start)} – ${clock(r.end)}, ${r.restored ? 'unmuted, ' + label : label}`,
+        title: `Jump to ${clock(r.start)}${isSaved(r) ? ' · saved on this computer' : ''}`,
+        'aria-label': `Jump to ${clock(r.start)} – ${clock(r.end)}, ${r.restored ? (isSaved(r) ? 'unmuted and saved, ' : 'unmuted, ') + label : label}`,
         onclick: () => seekToTime(r.start),
         onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); seekToTime(r.start); } },
       },
-        h('span', { class: 'vu-dot', style: `background:${r.kind === 'pending' ? '#8a8a93' : r.kind === 'wait' ? '#facc15' : !r.restored ? '#e84848' : (r.sources || []).every((x) => x.kind === 'saved') ? '#a970ff' : '#22c55e'}` }),
+        h('span', { class: 'vu-dot', style: `background:${dotColor(r)}` }),
         h('span', null, `${clock(r.start)} – ${clock(r.end)}`),
         h('span', { class: 'vu-len' }, label, viaText(r)));
     }),

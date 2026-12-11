@@ -196,8 +196,26 @@ Why some code looks unusual:
 - gql.twitch.tv is called with Twitch's public web client id (the one twitch.tv itself uses) to list recent VODs of the channels the user adds to auto-save, and how much of each is muted. With "Channels I follow" on, the list of followed channels is read from gql.twitch.tv in the twitch.tv page, with the user's login, like Twitch's own site. For subscriber-only VODs, the user's Twitch "auth-token" cookie is read in the twitch.tv page and sent only to gql.twitch.tv to get a playback token, exactly like Twitch's player.
 - Auto-save, and the menu's saved-audio list when no Twitch tab is open, may open https://www.twitch.tv/robots.txt#vod-unmuter-work in a background tab (and close it when done), because Twitch only serves the original files to www.twitch.tv pages and saved audio is in twitch.tv's storage. The extension replaces that page's text with its own status page (what it's saving, progress, why the tab is open).
 - Saved audio lives in twitch.tv's IndexedDB (so it survives removing the extension). The page script starts a small worker from a Blob (src/store/worker-entry.js, bundled into src/hook.js as a string) that owns that database and re-encodes saved audio to AAC with WebCodecs (in Firefox, which can't encode AAC, with the WebAssembly encoder above, which this worker starts as a worker of its own from src/aac-encoder.js), so neither the page nor Twitch's video player worker is slowed down by it. The page talks to it over a MessageChannel.
-- Optional compatibility with the TwitchNoSub extension (subscriber-only VODs): if TwitchNoSub left the address of its own player patch in twitch.tv's localStorage (key tns_internal_patch_url), auto-save loads that file, and only that file (an extension URL ending in src/patch_amazonworker.js), with importScripts in a small worker. It is code from another installed extension, never from the web.
+- Optional compatibility with the TwitchNoSub extension (subscriber-only VODs): if TwitchNoSub's page script holds the address of its own player patch (its global patch_url, or, in its versions from 2026, twitch.tv's localStorage key tns_internal_patch_url), auto-save loads that file, and only that file (an extension URL ending in src/patch_amazonworker.js), with importScripts in a small worker. It is code from another installed extension, never from the web. When that address is not an extension URL (TwitchNoSub 0.9.3 for Chrome imports its patch from jsDelivr), nothing is loaded: auto-save only tells the user to update TwitchNoSub.
 - No remote code, no eval, no analytics. Data stays in the browser (see the privacy policy).
+```
+
+### Release notes for version 2.1.1
+
+```
+Auto-save:
+• Clearer background tab: each VOD being saved has its own progress bar, with its channel and stream date, and the page says how many VODs are left. A partly saved VOD now says so (and why, when the storage limit stopped it).
+• Works again with TwitchNoSub's current version for subscriber-only VODs, and says when an installed TwitchNoSub is too old to be used, instead of asking to install it.
+• The menu's status gives one short note for subscriber-only VODs, instead of one line per VOD.
+
+Player:
+• The panel's dots turn purple as soon as a part is saved, and the panel updates while saving.
+
+Saved audio:
+• Frees the space that version 1.x left in Twitch's storage. Audio saved with 2.0 or later is kept. Saves made with 1.x (and their parts in backup files) aren't read anymore.
+
+Fixes:
+• The menu's "Check now" button no longer wraps onto two lines.
 ```
 
 ### Release notes for version 2.1.0

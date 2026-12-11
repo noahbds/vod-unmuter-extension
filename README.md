@@ -47,8 +47,8 @@ This creates, in `dist/`:
 |---|---|
 | `dist/chrome/` | Chrome, Edge, Brave, Opera: *Load unpacked* |
 | `dist/firefox/` | Firefox: *Load Temporary Add-on* |
-| `twitch-vod-unmuter-chrome-2.1.0.zip` | Upload to the Chrome Web Store |
-| `twitch-vod-unmuter-firefox-2.1.0.zip` | Upload to addons.mozilla.org (signing) |
+| `twitch-vod-unmuter-chrome-2.1.1.zip` | Upload to the Chrome Web Store |
+| `twitch-vod-unmuter-firefox-2.1.1.zip` | Upload to addons.mozilla.org (signing) |
 
 The two builds differ only in `manifest.json` (Chrome runs the background
 script as a service worker, Firefox as a background page).
@@ -129,7 +129,9 @@ Hover the counter (or click it to keep it open) for:
 - how many used another quality or your saved copy,
 - the **saved on this computer** status, with a button to delete it,
 - the list of every muted part of the VOD (click any part to jump the player
-  to it; press `Escape` to close the panel).
+  to it; press `Escape` to close the panel). Its dot is green when the sound
+  is restored, **purple** once the whole part is also saved on this computer,
+  and red when it's still muted.
 
 **Seek bar:** Twitch's red marks are replaced by **green** (sound restored),
 **red** (still muted) and **yellow** (not checked yet: network problem,
@@ -252,8 +254,9 @@ on this computer only.
 - Private / incognito windows don't keep it.
 - It's separate per site: `www.twitch.tv` and `m.twitch.tv` each have their
   own.
-- Saves from 1.x stay where they are; 2.0 updates them in place the first
-  time you open a Twitch page.
+- Saves from 1.x aren't read anymore (2.0 to 2.1.0 converted them). If 1.x
+  left some in twitch.tv's storage, they're deleted the first time you open
+  a Twitch page.
 
 **Managing it:**
 - In the **player**: hover the counter → *Saved on this computer* → *Delete
@@ -336,7 +339,9 @@ playing them.
   Without a subscription, they're saved if
   [TwitchNoSub](https://github.com/besuper/TwitchNoSub) is installed: auto-save
   asks TwitchNoSub for the VOD's playlist, the same way it opens the VOD in the
-  player.
+  player. On Chrome this needs TwitchNoSub's newer code (from its GitHub
+  page): its 0.9.3 release for Chrome loads its code from the web, which
+  VOD Unmuter won't run.
 - **Suggestions:** channels whose VODs you saved but don't auto-save show as
   "+ channel" buttons. The counter's panel also offers to auto-save a channel
   when its VOD's originals are already gone.
@@ -391,8 +396,8 @@ Technical notes:
   are checked first, only to show an early estimate; the rest follow in
   playback order, 48 requests at a time. Saving downloads 8 files at a time
   (253 segments saved in about 32 s instead of 76 s with 3).
-- Files Twitch answered "not found" for are remembered per VOD (a separate
-  `vod-unmuter-gone` database, segment numbers only, kept 90 days): a deleted
+- Files Twitch answered "not found" for are remembered per VOD (the `gone`
+  store of the saved-audio database, segment numbers only, kept 90 days): a deleted
   original never comes back, so they're never checked twice.
 - The audio splice works on the MPEG-TS packets directly (PAT/PMT, audio PID,
   continuity counters, timestamps). Audio is placed after the stream table so
@@ -497,7 +502,9 @@ The VOD doesn't fit in your limit. Raise *Storage limit*, choose a smaller
 **Auto-save shows "subscriber-only"**
 The VOD needs a subscription. Log in to Twitch in this browser with a
 subscribed account, or install TwitchNoSub. If it says TwitchNoSub could not
-open the VOD, check that the VOD plays with TwitchNoSub on twitch.tv.
+open the VOD, check that the VOD plays with TwitchNoSub on twitch.tv. If it
+says TwitchNoSub's version loads its code from the web (TwitchNoSub 0.9.3 for
+Chrome), load TwitchNoSub's newer code from its GitHub page instead.
 
 **Auto-save says "Waiting for a Twitch tab to be open"**
 *Open a Twitch tab if needed* is off and no Twitch tab is open. Open one, or

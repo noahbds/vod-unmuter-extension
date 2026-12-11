@@ -17,15 +17,28 @@ async function autoSaveReport() {
     const ch = (autoState.channels || {})[login] || {};
     if (ch.error) problems.push(`auto-save ${login}: ${ch.error}`);
   }
+  // Subscriber-only without a subscription is expected: a note, not a
+  // problem. One note for all of them, each channel named once (a channel
+  // can have several such VODs).
+  const subOnly = new Set(), tnsFailed = new Set(), tnsOld = new Set();
   for (const [id, v] of Object.entries(autoState.vods || {})) {
     if (!autoChannels.includes(v.channel)) continue; // channel removed since
-    // Subscriber-only without a subscription is expected: a note, not a problem.
-    if (v.error && /subscriber-only/i.test(v.error)) notes.push(`${v.channel}'s latest VOD is subscriber-only: it can't be auto-saved without a subscription or TwitchNoSub${/TwitchNoSub is installed/.test(v.error) ? ' (TwitchNoSub is installed but could not open it)' : ''}`);
+    if (v.error && /subscriber-only/i.test(v.error)) (/loads its code from the web/.test(v.error) ? tnsOld : /TwitchNoSub is installed/.test(v.error) ? tnsFailed : subOnly).add(v.channel);
     else if (v.error) problems.push(`auto-save VOD ${id} (${v.channel}): ${v.error}`);
     if (v.lastRun) lines.push(`  - VOD ${id} (${v.channel}): ${v.saved || 0}/${v.restorable || 0} saved of ${v.muted || 0} muted${v.error ? ', error: ' + v.error : ''}${v.limitReached ? ', limit reached' : ''}`);
   }
+  if (subOnly.size) notes.push(`subscriber-only VODs can't be auto-saved without a subscription or TwitchNoSub (${namesOf(subOnly)})`);
+  if (tnsOld.size) notes.push(`TwitchNoSub is installed, but its version for Chrome loads its code from the web, which auto-save won't run: use its newer code from github.com/besuper/TwitchNoSub to auto-save subscriber-only VODs (${namesOf(tnsOld)})`);
+  if (tnsFailed.size) notes.push(`TwitchNoSub could not open some subscriber-only VODs (${namesOf(tnsFailed)})`);
   if (autoState.note) problems.push(autoState.note);
   return { lines, problems, notes };
+}
+
+// "a, b, c and 12 more": the status box stays short.
+const SHOWN = 5;
+function namesOf(set) {
+  const all = [...set];
+  return all.length > SHOWN ? `${all.slice(0, SHOWN).join(', ')} and ${all.length - SHOWN} more` : all.join(', ');
 }
 
 async function selfCheck() {
