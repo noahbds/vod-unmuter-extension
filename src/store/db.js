@@ -4,7 +4,7 @@
 import { scope } from '../shared/scope.js';
 import { log } from './log.js';
 
-// IndexedDB "vod-unmuter" (twitch.tv's), version 3:
+// IndexedDB "vod-unmuter" (twitch.tv's), version 4:
 //   audio: "<vod folder>|<segment number>" -> record (storage/records.js)
 //   parts: "<vod folder>|<segment number>" -> { bytes }: what each saved part
 //          weighs, so a VOD's totals are added up from it (small, read in one
@@ -14,19 +14,25 @@ import { log } from './log.js';
 //   gone:  { vod, updated, files: { "<quality>/<suffix>": [segment numbers] } }
 //          files Twitch deleted (they never come back): opening the VOD
 //          again skips checking them
-//   meta:  unused (it was for 2.0's one-time update of 1.x's data; kept so
-//          the layout stays version 3)
-const DB_VERSION = 3;
+const DB_VERSION = 4;
+const STORES = { audio: undefined, vods: { keyPath: 'vod' }, parts: undefined, gone: { keyPath: 'vod' } };
 
-// Creates the stores a database lacks. Every install since 2.0 has them
-// all. 1.x's version 1 (it can outlive 1.x: twitch.tv's storage stays when
-// the extension is removed) is no longer converted: it only gets the missing
-// stores, so the database still opens, and what 1.x saved there isn't listed.
-const STORES = { audio: undefined, vods: { keyPath: 'vod' }, parts: undefined, gone: { keyPath: 'vod' }, meta: undefined };
-function upgrade(db) {
+// Version 3 is what 2.0 to 2.1.0 made: the same, plus a `meta` store (what
+// 2.0's one-time update of 1.x's data had done), dropped. Below 3 with
+// stores in it is a database 1.x left (twitch.tv's storage outlives the
+// extension: 1.x removed, then 2.x installed): it isn't converted anymore,
+// so it is emptied. Its separate list of deleted files ("vod-unmuter-gone")
+// goes too.
+function upgrade(db, oldVersion) {
+  if (oldVersion < 3) {
+    for (const name of [...db.objectStoreNames]) db.deleteObjectStore(name);
+    try { scope.indexedDB.deleteDatabase('vod-unmuter-gone'); } catch (e) { /* ignore */ }
+  }
+  if (db.objectStoreNames.contains('meta')) db.deleteObjectStore('meta');
   for (const [name, options] of Object.entries(STORES)) {
     if (!db.objectStoreNames.contains(name)) db.createObjectStore(name, options);
   }
+  if (oldVersion > 0 && oldVersion < 3) log('info', 'removed what 1.x left in twitch.tv\'s storage (no longer read)');
 }
 
 let dbPromise = null;
@@ -34,7 +40,7 @@ export function openDb() {
   if (!dbPromise) {
     dbPromise = new Promise((resolve, reject) => {
       const req = scope.indexedDB.open('vod-unmuter', DB_VERSION);
-      req.onupgradeneeded = () => upgrade(req.result);
+      req.onupgradeneeded = (ev) => upgrade(req.result, ev ? ev.oldVersion : 0);
       // A tab still running an older version holds the database open: the
       // upgrade waits for it to close (or reload).
       req.onblocked = () => log('info', 'the saved-audio database is being upgraded: waiting for other Twitch tabs running an older version to close or reload');
@@ -44,7 +50,13 @@ export function openDb() {
         resolve(req.result);
       };
       req.onerror = () => reject(req.error);
-    }).catch((e) => { log('warn', 'saving is unavailable: browser storage (IndexedDB) is blocked here, e.g. in a private window', e); return null; });
+    }).catch((e) => {
+      // A newer version of the extension (another tab) moved the database on:
+      // this tab still runs the older one.
+      if (e && e.name === 'VersionError') log('warn', 'saving is unavailable in this tab until it is reloaded: the extension was updated');
+      else log('warn', 'saving is unavailable: browser storage (IndexedDB) is blocked here, e.g. in a private window', e);
+      return null;
+    });
   }
   return dbPromise;
 }

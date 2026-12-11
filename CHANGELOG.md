@@ -6,11 +6,28 @@
   and no one runs 1.x anymore, so the one-time update is gone: no merge of
   1.x's separate list of deleted files, no conversion of its older record
   formats, no rewrite of its database layout, and the old "Parts I play"
-  setting isn't renamed anymore. A database 1.x left behind (twitch.tv's
-  storage outlives the extension) still opens; what 1.x saved in it isn't
-  listed. Backup files: parts in 1.x's uncompressed format are skipped.
+  setting isn't renamed anymore. Backup files: parts in 1.x's uncompressed
+  format are skipped.
+- **What 1.x left in twitch.tv's storage is deleted.** twitch.tv's storage
+  outlives the extension, so removing 1.x and later installing 2.x left 1.x's
+  database there, no longer read. The saved-audio database moves to version
+  4: a database 1.x left is emptied, its separate `vod-unmuter-gone` is
+  deleted, and 2.x's unused `meta` store is dropped (2.x saves are kept). A
+  Twitch tab still running an older version says to reload it instead of
+  blaming a private window.
 - **"Original" quality no longer reads every saved part after saving.** It
   only had 1.x's formats to repack; now there's nothing to do, so no run.
+- **Clearer page in the auto-save tab.** Each VOD being saved has its own
+  progress bar, with its channel and stream date (VODs often share a
+  title), and the page says how many are left. VODs with nothing left to save
+  are one line per channel. A partly saved VOD says so ("12 of 52 parts
+  saved", and why when the storage limit stopped it) instead of looking
+  complete. The counts start over when the tab is used for another run.
+- **The panel's dots turn purple as parts are saved.** They only did once a
+  part played from its saved copy, so a part just saved stayed green. The
+  panel also updates while saving: each saved part pushed the update back,
+  so fast saves could hold it until the end.
+- Menu: the "Check now" button no longer wraps onto two lines.
 - Menu status: one short note for subscriber-only VODs.
 - Auto-save says when TwitchNoSub is too old to be used, and finds its
   patch in its page script.
