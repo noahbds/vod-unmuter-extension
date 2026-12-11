@@ -7,7 +7,7 @@
 import { log } from './log.js';
 import { audioRange, idb } from './db.js';
 import { expireGone } from './gone-db.js';
-import { currentRecord, recBytes, vodInfo } from '../storage/records.js';
+import { recBytes, vodInfo } from '../storage/records.js';
 
 // Total size of everything saved, cached for the storage limit (makeRoom).
 let cachedTotalBytes = null;
@@ -29,14 +29,14 @@ const isQuota = (e) => !!e && e.name === 'QuotaExceededError';
 const vodOf = (key) => String(key).slice(0, String(key).lastIndexOf('|'));
 const sum = (parts) => parts.reduce((n, p) => n + ((p && p.bytes) || 0), 0);
 
-// A new VOD's record, from what is known about it (`m`: a 1.x or backup
-// record, or nothing).
+// A new VOD's record, from what is known about it (`m`: a backup record,
+// or nothing).
 function newVod(vod, m = {}) {
   const info = vodInfo(vod);
   return mergeInfo({ vod, channel: m.channel || info.channel, streamedAt: m.streamedAt || info.streamedAt, savedAt: Date.now() }, m);
 }
 
-// What a VOD's record keeps from another copy of it (backup, 1.x storage).
+// What a VOD's record keeps from another copy of it (a backup).
 function mergeInfo(info, m) {
   if (m.vodId && !info.vodId) info.vodId = m.vodId;
   if (m.title && !info.title) info.title = m.title;
@@ -228,23 +228,14 @@ export function saveRecord(vod, num, rec, maxMB) {
   return locks ? locks.request('vod-unmuter-save', run) : run();
 }
 
-// Adds records (from a backup file, or from 1.x's twitch.tv storage) to
-// what is saved: keys already saved here are kept as they are. `vodMeta`
-// (vod -> its 1.x or backup record) fills in what a new VOD record lacks.
-// Records in 1.x's older formats are converted (storage/records.js).
-// Returns { added, skipped, bytes, vods (the VODs touched), converted }, or
-// { quotaExceeded } when storage is full.
+// Adds records (from a backup file) to what is saved: keys already saved
+// here are kept as they are. `vodMeta` (vod -> its backup record) fills in
+// what a new VOD record lacks. Returns { added, skipped, bytes, vods (the
+// VODs touched) }, or { quotaExceeded } when storage is full.
 export async function addRecords(batch, vodMeta) {
   const meta = vodMeta instanceof Map ? vodMeta : new Map(Object.entries(vodMeta || {}));
-  const out = { added: 0, skipped: 0, bytes: 0, vods: [], converted: 0 };
+  const out = { added: 0, skipped: 0, bytes: 0, vods: [] };
   if (!batch.length) return out;
-  // Older formats become current ones before they are stored (an IndexedDB
-  // transaction can't wait for the conversion).
-  batch = await Promise.all(batch.map(async (item) => {
-    const rec = await currentRecord(item.rec);
-    if (rec !== item.rec) out.converted++;
-    return Object.assign({}, item, { rec });
-  }));
   const touched = new Set();
   try {
     await idb(['audio', 'parts', 'vods'], 'readwrite', (audio, parts, vods) => {
@@ -278,24 +269,4 @@ export async function addRecords(batch, vodMeta) {
   savedChanged();
   out.vods = [...touched];
   return out;
-}
-
-// 1.x's VOD records, before their audio is added: creates the ones this
-// storage doesn't have yet (metadata only: totals come from the parts), and
-// merges the others.
-export async function mergeVods(list) {
-  if (!list.length) return;
-  await idb('vods', 'readwrite', (vods) => {
-    for (const m of list) {
-      if (!m || typeof m.vod !== 'string') continue;
-      const r = vods.get(m.vod);
-      r.onsuccess = () => {
-        if (r.result) { vods.put(mergeInfo(r.result, m)); return; }
-        const { segments, bytes, ...rest } = m; // eslint-disable-line no-unused-vars
-        vods.put(Object.assign(newVod(m.vod, m), rest));
-      };
-    }
-  });
-  invalidateSavedTotal();
-  savedChanged();
 }

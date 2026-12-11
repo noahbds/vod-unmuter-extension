@@ -17,7 +17,6 @@ export async function loadSavedNums(vod) {
 // What spliceAudio needs, from a saved record.
 export async function recordToAudio(rec) {
   if (!rec) return null;
-  if (!rec.fmt) return { type: rec.type, pts: rec.pts, packets: rec.packets };
   if (rec.fmt === 'deflate') return { type: rec.type, pts: rec.pts, packets: rec.packed ? await inflate(rec.data) : rec.data };
   if (rec.fmt === 'adts') {
     const bytes = rec.packed ? await inflate(rec.data) : rec.data;
