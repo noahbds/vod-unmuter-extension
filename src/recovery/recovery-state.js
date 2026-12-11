@@ -42,7 +42,7 @@ export function evictVodState(vodBase, forceJob) {
     if (j.vodBase !== vodBase) continue;
     clearTimeout(j.retryTimer);
     clearTimeout(j.progressTimer);
-    clearTimeout(j.resultTimer);
+    clearTimeout(j.resultTimer); j.resultTimer = null;
     clearTimeout(j.compressTimer);
     clearTimeout(j.positionTimer);
     for (const s of j.segs) segments.delete(s.urls['.ts']);

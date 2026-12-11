@@ -41,24 +41,72 @@ const CSS = `
   h1 { font-size: 26px; line-height: 1.25; margin: 0 0 8px; }
   .lead { color: #adadb8; margin: 0 auto; max-width: 440px; }
   .card { background: rgba(24, 24, 27, .9); border: 1px solid #2f2f35; border-radius: 12px; padding: 16px 18px; margin-top: 16px; }
-  .now-label { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: #adadb8; }
-  .now-what { display: flex; gap: 12px; margin: 4px 0; }
-  .now-what:last-child { margin-bottom: 10px; }
-  .now-name { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .now-parts { color: #adadb8; font-size: 13px; white-space: nowrap; }
-  .bar { height: 8px; border-radius: 4px; background: #26262c; overflow: hidden; }
-  .bar > span { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #9146ff, #bf94ff); transition: width .4s ease; }
-  .meta { display: flex; justify-content: space-between; color: #adadb8; font-size: 13px; margin-top: 6px; }
+  .card-head { display: flex; justify-content: space-between; gap: 12px; color: #adadb8; font-size: 13px; }
+  .card-head b { color: #efeff1; font-weight: 600; }
+  .bar { height: 4px; border-radius: 4px; background: #26262c; overflow: hidden; margin-top: 8px; }
+  .bar > span { display: block; height: 100%; width: 0; border-radius: 4px; background: linear-gradient(90deg, #9146ff, #bf94ff); transition: width .4s ease; }
+  .bar.total { height: 8px; }
   ul { list-style: none; margin: 0; padding: 0; }
-  li { display: flex; gap: 10px; padding: 7px 0; border-top: 1px solid #26262c; font-size: 14px; }
-  li:first-child { border-top: 0; }
-  li .who { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  li .what { color: #adadb8; white-space: nowrap; }
-  li .what.ok { color: #22c55e; } li .what.bad { color: #f87171; }
+  li { padding: 12px 0; border-top: 1px solid #26262c; }
+  .card-head + ul, .bar + ul { margin-top: 12px; }
+  li:last-child { padding-bottom: 0; }
+  .row { display: flex; gap: 12px; align-items: baseline; }
+  .row > :first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .name { font-size: 14px; font-weight: 600; }
+  .sub { color: #adadb8; font-size: 13px; }
+  .what { color: #adadb8; font-size: 13px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .what.ok { color: #22c55e; } .what.part { color: #fbbf24; } .what.bad { color: #f87171; }
+  .next { color: #adadb8; font-size: 13px; margin: 12px 0 0; padding-top: 12px; border-top: 1px solid #26262c; }
   details { margin-top: 24px; color: #adadb8; font-size: 14px; }
   summary { cursor: pointer; color: #bf94ff; }
   details p { margin: 8px 0; }
 `;
+
+const when = (t) => (t ? new Date(t).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
+const vodName = (v) => v.title || v.channel || `VOD ${v.vodId || ''}`;
+// Channel and stream time: several VODs of a channel often have the same title.
+const vodAbout = (v) => [v.title && v.channel, when(v.streamedAt)].filter(Boolean).join(' · ');
+
+function activeText(p) {
+  if (!p) return 'starting…';
+  if (p.compressing) return 'making it smaller…';
+  return p.restorable ? `${p.saved} / ${p.restorable} parts` : 'checking parts…';
+}
+
+// What happened to a VOD. `quiet`: nothing to do there, and nothing wrong.
+export function outcome(r) {
+  if (!r.ok) return /subscriber-only/i.test(r.error || '') ? { what: 'subscriber-only', cls: '', quiet: true } : { what: 'couldn\'t save', cls: 'bad', why: r.error };
+  if (!r.muted) return { what: 'nothing muted', cls: '', quiet: true };
+  if (!r.restorable) return { what: 'already deleted by Twitch', cls: '', quiet: true };
+  const saved = r.saved || 0;
+  if (saved < r.restorable) return { what: `${saved} of ${r.restorable} parts saved`, cls: 'part', why: r.limitReached ? 'storage limit reached' : '' };
+  const gone = r.muted - r.restorable;
+  return { what: `${saved} part${saved === 1 ? '' : 's'} saved · ${mb(r.bytes || 0)}`, cls: 'ok', why: gone > 0 ? `${gone} already deleted by Twitch` : '' };
+}
+
+export function savedTotals(finished) {
+  const t = { parts: 0, bytes: 0, vods: 0 };
+  for (const { result: r } of finished) if (r.ok && r.saved) { t.parts += r.saved; t.bytes += r.bytes || 0; t.vods++; }
+  return t;
+}
+
+// The finished VODs, newest first: what was saved or went wrong one by one,
+// then the VODs with nothing to do, one row per channel and reason.
+export function resultRows(finished) {
+  const rows = [], groups = new Map();
+  for (const { vod, result } of [...finished].reverse()) {
+    const o = outcome(result);
+    if (!o.quiet) { rows.push({ name: vodName(vod), about: [vodAbout(vod), o.why].filter(Boolean).join(' · '), what: o.what, cls: o.cls }); continue; }
+    const key = (vod.channel || vod.vodId) + '|' + o.what;
+    if (!groups.has(key)) groups.set(key, { vods: [], o });
+    groups.get(key).vods.push(vod);
+  }
+  for (const { vods, o } of groups.values()) {
+    rows.push(vods.length === 1 ? { name: vodName(vods[0]), about: vodAbout(vods[0]), what: o.what, cls: o.cls }
+      : { name: `${vods[0].channel} · ${vods.length} VODs`, about: vods.map((v) => when(v.streamedAt)).filter(Boolean).join(' · '), what: o.what, cls: o.cls });
+  }
+  return rows;
+}
 
 export function renderWorkPage() {
   document.documentElement.replaceChildren(
@@ -76,17 +124,17 @@ export function renderWorkPage() {
   const hero = h('section', { class: 'hero' },
     h('div', { class: 'eq', 'aria-hidden': 'true' }, h('i'), h('i'), h('i'), h('i'), h('i')), title, lead);
 
-  const nowList = h('div');
+  const nowList = h('ul');
   const fill = h('span');
-  const left = h('span');
+  const left = h('b');
   const right = h('span');
-  const now = h('div', { class: 'card', hidden: '' },
-    h('div', { class: 'now-label' }, 'Now saving'), nowList,
-    h('div', { class: 'bar', role: 'progressbar', 'aria-label': 'Progress' }, fill),
-    h('div', { class: 'meta' }, left, right));
+  const bar = h('div', { class: 'bar total', role: 'progressbar', 'aria-label': 'All VODs', 'aria-valuemin': 0, 'aria-valuemax': 100 }, fill);
+  const next = h('p', { class: 'next', hidden: '' });
+  const now = h('section', { class: 'card', hidden: '' }, h('div', { class: 'card-head' }, left, right), bar, nowList, next);
 
   const list = h('ul');
-  const results = h('div', { class: 'card', hidden: '' }, list);
+  const savedText = h('span');
+  const results = h('section', { class: 'card', hidden: '' }, h('div', { class: 'card-head' }, h('b', null, 'Finished'), savedText), list);
 
   const why = h('details', null,
     h('summary', null, 'Why is this tab open?'),
@@ -101,54 +149,78 @@ export function renderWorkPage() {
   document.body.append(main);
 
   // Auto-save runs a couple of VODs at once (extension/bridge.js).
-  let total = 0, finished = 0;
-  const active = new Map(); // vodId -> { label, parts: { saved, restorable } | null }
-  const done = { saved: 0, bytes: 0, vods: 0 };
-  const label = (d) => [d.channel, d.title].filter(Boolean).join(' · ') || ('VOD ' + (d.vodId || ''));
-  const partsText = (p) => p && p.restorable ? `${p.saved} / ${p.restorable} parts` : p ? 'checking parts…' : 'starting…';
+  let total = 0, over = false, shownPct = 0;
+  const active = new Map(); // vodId -> { vod, parts, els }: els are kept, so the bars move smoothly
+  let finished = []; // { vod, result }
 
   function drawProgress() {
     let share = 0;
-    for (const a of active.values()) if (a.parts && a.parts.restorable) share += Math.min(1, a.parts.saved / a.parts.restorable);
-    const pct = total ? Math.round(((finished + share) / total) * 100) : 0;
-    fill.style.width = pct + '%';
-    nowList.replaceChildren(...[...active.values()].map((a) =>
-      h('div', { class: 'now-what' }, h('span', { class: 'now-name' }, a.label), h('span', { class: 'now-parts' }, partsText(a.parts)))));
-    left.textContent = total ? `${finished} of ${total} VOD${total > 1 ? 's' : ''} done` : '';
-    right.textContent = total ? `${pct}%` : '';
-    document.title = total ? `Saving ${Math.min(total, finished + 1)}/${total} · VOD Unmuter` : 'VOD Unmuter is working…';
+    for (const { parts, els } of active.values()) {
+      const part = parts && parts.restorable ? Math.min(1, parts.saved / parts.restorable) : 0;
+      share += part;
+      els.what.textContent = activeText(parts);
+      els.fill.style.width = part * 100 + '%';
+    }
+    // Never backwards (a VOD's parts are still being counted while it saves).
+    if (total) shownPct = Math.max(shownPct, Math.min(100, Math.round(((finished.length + share) / total) * 100)));
+    fill.style.width = shownPct + '%';
+    bar.setAttribute('aria-valuenow', shownPct);
+    left.textContent = `${finished.length} of ${total} VOD${total === 1 ? '' : 's'} done`;
+    right.textContent = `${shownPct}%`;
+    const waiting = total - finished.length - active.size;
+    next.hidden = waiting <= 0;
+    next.textContent = `${waiting} more VOD${waiting === 1 ? '' : 's'} after ${active.size === 1 ? 'this one' : 'these'}`;
+    document.title = `${shownPct}% · Saving muted audio · VOD Unmuter`;
   }
 
-  function addResult(d) {
-    const r = d.result || {};
-    let what, cls;
-    if (!r.ok) { what = /subscriber-only/i.test(r.error || '') ? 'subscriber-only' : 'couldn\'t save'; cls = /subscriber-only/i.test(r.error || '') ? 'quiet' : 'bad'; }
-    else if (!r.muted) { what = 'nothing muted'; cls = 'quiet'; }
-    else if (r.restorable) { what = `${r.saved} parts saved · ${mb(r.bytes || 0)}`; cls = 'ok'; }
-    else { what = 'already deleted by Twitch'; cls = 'quiet'; }
-    if (r.ok && r.saved) { done.saved += r.saved; done.bytes += r.bytes || 0; done.vods++; }
-    list.prepend(h('li', null, h('span', { class: 'who' }, label(d)), h('span', { class: 'what ' + cls, title: r.error || '' }, what)));
-    while (list.children.length > 12) list.lastChild.remove();
-    results.hidden = false;
+  function addActive(d) {
+    const els = { what: h('span', { class: 'what' }), fill: h('span') };
+    const row = h('li', null,
+      h('div', { class: 'row' }, h('span', { class: 'name', title: d.title || null }, vodName(d)), els.what),
+      h('div', { class: 'sub' }, vodAbout(d)),
+      h('div', { class: 'bar' }, els.fill));
+    active.set(String(d.vodId), { vod: d, parts: null, els, row });
+    nowList.append(row);
+  }
+
+  function drawResults() {
+    list.replaceChildren(...resultRows(finished).map((r) => h('li', null,
+      h('div', { class: 'row' }, h('span', { class: 'name', title: r.name }, r.name), h('span', { class: 'what ' + r.cls }, r.what)),
+      r.about && h('div', { class: 'sub' }, r.about))));
+    const t = savedTotals(finished);
+    savedText.textContent = t.parts ? `${t.parts} part${t.parts === 1 ? '' : 's'} saved · ${mb(t.bytes)}` : '';
+    results.hidden = !finished.length;
   }
 
   window.addEventListener(WORK_EVENT, (ev) => {
     const d = ev.detail || {};
     if (d.type === 'start') {
+      if (over) { // the tab is used again for another run
+        over = false;
+        finished = [];
+        shownPct = 0;
+        active.clear();
+        nowList.replaceChildren();
+        hero.classList.remove('done');
+        drawResults();
+      }
       total = d.total || 1;
-      active.set(String(d.vodId), { label: label(d), parts: null });
+      addActive(d);
       title.textContent = 'Saving muted audio';
-      lead.textContent = 'While Twitch still has it. This tab closes by itself when it\'s done: you can keep watching in other tabs.';
+      lead.textContent = 'You can keep using your other tabs. This one closes by itself when it\'s done.';
       now.hidden = false;
       drawProgress();
     } else if (d.type === 'parts') {
       const a = active.get(String(d.vodId));
-      if (a) a.parts = { saved: d.saved || 0, restorable: d.restorable || 0 };
+      if (!a) return;
+      a.parts = { saved: d.saved || 0, restorable: d.restorable || 0, compressing: !!d.compressing };
       drawProgress();
     } else if (d.type === 'done') {
+      const a = active.get(String(d.vodId));
+      if (a) a.row.remove();
       active.delete(String(d.vodId));
-      finished++;
-      addResult(d);
+      finished.push({ vod: d, result: d.result || {} });
+      drawResults();
       drawProgress();
     } else if (d.type === 'menu') {
       if (!total) {
@@ -156,10 +228,12 @@ export function renderWorkPage() {
         lead.textContent = 'For the extension\'s menu. This tab closes by itself a minute after you\'re done.';
       }
     } else if (d.type === 'finished') {
+      over = true;
       hero.classList.add('done');
       now.hidden = true;
       title.textContent = 'All done';
-      lead.textContent = (done.vods ? `${done.saved} muted parts saved from ${done.vods} VOD${done.vods > 1 ? 's' : ''} (${mb(done.bytes)}). ` : 'Nothing new to save this time. ') +
+      const t = savedTotals(finished);
+      lead.textContent = (t.parts ? `${t.parts} muted part${t.parts === 1 ? '' : 's'} saved from ${t.vods} VOD${t.vods === 1 ? '' : 's'} (${mb(t.bytes)}). ` : 'Nothing new to save this time. ') +
         'This tab closes in a moment.';
       document.title = 'Done · VOD Unmuter';
     }

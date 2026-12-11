@@ -138,7 +138,9 @@ Hover the counter (or click it to keep it open) for:
 - how many used another quality or your saved copy,
 - the **saved on this computer** status, with a button to delete it,
 - the list of every muted part of the VOD (click any part to jump the player
-  to it; press `Escape` to close the panel).
+  to it; press `Escape` to close the panel). Its dot is green when the sound
+  is restored, **purple** once the whole part is also saved on this computer,
+  and red when it's still muted.
 
 **Seek bar:** Twitch's red marks are replaced by **green** (sound restored),
 **red** (still muted) and **yellow** (not checked yet: network problem,
@@ -261,8 +263,9 @@ on this computer only.
 - Private / incognito windows don't keep it.
 - It's separate per site: `www.twitch.tv` and `m.twitch.tv` each have their
   own.
-- Saves from 1.x stay where they are; 2.0 updates them in place the first
-  time you open a Twitch page.
+- Saves from 1.x aren't read anymore (2.0 to 2.1.0 converted them). If 1.x
+  left some in twitch.tv's storage, they're deleted the first time you open
+  a Twitch page.
 
 **Managing it:**
 - In the **player**: hover the counter → *Saved on this computer* → *Delete
@@ -402,8 +405,8 @@ Technical notes:
   are checked first, only to show an early estimate; the rest follow in
   playback order, 48 requests at a time. Saving downloads 8 files at a time
   (253 segments saved in about 32 s instead of 76 s with 3).
-- Files Twitch answered "not found" for are remembered per VOD (a separate
-  `vod-unmuter-gone` database, segment numbers only, kept 90 days): a deleted
+- Files Twitch answered "not found" for are remembered per VOD (the `gone`
+  store of the saved-audio database, segment numbers only, kept 90 days): a deleted
   original never comes back, so they're never checked twice.
 - The audio splice works on the MPEG-TS packets directly (PAT/PMT, audio PID,
   continuity counters, timestamps). Audio is placed after the stream table so
