@@ -36,7 +36,7 @@ export function startPageBridge() {
     if (request.action === ACTION_AUTOSAVE) {
       const auto = window.__vodUnmuterAuto;
       const meta = request.meta || { title: request.title };
-      const about = { vodId: request.vodId, channel: meta.channel || '', title: meta.title || '', index: request.index || 0, total: request.total || 1 };
+      const about = { vodId: request.vodId, channel: meta.channel || '', title: meta.title || '', streamedAt: meta.streamedAt || null, index: request.index || 0, total: request.total || 1 };
       work(Object.assign({ type: 'start' }, about));
       const result = auto ? await auto.save(request.vodId, request.meta || request.title) : { vodId: request.vodId, ok: false, error: 'unavailable' };
       work(Object.assign({ type: 'done', result }, about));

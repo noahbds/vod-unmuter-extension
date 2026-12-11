@@ -179,10 +179,11 @@ async function autoSave(vodId, meta) {
     if (info.streamedAt) job.streamedAt = Number(info.streamedAt);
     out.vodKey = job.vodKey;
     // Parts saved so far, for our own tab's page (ui/work-page.js).
+    let compressing = false;
     const progress = () => {
       try {
         scope.dispatchEvent(new CustomEvent(WORK_EVENT, { detail: {
-          type: 'parts', vodId: String(vodId), saved: job.segs.filter((s) => job.saved.has(s.num)).length, restorable: job.segs.filter((s) => s.source).length,
+          type: 'parts', vodId: String(vodId), saved: job.segs.filter((s) => job.saved.has(s.num)).length, restorable: job.segs.filter((s) => s.source).length, compressing,
         } }));
       } catch (e) { /* ignore */ }
     };
@@ -191,6 +192,8 @@ async function autoSave(vodId, meta) {
       await job.checked;
       progress();
       await maybeSaveAll(job);
+      compressing = true;
+      progress();
       await compressJob(job);
     } finally { clearInterval(ticker); }
     out.restorable = job.segs.filter((s) => s.source).length;

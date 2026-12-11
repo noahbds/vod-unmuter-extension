@@ -122,7 +122,9 @@ export function throttledProgress(job) {
   job.progressTimer = setTimeout(() => { job.progressTimer = null; if (!job.finished) sendState(job); }, 250);
 }
 
+// At most one every 400 ms, with what is true when it's sent. (Not pushed
+// back by each call: parts saved faster than that would hold it until the end.)
 export function scheduleResult(job) {
-  clearTimeout(job.resultTimer);
-  job.resultTimer = setTimeout(() => sendResult(job), 400);
+  if (job.resultTimer) return;
+  job.resultTimer = setTimeout(() => { job.resultTimer = null; sendResult(job); }, 400);
 }
