@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.1.2 (unreleased)
+
+- **Fixed: saving right after a stream ends didn't work with many
+  channels.** Every 2 minutes, auto-save asks Twitch how much of each
+  recent VOD is muted, to save it within minutes of the muting. It asked
+  about up to 30 VODs in one request, and Twitch refuses more than 15, so
+  with 16 or more recent VODs (easy with "Channels I follow") every request
+  failed and those VODs waited for the 20-minute run, which can come after
+  Twitch has deleted some originals. It now asks 15 at a time, and the log
+  gives Twitch's reason when a request is refused.
+
 ## 2.1.1 (2026-12-11)
 
 - **1.x is no longer converted.** 2.0 updated 1.x's saved audio in place,
