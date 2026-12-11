@@ -20,7 +20,7 @@ import { mutedSecondsOf } from './twitch-vods.js';
 export const WATCH_ALARM = 'vu-end-watch';
 export const WATCH_EVERY_MINUTES = 2;
 export const WATCH_HOURS = 3;   // after the stream ends; the 20-minute runs go on after
-const GQL_BATCH = 30;
+const GQL_BATCH = 15;   // Twitch refuses a query with more than 15 root fields (400)
 
 // Listeners for each look and each run started (the dev version records
 // them): ({ type: 'look', at, vodId, channel, live, mutedSec, endedAt,
@@ -98,7 +98,10 @@ async function ask(ids) {
     const fields = batch.map((id, i) => `v${i}: video(id: ${JSON.stringify(String(id))}) { id status createdAt lengthSeconds muteInfo { mutedSegmentConnection { nodes { duration } } } }`).join('\n');
     try {
       const res = await twitchGql(`query {\n${fields}\n}`);
-      if (!res.ok) throw new Error('Twitch answered ' + res.status);
+      if (!res.ok) {
+        const why = await res.json().then((j) => (j && (j.message || (j.errors && j.errors[0] && j.errors[0].message))) || '', () => '');
+        throw new Error('Twitch answered ' + res.status + (why ? ` (${why})` : ''));
+      }
       const data = (await res.json()).data || {};
       batch.forEach((id, i) => out.set(id, data['v' + i] || null));
     } catch (e) {
