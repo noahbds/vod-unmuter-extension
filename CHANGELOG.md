@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.1.1 (in progress: not released yet)
+## 2.1.1 (2026-12-11)
 
 - **1.x is no longer converted.** 2.0 updated 1.x's saved audio in place,
   and no one runs 1.x anymore, so the one-time update is gone: no merge of
