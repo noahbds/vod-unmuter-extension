@@ -37,12 +37,6 @@ export async function goneGet(vod) {
   } catch (e) { return null; }
 }
 
-// 1.x's records, as they are (newest "updated" wins per file list merge).
-export async function goneMerge(records) {
-  if (!records || !records.length) return;
-  await goneAdd(records.filter((r) => r && r.vod && r.files).map((r) => [r.vod, Object.entries(r.files)]));
-}
-
 export async function clearGone(vod) {
   try {
     await idb('gone', 'readwrite', (store) => { if (vod) store.delete(vod); else store.clear(); });

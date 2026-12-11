@@ -5,8 +5,7 @@
 // they load. build.mjs wraps each bundle in a guard, so a page or worker that
 // already has the hook (`__vodUnmuterHooked`) doesn't run it a second time.
 //
-// The order is the order the modules used to be pasted in (1.x): each module
-// is still loaded after the ones it imports.
+// Each module is loaded after the ones it imports.
 import { scope } from '../shared/scope.js';
 import '../shared/constants.js';
 import { renditions } from '../shared/state.js';

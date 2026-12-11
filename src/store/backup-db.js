@@ -2,6 +2,7 @@
 import { log } from './log.js';
 import { audioRange, idb } from './db.js';
 import { addRecords, listSaved } from './saved-db.js';
+import { FORMATS } from '../storage/records.js';
 
 // ---- backup files ------------------------------------------------------
 // One file holds any number of saved VODs:
@@ -83,7 +84,8 @@ export async function importSaved(file, onProgress) {
           if (rec[name].byteLength !== len) throw new Error('The backup file is incomplete.');
         } else rec[name] = value;
       }
-      if (!(rec.data instanceof Uint8Array || rec.packets instanceof Uint8Array)) { batchBad++; continue; }
+      // Only current formats (storage/records.js): 1.x's uncompressed one isn't read anymore.
+      if (!FORMATS.has(rec.fmt) || !(rec.data instanceof Uint8Array)) { batchBad++; continue; }
       batch.push({ key: entry.key, vod: m[1], rec });
     }
     const r = await addRecords(batch, vodMeta);
@@ -95,7 +97,7 @@ export async function importSaved(file, onProgress) {
     if (onProgress) onProgress(Math.min(i + BATCH, head.audio.length), head.audio.length);
   }
   log('info', `backup file read${Number.isFinite(head.exported) ? ` (made ${new Date(head.exported).toISOString().slice(0, 16).replace('T', ' ')} UTC)` : ''}: ${result.added} part(s) added, ` +
-    `${(result.bytes / 1e6).toFixed(1)} MB, ${result.vods.size} VOD(s) · ${result.skipped} skipped (already saved here, or damaged entries)` +
+    `${(result.bytes / 1e6).toFixed(1)} MB, ${result.vods.size} VOD(s) · ${result.skipped} skipped (already saved here, damaged, or in 1.x's old format)` +
     (hitQuota ? ' · stopped: storage is full' : ''));
   const out = { vods: result.vods.size, added: result.added, skipped: result.skipped, bytes: result.bytes, vodKeys: [...result.vods] };
   if (hitQuota) out.storageFull = true;
