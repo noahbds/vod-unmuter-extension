@@ -200,6 +200,24 @@ Why some code looks unusual:
 - No remote code, no eval, no analytics. Data stays in the browser (see the privacy policy).
 ```
 
+### Release notes for version 2.1.1
+
+```
+Auto-save:
+• Clearer background tab: each VOD being saved has its own progress bar, with its channel and stream date, and the page says how many VODs are left. A partly saved VOD now says so (and why, when the storage limit stopped it).
+• Works again with TwitchNoSub's current version for subscriber-only VODs, and says when an installed TwitchNoSub is too old to be used, instead of asking to install it.
+• The menu's status gives one short note for subscriber-only VODs, instead of one line per VOD.
+
+Player:
+• The panel's dots turn purple as soon as a part is saved, and the panel updates while saving.
+
+Saved audio:
+• Frees the space that version 1.x left in Twitch's storage. Audio saved with 2.0 or later is kept. Saves made with 1.x (and their parts in backup files) aren't read anymore.
+
+Fixes:
+• The menu's "Check now" button no longer wraps onto two lines.
+```
+
 ### Release notes for version 2.1.0
 
 ```
