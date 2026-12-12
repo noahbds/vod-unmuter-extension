@@ -234,7 +234,7 @@ function savedSection() {
   let body;
   if (!sv.enabled && !sv.forced) {
     body = [h('div', { class: 'vu-sub' },
-      'Saving is off. Turn on "Save audio for later" in the extension menu to keep VODs unmuted after Twitch deletes the originals (about a day after the stream).')];
+      'Saving is off. Turn on "Save audio for later" in the extension menu to keep VODs unmuted after Twitch deletes the originals (from minutes to several weeks after the stream, depending on the channel).')];
     if (sv.saved) body.push(h('div', { class: 'vu-sub' }, `Still saved from before: ${sv.saved} segments · ${mb(sv.bytes)}`));
     if (sv.savable > sv.saved) body.push(link('Save this VOD', 'saveNow', { forceWhole: true }));
   } else if (sv.paused && !sv.saved) {

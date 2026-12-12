@@ -1,8 +1,8 @@
 // Hook module (page and player worker): see src/hook/core.js.
 
-import { scope } from '../shared/scope.js';
 import { FALLBACK_DIRS, fileLabel, fmtTime, isMiss, jobName, MAX_PARALLEL, partName, prettyQuality, SAVE_PARALLEL, sleep, SUFFIXES } from '../shared/constants.js';
-import { dirExts, handOff, known, mp4Dirs, mp4Inits, pending, realFetch, renditions } from '../shared/state.js';
+import { dirExts, handOff, known, mp4Dirs, mp4Inits, pending, renditions } from '../shared/state.js';
+import { readBody, timedFetch } from '../shared/timed-fetch.js';
 import { headersOf, log, msSince, trace, tracing } from '../shared/logger.js';
 import { describeInit } from './trace-info.js';
 import { markMissing } from '../storage/gone-cache.js';
@@ -59,6 +59,38 @@ export function makeLimiter(max, recoverMs = 5000, name = 'requests') {
   };
   return limited;
 }
+// Also limits what the downloads for saving weigh together, not only how many
+// run: 8 Source files at once were 90 MB in memory, and filled the connection
+// (the checks of a 1,818-part VOD went from 1.1 s to 7.5 s each). In order;
+// a file bigger than the whole limit goes alone.
+// take(bytes) resolves to a function that gives them back.
+export function makeBytesGate(max) {
+  let held = 0;
+  const waiting = [];
+  const next = () => {
+    while (waiting.length && (!held || held + waiting[0].bytes <= max)) {
+      const { bytes, go } = waiting.shift();
+      held += bytes;
+      let given = false;
+      go(() => { if (!given) { given = true; held -= bytes; next(); } });
+    }
+  };
+  const take = (bytes) => new Promise((go) => { waiting.push({ bytes, go }); next(); });
+  return { take, held: () => held };
+}
+// About 4 Source files, or every slot with smaller ones.
+export const saveBytes = makeBytesGate(45e6);
+// What a part's file should weigh, before asking for it: as the last one of
+// this quality in this VOD, or typical sizes.
+export function expectedBytes(job, dir) {
+  const seen = job.fileBytes && job.fileBytes[dir];
+  if (seen) return seen;
+  if (dir === 'audio_only') return 3e5;
+  const height = dir === 'chunked' ? 1080 : parseInt(dir, 10) || 0;
+  return height >= 1080 ? 11e6 : height >= 720 ? 5e6 : height >= 480 ? 2e6 : 1e6;
+}
+export const noteFileBytes = (job, dir, bytes) => { (job.fileBytes || (job.fileBytes = {}))[dir] = bytes; };
+
 const limited = makeLimiter(MAX_PARALLEL, 5000, 'checks');
 export const saveLimited = makeLimiter(SAVE_PARALLEL, 5000, 'saves');
 
@@ -89,7 +121,8 @@ export async function backOff(limiter, response, attempt) {
 }
 
 // Downloads `url` (body included), asking again after a pause when Twitch
-// is too busy (429/503) or the network fails: neither means the file is gone,
+// is too busy (429/503) or the network fails (or doesn't answer in time:
+// shared/timed-fetch.js): neither means the file is gone,
 // so moving on to another file would be wrong (it is usually deleted, or
 // bigger). Up to 3 tries. Returns the last answer (found, missing, or still
 // busy), or null if the network failed every time.
@@ -99,7 +132,7 @@ export async function fetchPatient(limiter, url, init, kind = 'save') {
   for (let attempt = 0; attempt < 3; attempt++) {
     const t0 = Date.now();
     try {
-      const r = await realFetch.call(scope, url, init);
+      const r = await timedFetch(url, init);
       countRequest(url, kind, r.status, r.ok ? bodySize(r) : 0);
       if (tracing()) trace('request', aboutUrl(url), `${kind} GET ${r.status}${r.ok ? ` ${bodySize(r)} B` : ''} in ${msSince(t0)} ms: ${url}`, { kind, url, status: r.status, bytes: r.ok ? bodySize(r) : 0, ms: msSince(t0), attempt: attempt + 1, headers: headersOf(r), part: numOf(url) });
       if (!isBusy(r.status)) { limiter.calm(); return r; }
@@ -113,6 +146,20 @@ export async function fetchPatient(limiter, url, init, kind = 'save') {
     }
   }
   return last;
+}
+
+// fetchPatient, then the file's bytes: { r, bytes } (bytes: null when it
+// wasn't found). A body that stops coming, or breaks off, is asked once more.
+export async function downloadPatient(limiter, url, init, kind) {
+  for (let attempt = 0; ; attempt++) {
+    const r = await fetchPatient(limiter, url, init, kind);
+    if (!r || !r.ok) return { r, bytes: null };
+    const t0 = Date.now();
+    try { return { r, bytes: await readBody(r) }; } catch (e) {
+      trace('request', aboutUrl(url), `${kind}: the download broke off after ${msSince(t0)} ms: ${url}`, { kind, url, error: e, ms: msSince(t0), attempt: attempt + 1, part: numOf(url) });
+      if (attempt) throw e;
+    }
+  }
 }
 
 // HEAD requests are unreliable on Twitch's CDN (they sometimes fail CORS
@@ -131,7 +178,7 @@ async function probeOnce(url, kind = 'check') {
     const ctrl = new AbortController();
     const t0 = Date.now();
     try {
-      const r = await realFetch.call(scope, url, { cache: 'no-store', signal: ctrl.signal });
+      const r = await timedFetch(url, { cache: 'no-store' }, ctrl);
       let taken = false;
       // Saving may take the download as it is (see takeFromCheck in save-jobs.js).
       try { taken = r.ok && !!handOff.take && handOff.take(url, r); } catch (e) { /* not taken */ }
@@ -203,7 +250,7 @@ export function loadInit(job, dir) {
   if (!mp4Inits.has(url)) {
     const t0 = Date.now();
     let status = 0;
-    mp4Inits.set(url, realFetch.call(scope, url).then((r) => { status = r.status; return r.ok ? r.arrayBuffer().then((b) => new Uint8Array(b)) : null; }).catch((e) => { status = String(e); return null; })
+    mp4Inits.set(url, timedFetch(url).then((r) => { status = r.status; return r.ok ? readBody(r) : null; }).catch((e) => { status = String(e); return null; })
       .then((b) => {
         if (!b) mp4Inits.delete(url); // not cached when it failed
         if (tracing()) trace('container', { vodKey: job.vodKey, dir }, `init file of ${dir}: ${b ? `${b.length} B` : `not loaded (${status})`} in ${msSince(t0)} ms`, { url, status, ms: msSince(t0), init: describeInit(b) });
@@ -225,9 +272,9 @@ export function renditionExt(job, dir) {
   const key = job.vodBase + dir;
   if (!dirExts.has(key)) {
     const initUrl = job.vodBase + dir + '/' + (job.initName || 'init-0.mp4');
-    dirExts.set(key, realFetch.call(scope, initUrl).then(async (r) => {
+    dirExts.set(key, timedFetch(initUrl).then(async (r) => {
       if (r.ok) {
-        const b = new Uint8Array(await r.arrayBuffer());
+        const b = await readBody(r);
         mp4Inits.set(initUrl, Promise.resolve(b));
         if (tracing()) trace('container', { vodKey: job.vodKey, dir }, `${dir} is fragmented MP4 (its ${job.initName || 'init-0.mp4'} answered ${r.status})`, { quality: dir, url: initUrl, status: r.status, ext: '.mp4', init: describeInit(b) });
         return '.mp4';
@@ -287,6 +334,35 @@ async function findDonor(seg, dirs, tried) {
   return null;
 }
 
+// Auto-save only (the player needs the Source or own-quality file to play):
+// the audio_only files are asked first. Any file will do, and they are the
+// smallest by far (~250 KB a part; Source up to 8.7 MB) with the same sound.
+// Measured on 39 VODs less than 36 h old (2026-12-12, 156 parts): of the 104
+// parts still in Source, 100 had an audio_only file too: its "-unmuted"
+// backup or its original, the same kind as Source's on most VODs. A few
+// parts are asked before the others (tryAudioFirst), so a VOD that has none
+// of them costs a few requests, not one or two per part.
+const AUDIO_FIRST = ['audio_only/-unmuted.ts', 'audio_only/.ts'];
+const audioFirst = (job) => (job.auto && job.dir !== 'audio_only' && allDirs(job).includes('audio_only')
+  ? AUDIO_FIRST.filter((source) => smallerPromising(job, source)) : []);
+async function askAudio(seg, sources, tried) {
+  for (const source of sources) {
+    const wasKnown = known.has(await donorUrlFor(seg, source));
+    const found = await ask(seg, source, tried);
+    if (found !== null && !wasKnown) noteSmallerAnswer(seg.job, source, found);
+    if (found) return source;
+    if (found === null) seg.unknown = true;
+  }
+  return null;
+}
+export async function tryAudioFirst(job, segs) {
+  const sources = audioFirst(job);
+  if (!sources.length) return;
+  const some = segs.slice(0, SMALLER_TRIES);
+  await Promise.all(sources.flatMap((source) => some.map((s) => askAudio(s, [source]))));
+  trace('check', job, `audio_only files asked first on ${some.length} part(s): ${audioFirst(job).join(', ') || 'none there'}`, { parts: some.map((s) => s.num), odds: smallerOdds.get(job.vodBase) });
+}
+
 export function setResult(seg, source) {
   if (!seg.confirmed) seg.source = source;
 }
@@ -294,7 +370,8 @@ export function setResult(seg, source) {
 // Every muted segment is checked on its own: Twitch deletes originals in a
 // scattered way (holes inside kept stretches and survivors inside deleted
 // ones), so guessing from a few segments was wrong on real VODs.
-// Order: saved copy, same quality, other qualities.
+// Order: saved copy, same quality, other qualities (auto-save: audio_only
+// before them, see AUDIO_FIRST).
 // `report` (optional) gets what was found, to be logged with the check's
 // summary (see scan-scheduler.js); without it, it is logged at once.
 export async function resolveSegment(s, report) {
@@ -303,7 +380,7 @@ export async function resolveSegment(s, report) {
   s.unknown = false;
   // A saved copy is enough: no need to ask Twitch (see checkAll).
   if (s.job.saved.has(s.num) && !s.confirmed) setResult(s, 'saved');
-  else setResult(s, await findOwn(s, tried));
+  else setResult(s, await askAudio(s, audioFirst(s.job), tried) || await findOwn(s, tried));
   if (!s.confirmed && !s.source) {
     if (s.job.saved.has(s.num)) setResult(s, 'saved');
     else setResult(s, await findDonor(s, undefined, tried));
@@ -314,7 +391,7 @@ export async function resolveSegment(s, report) {
       num: s.num, startSec: s.start, durationSec: s.duration, source: s.source, unknown: !!s.unknown, confirmedByPlayback: !!s.confirmed, savedCopy: s.job.saved.has(s.num),
       verdict: entry.verdict, ms: entry.ms, requestMs: entry.requestMs, waitedForSlotMs: Math.max(0, entry.ms - entry.requestMs),
       asked: tried.map((t) => ({ source: t.source, url: t.url, answer: t.found ? 'exists' : t.found === false ? 'deleted (403/404/410)' : 'unknown', from: t.remembered ? 'memory or deleted-files cache (no request)' : t.tries.length ? 'request' : 'another check asked it', statuses: t.tries, ms: t.ms })),
-      order: 'saved copy, then same quality (.ts, -unmuted.ts), then other qualities best first: ' + donorDirs(s.job).join(', '),
+      order: (s.job.auto ? 'audio_only while it pays off, then: ' : '') + 'saved copy, then same quality (.ts, -unmuted.ts), then other qualities best first: ' + donorDirs(s.job).join(', '),
     });
   }
   if (report) report.push(entry);
@@ -437,8 +514,14 @@ export function smallerFirst(seg, dir, dirs = saveDirs(seg.job), urlOf = null, p
   return dirs.slice(0, at).filter((d) => d !== dir && smallerPromising(seg.job, d + '/' + sfx, proven) && !(urlOf && known.get(urlOf(d)) === false));
 }
 
-// The files to download a part's sound from, in order: smaller qualities
-// worth a try (smallerFirst), then the file its check found (it is on
+// The check found an original: audio_only's "-unmuted" backup is worth a try
+// before the smaller originals (it is often there when they are gone).
+const AUDIO_BACKUP = ['audio_only', '-unmuted.ts'];
+export const backupFirst = (seg, dir, sfx, dirs = saveDirs(seg.job), proven = false) =>
+  sfx === '.ts' && dir !== 'audio_only' && dirs.includes('audio_only') && smallerPromising(seg.job, AUDIO_BACKUP.join('/'), proven);
+
+// The files to download a part's sound from, in order: audio_only's backup
+// (backupFirst) and the smaller qualities worth a try (smallerFirst), then the file its check found (it is on
 // Twitch), then every quality of saveDirs, in case that file is gone
 // since. Each entry is [dir, suffix, smaller] (suffix: '.ts' or
 // '-unmuted.ts'; smaller: tried only because it is smaller).
@@ -453,6 +536,7 @@ export function saveOrder(seg, dirs = saveDirs(seg.job), reserve = false) {
   const first = slash < 0 ? [seg.job.dir, src] : [src.slice(0, slash), src.slice(slash + 1)];
   if (!dirs.includes(first[0])) return all;
   const smaller = smallerFirst(seg, first[0], dirs, null, false, first[1]).map((d) => [d, first[1], true]);
+  if (backupFirst(seg, first[0], first[1], dirs)) smaller.unshift([...AUDIO_BACKUP, true]);
   if (reserve) for (const [d, x] of smaller) noteSmallerStart(seg.job, d + '/' + x);
   const head = [...smaller, first];
   return [...head, ...all.filter(([d, s]) => !head.some(([hd, hs]) => hd === d && hs === s))];

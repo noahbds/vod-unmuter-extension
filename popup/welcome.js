@@ -1,4 +1,4 @@
-// First-run page: sets expectations (the 13 to 32 hour window) and lets the
+// First-run page: sets expectations (how long Twitch keeps the sound) and lets the
 // user add auto-save channels right away.
 import { bindChannelForm } from './channel-form.js';
 import { canEncodeAac } from '../src/media/aac-config.js';

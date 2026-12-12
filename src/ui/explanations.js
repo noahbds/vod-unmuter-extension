@@ -22,16 +22,20 @@ export const QUALITY_LABEL = {
 
 const endedAgo = (st) => (st && st.endedAt ? agoText(Date.now() - st.endedAt) : null);
 
+// How long Twitch keeps the sound of muted parts (README "How long Twitch
+// keeps the original audio").
+const KEPT = 'how long Twitch keeps the sound depends on the channel, from minutes to several weeks after a stream';
+
 // Full explanation (seek bar tooltip).
 export function reasonText(reason, st) {
   const ago = endedAgo(st);
   switch (reason) {
     case 'gone':
       return `Twitch deleted the original sound here in every quality (checked: ${((st && st.checkedQualities) || []).join(', ') || 'all'}).` +
-        (ago ? ` The stream ended ${ago}; Twitch deletes the originals 13 to 32 hours after a stream, and this part wasn't saved before that.` : '');
+        (ago ? ` The stream ended ${ago}; ${KEPT}, and this part wasn't saved before Twitch deleted it.` : '');
     case 'skipped':
       return `Not checked one by one: the stream ended ${ago || 'long ago'}, and none of ${(st && st.sampleSize) || 24} parts spread over the VOD still had its sound. ` +
-        'Twitch deletes the originals 13 to 32 hours after a stream. It is still checked if you play it.';
+        `It is still checked if you play it (${KEPT}).`;
     case 'network': return 'Twitch\'s video servers didn\'t answer when this part was checked. It is checked again automatically.';
     case 'splice': return 'The original sound was found, but its timing didn\'t match the video, so it is kept muted to avoid a glitch.';
     case 'damaged': return 'Your saved copy of this part couldn\'t be used, so it is kept muted.';
@@ -52,7 +56,7 @@ export function verdictLines(st) {
   if (gone) {
     let text;
     if (hours !== null && hours > 32) {
-      text = `Twitch deleted the original sound of ${plural(gone, 'part')}: the stream ended ${ago}, and Twitch deletes it 13 to 32 hours after a stream. Only audio saved before then can bring it back.`;
+      text = `Twitch deleted the original sound of ${plural(gone, 'part')}: the stream ended ${ago}, and ${KEPT}. Only audio saved before that can bring it back.`;
     } else if (hours !== null) {
       text = `Twitch has started deleting this VOD's original sound (the stream ended ${ago}): ${plural(gone, 'part')} are already gone in every quality.` +
         (st.save && st.save.enabled ? ' The rest is being saved on this computer.' : '');
@@ -134,8 +138,7 @@ export function checkingText(st, sample) {
   if (st.endedAt) {
     const since = Date.now() - st.endedAt;
     if (since > (st.allGoneAfterH || 32) * 36e5) {
-      lines.push(`The stream ended ${agoText(since)}. Twitch usually deletes the original sound ` +
-        '13 to 32 hours after a stream, so only audio saved before then can still be restored.');
+      lines.push(`The stream ended ${agoText(since)}. Twitch may have deleted the original sound already: ${KEPT}.`);
     }
   }
   return lines.join('\n\n');

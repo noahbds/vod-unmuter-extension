@@ -14,7 +14,7 @@ Each section matches a field of the developer dashboard.
 ```
 Twitch VOD Unmuter brings back the sound in the muted parts of Twitch VODs.
 
-When Twitch mutes part of a VOD (usually because of music), it keeps the original audio on its servers for a while: until about a day after the stream ends. Twitch VOD Unmuter finds that audio and plays it right in the normal Twitch player. It can also save it on your computer, so the VOD stays unmuted after Twitch deletes the originals.
+When Twitch mutes part of a VOD (usually because of music), it keeps the original audio on its servers for a while: from minutes to several weeks after the stream, depending on the channel. Twitch VOD Unmuter finds that audio and plays it right in the normal Twitch player. It can also save it on your computer, so the VOD stays unmuted after Twitch deletes the originals.
 
 FEATURES
 
@@ -31,7 +31,7 @@ FEATURES
 
 GOOD TO KNOW
 
-• Restoring only works while Twitch still has the original audio (roughly 13 to 32 hours after a stream ends), or if the extension saved it before. That's what auto-save is for.
+• Restoring only works while Twitch still has the original audio (from minutes to several weeks after a stream, depending on the channel), or if the extension saved it before. That's what auto-save is for.
 • Works on VODs of streams that are still live.
 • Subscriber-only VODs work when you're logged in to Twitch with a subscribed account.
 • Twitch VOD Unmuter is not affiliated with or endorsed by Twitch.
@@ -39,7 +39,7 @@ GOOD TO KNOW
 FAQ
 
 Why is this older VOD still muted?
-Twitch deletes the original sound of muted parts 13 to 32 hours after a stream ends. After that, only audio the extension saved before can restore it. Add the channels you watch to auto-save so their next VODs are saved in time. Hover a red part of the seek bar to see why it is still muted.
+Twitch deletes the original sound of muted parts from minutes to several weeks after a stream, depending on the channel. After that, only audio the extension saved before can restore it. Add the channels you watch to auto-save so their next VODs are saved in time. Hover a red part of the seek bar to see why it is still muted.
 
 Does it work with subscriber-only VODs?
 Yes, when you're logged in to Twitch with a subscribed account.
@@ -96,7 +96,7 @@ Optional, off by default: when the user turns on "Notifications" in the extensio
 ### Justification de l'autorisation alarms
 
 ```
-Runs the auto-save check every 20 minutes, only when the user has added channels to auto-save. While one of those channels is live and for 3 hours after its stream ends, it also asks Twitch's API every 2 minutes whether the VOD has been muted, since Twitch mutes VODs minutes after a stream ends, and saves new muting at once. Twitch deletes the original audio of muted VOD parts about a day after a stream, so the extension must check periodically for new VODs of those channels and save their audio in time, even when the user doesn't open them.
+Runs the auto-save check every 20 minutes, only when the user has added channels to auto-save. While one of those channels is live and for 3 hours after its stream ends, it also asks Twitch's API every 2 minutes whether the VOD has been muted, since Twitch mutes VODs minutes after a stream ends, and saves new muting at once. Twitch deletes the original audio of muted VOD parts, often within a day of the stream, so the extension must check periodically for new VODs of those channels and save their audio in time, even when the user doesn't open them.
 ```
 
 ### Justification de l'autorisation d'accès à l'hôte
@@ -142,7 +142,7 @@ Restores the sound in muted parts of Twitch VODs, using Twitch's original audio 
 ### Description (Markdown, 250 first characters matter most)
 
 ```
-**Brings back the sound in the muted parts of Twitch VODs.** Twitch keeps the original audio for about a day after a stream: VOD Unmuter plays it right in the normal Twitch player, and can save it so the VOD stays unmuted after Twitch deletes it.
+**Brings back the sound in the muted parts of Twitch VODs.** Twitch keeps the original audio for a while after a stream: VOD Unmuter plays it right in the normal Twitch player, and can save it so the VOD stays unmuted after Twitch deletes it.
 
 **How it works**
 
@@ -150,7 +150,7 @@ Restores the sound in muted parts of Twitch VODs, using Twitch's original audio 
 * **Every quality as a backup:** Twitch keeps a separate copy per quality and deletes them separately. If yours lost a part, the sound comes from another quality; the picture stays in yours.
 * **Counter in the player**, next to the settings button: how many muted parts were unmuted, with details and the list of every muted part.
 * **Green seek bar:** unmuted parts in green, still-muted ones in red. Hover a part to see where its sound comes from, whether it's saved, and why it's still muted if it is.
-* **Clear explanations:** the panel says why a VOD isn't fully unmuted (e.g. "the stream ended 3 days ago, Twitch deletes the sound 13 to 32 hours after a stream").
+* **Clear explanations:** the panel says why a VOD isn't fully unmuted (e.g. "Twitch deleted the original sound of 12 parts: the stream ended 3 days ago").
 
 **Keep the sound for later**
 
@@ -160,7 +160,7 @@ Restores the sound in muted parts of Twitch VODs, using Twitch's original audio 
 
 **Good to know**
 
-* Restoring only works while Twitch still has the original audio (13 to 32 hours after a stream), or if it was saved before. That's what auto-save is for.
+* Restoring only works while Twitch still has the original audio (from minutes to several weeks after a stream, depending on the channel), or if it was saved before. That's what auto-save is for.
 * Subscriber-only VODs work when you're logged in with a subscribed account.
 * Embedded players and the mobile site can't be unmuted: Twitch only gives the original sound to www.twitch.tv.
 * Not affiliated with or endorsed by Twitch.

@@ -7,8 +7,8 @@ after Twitch deletes it.
 - 🔊 **Unmutes VODs** using the original audio Twitch still stores
 - 🎚️ **Uses every quality as a backup**: if the quality you watch lost a part,
   the sound is borrowed from another quality
-- 💾 **Saves the sound for later**, because Twitch deletes the originals about
-  a day after the stream, compressed (up to −70%) with a storage limit you set
+- 💾 **Saves the sound for later**, because Twitch deletes the originals,
+  often within a day of the stream, compressed (up to −70%) with a storage limit you set
 - 📺 **Auto-saves channels you choose**, even VODs you haven't opened, and
   live streams as they're muted
 - 🟢 **Green seek bar** and a **counter next to the ⚙️ button**, with details
@@ -47,8 +47,8 @@ This creates, in `dist/`:
 |---|---|
 | `dist/chrome/` | Chrome, Edge, Brave, Opera: *Load unpacked* |
 | `dist/firefox/` | Firefox: *Load Temporary Add-on* |
-| `twitch-vod-unmuter-chrome-2.1.3.zip` | Upload to the Chrome Web Store |
-| `twitch-vod-unmuter-firefox-2.1.3.zip` | Upload to addons.mozilla.org (signing) |
+| `twitch-vod-unmuter-chrome-2.2.0.zip` | Upload to the Chrome Web Store |
+| `twitch-vod-unmuter-firefox-2.2.0.zip` | Upload to addons.mozilla.org (signing) |
 
 The two builds differ only in `manifest.json` (Chrome runs the background
 script as a service worker, Firefox as a background page).
@@ -180,8 +180,9 @@ Click the extension's icon in the toolbar.
 
 ## Saved audio
 
-Twitch deletes the original audio of muted parts **about a day after the
-stream ends** (see [the measurements](#how-long-twitch-keeps-the-original-audio)).
+Twitch deletes the original audio of muted parts **from minutes to several
+weeks after the stream, depending on the channel** (see [the
+measurements](#how-long-twitch-keeps-the-original-audio)).
 After that, the only way to hear those parts is a copy saved before.
 
 **What gets saved:** only the sound of the muted parts, never the video. For
@@ -251,7 +252,7 @@ own, saving stops and the counter's panel says so. Compression frees space, so
 saving resumes by itself when it can.
 
 **When it's saved:** whenever you open a VOD while Twitch still has the
-originals, usually within about a day of the stream. The extension can't save
+originals, so the sooner after the stream the better. The extension can't save
 a VOD you never opened in time.
 
 **Where it's saved:** in your browser's storage for `twitch.tv` (IndexedDB),
@@ -309,9 +310,12 @@ minutes the extension looks for VODs from those channels that are **live or
 ended less than 7 days ago**, and saves their muted parts without you
 playing them.
 
-- **Older VODs:** Twitch deletes muted parts' originals within about a day,
-  but sometimes keeps its "-unmuted" backups longer (a VOD 38 hours old still
-  had all of them). So VODs from 36 hours to 7 days old are checked once
+- **Urgent VODs first:** how long Twitch keeps the sound depends on the
+  channel. The extension remembers it, and starts each run with the channels
+  that lose it fast.
+
+- **Older VODs:** on some channels Twitch keeps its "-unmuted" backups for
+  weeks. So VODs from 36 hours to 7 days old are checked once
   too, at most 2 per run. One with nothing left costs a sample of 24 parts.
 
 - **Right after a stream ends:** Twitch mutes a VOD a few minutes after its
@@ -421,8 +425,11 @@ Technical notes:
 
 ## How long Twitch keeps the original audio
 
-Twitch doesn't document it. We measured 81 VODs from 15 channels in November
-2026:
+Twitch doesn't document it, and **it depends on the channel**. There are two
+files to look for: the original, and on some VODs an "-unmuted" backup that
+can last much longer.
+
+**Originals**, measured on 81 VODs from 15 channels in November 2026:
 
 | Time since the stream **ended** | VODs | Original audio found |
 |---|---|---|
@@ -430,15 +437,27 @@ Twitch doesn't document it. We measured 81 VODs from 15 channels in November
 | 32–85 hours | 8 | None |
 | 4–60 days | 63 | None |
 
-So the originals disappear somewhere between **13 and 32 hours after the
-stream ends**. It isn't one sudden deletion: blocks disappear one after
+On those VODs, the originals disappeared somewhere between 13 and 32 hours
+after the stream ended. It isn't one sudden deletion: blocks disappear one after
 another over those hours, and lower qualities (160p, 360p) lose theirs first.
 One VOD went from fully restorable to 181/182 within a few hours, and another
 was down to 25 of 204 segments ten hours after the stream. VODs are muted while the stream is still live, so a long stream
 already has muted parts before it ends.
 
-**In practice:** open a VOD within about a day of the stream and leave *Save
-audio for later* on.
+**Backups**, measured on 115 VODs from 16 channels in December 2026, 1.7 to
+122 days after the stream (3 parts each). The channels were picked: 8 known to
+keep the sound, 8 where an earlier check had found nothing.
+
+| Channels | Up to 14 days | Older |
+|---|---|---|
+| 8 that keep it | 17 of 17 VODs | 32 of 47 VODs, the oldest 58 days |
+| 8 others | none | none |
+
+On some of those others, the sound was already gone minutes after the stream.
+A channel doesn't always behave the same from one VOD to the next.
+
+**In practice:** open a VOD soon after the stream and leave *Save audio for
+later* on, or add the channel to auto-save.
 
 ---
 

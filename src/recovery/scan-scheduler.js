@@ -7,7 +7,7 @@ import { ranges } from './trace-info.js';
 import { vodInfo } from '../storage/records.js';
 import { flushGone, loadGone } from '../storage/gone-cache.js';
 import { listSaved, loadSavedNums, noteVodCheck, updateVodInfo } from '../storage/saved-audio.js';
-import { allDirs, describeChecks, donorDirs, resolveSegment, saveDirs, setResult } from './probe-resolver.js';
+import { allDirs, describeChecks, donorDirs, resolveSegment, saveDirs, setResult, tryAudioFirst } from './probe-resolver.js';
 import { isCurrent, jobs } from './recovery-state.js';
 import { describe, sendResult, sendState, throttledProgress } from './ui-report.js';
 import { dropBehind, maybeSaveAll } from './save-jobs.js';
@@ -201,6 +201,7 @@ export async function checkAll(job) {
     });
   }
   const report = [];
+  await tryAudioFirst(job, order);
   await checkSegments(job, order, sample, report);
   if (job.skipRest) {
     // Old VOD, nothing left in the sample: only the saved copy counts.

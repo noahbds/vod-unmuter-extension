@@ -132,7 +132,7 @@ function render(reply) {
 
   if (!allVods.length) {
     box.append(el('p', { class: 'muted' }, $('saveAudio').checked
-      ? 'Nothing saved yet. Open a VOD within a day of the stream and its muted parts are saved automatically.'
+      ? 'Nothing saved yet. Open a VOD soon after the stream and its muted parts are saved automatically.'
       : 'Nothing saved.'));
     return;
   }

@@ -5,20 +5,21 @@
 // by follows.js.
 
 import { scope } from '../shared/scope.js';
-import { devSink, IS_PAGE, realFetch } from '../shared/state.js';
+import { devSink, IS_PAGE } from '../shared/state.js';
+import { readBody, timedFetch } from '../shared/timed-fetch.js';
 import { headersOf, log, msSince, trace } from '../shared/logger.js';
 import { gql } from '../common/twitch.js';
 import { twitchLogin } from './twitch-login.js';
 import { readFollows } from './follows.js';
 import { evictVodState } from '../recovery/recovery-state.js';
 import { maybeSaveAll } from '../recovery/save-jobs.js';
-import { compressJob } from '../recovery/compress-jobs.js';
+import { compressPending, markToCompress, storageTight } from '../recovery/compress-jobs.js';
 import { readMaster, rewritePlaylist } from '../player/playlist-handler.js';
 import { setGentle } from '../recovery/probe-resolver.js';
 import { WORK_EVENT } from '../common/protocol.js';
 
 // page-bridge.js answers the extension's auto-save and follows requests with these.
-if (IS_PAGE) scope.__vodUnmuterAuto = { save: (vodId, meta) => autoSave(vodId, meta), follows: () => readFollows() };
+if (IS_PAGE) scope.__vodUnmuterAuto = { save: (vodId, meta) => autoSave(vodId, meta), compress: (onProgress) => compressPending({ onProgress }), follows: () => readFollows() };
 
 // ------------------------------------------------------------ TwitchNoSub
 // TwitchNoSub (another extension) plays subscriber-only VODs without a
@@ -106,9 +107,16 @@ async function step(name, url, run) {
   }
 }
 
+const bodyText = async (r) => new TextDecoder().decode(await readBody(r));
+
+// A part as downloaded, before compression (audio_only: ~250 KB).
+const PART_BYTES = 260e3;
+
 // Saves a VOD's muted parts without playing it (for the channels in the
-// popup's auto-save list). Runs in a twitch.tv page, because that's where
-// saved audio lives and where the viewer is logged in.
+// popup's auto-save list). They are made smaller after the run
+// (compressPending), except when storage is nearly full. Runs in a twitch.tv
+// page, because that's where saved audio lives and where the viewer is
+// logged in.
 async function autoSave(vodId, meta) {
   const info = typeof meta === 'string' ? { title: meta } : (meta || {});
   const out = { vodId: String(vodId), ok: false };
@@ -124,7 +132,7 @@ async function autoSave(vodId, meta) {
     // player sends it. It only ever goes to Twitch.
     const login = twitchLogin();
     const reply = await step('access token', 'https://gql.twitch.tv/gql', () => gql('query($id: ID!) { videoPlaybackAccessToken(id: $id, params: {platform: "web", playerBackend: "mediaplayer", playerType: "site"}) { value signature } }', {
-      variables: { id: String(vodId) }, token: login, fetchImpl: (url, init) => realFetch.call(scope, url, init),
+      variables: { id: String(vodId) }, token: login, fetchImpl: timedFetch,
     }).then((r) => r.json()));
     const tok = reply && reply.data && reply.data.videoPlaybackAccessToken;
     note('GQL videoPlaybackAccessToken', { loggedIn: !!login, gotToken: !!tok, errors: reply && reply.errors ? reply.errors.map((e) => e.message) : undefined, tokenFields: tok ? (() => { try { const v = JSON.parse(tok.value); return { vod_id: v.vod_id, expires: v.expires, chansub: v.chansub ? { restricted_bitrates: v.chansub.restricted_bitrates } : undefined, privileged: v.privileged, https_required: v.https_required }; } catch (e) { return 'unparsed'; } })() : undefined });
@@ -133,16 +141,16 @@ async function autoSave(vodId, meta) {
       const qs = `?sig=${tok.signature}&token=${encodeURIComponent(tok.value)}&allow_source=true&allow_audio_only=true&player_backend=mediaplayer`;
       masterUrl = `https://usher.ttvnw.net/vod/v2/${vodId}.m3u8${qs}&supported_codecs=av1,h265,h264`;
       let tm = Date.now();
-      mr = await step('VOD playlist', masterUrl, () => realFetch.call(scope, masterUrl));
+      mr = await step('VOD playlist', masterUrl, () => timedFetch(masterUrl));
       note('usher master playlist (v2, av1/h265/h264)', { url: masterUrl, status: mr.status, ms: msSince(tm), headers: headersOf(mr) });
       if (!mr.ok && mr.status !== 403) {
         masterUrl = `https://usher.ttvnw.net/vod/${vodId}.m3u8${qs}`;
         tm = Date.now();
-        mr = await step('VOD playlist', masterUrl, () => realFetch.call(scope, masterUrl));
+        mr = await step('VOD playlist', masterUrl, () => timedFetch(masterUrl));
         note('usher master playlist (v1 fallback)', { url: masterUrl, status: mr.status, ms: msSince(tm), headers: headersOf(mr) });
       }
     }
-    let master = mr && mr.ok ? await mr.text() : null;
+    let master = mr && mr.ok ? await step('VOD playlist', masterUrl, () => bodyText(mr)) : null;
     if (!master && (!tok || mr.status === 403)) {
       // Subscriber-only (or no access at all): TwitchNoSub, if installed,
       // can still build the VOD's playlist.
@@ -177,7 +185,7 @@ async function autoSave(vodId, meta) {
     const mediaUrl = new URL(first, masterUrl).href;
     const tq = Date.now();
     let qStatus = 0;
-    let text = await step('quality playlist', mediaUrl, () => realFetch.call(scope, mediaUrl).then((r) => { qStatus = r.status; return r.text(); }));
+    let text = await step('quality playlist', mediaUrl, () => timedFetch(mediaUrl).then((r) => { qStatus = r.status; return bodyText(r); }));
     note('quality playlist (first non-audio_only variant)', { url: mediaUrl, status: qStatus, ms: msSince(tq), bytes: text.length, viaTwitchNoSub: viaTns });
     // Fetched straight from the video servers (no usher), muted parts are
     // listed under their "-unmuted" name, which is refused: TwitchNoSub
@@ -209,19 +217,41 @@ async function autoSave(vodId, meta) {
       await job.checked;
       note('check (all muted parts)', { ms: msSince(tw), restorable: job.segs.filter((s) => s.source).length, muted: job.segs.length });
       progress();
+      // Nearly full: make what is waiting smaller first, or lossless parts
+      // would push out older saves (or stop at the limit) for nothing.
+      const compressNow = async (also) => {
+        compressing = true;
+        progress();
+        const tc = Date.now();
+        const freed = await compressPending({ also });
+        compressing = false;
+        note('compress (storage nearly full)', { ms: msSince(tc), freed });
+        return freed;
+      };
+      const left = job.segs.filter((s) => s.source && !job.saved.has(s.num)).length;
+      const tight = left > 0 && await storageTight(left * PART_BYTES);
+      if (tight) await compressNow(job.vodKey);
       tw = Date.now();
       await maybeSaveAll(job);
       note('save', { ms: msSince(tw), saved: job.saved.size, bytes: job.savedBytes || 0 });
-      compressing = true;
-      progress();
-      tw = Date.now();
-      await compressJob(job);
-      note('compress', { ms: msSince(tw), bytes: job.savedBytes || 0 });
+      await markToCompress(job);
+      if ((tight || job.limitReached) && await compressNow(job.vodKey) > 0 && job.limitReached) {
+        // That made room: save the rest.
+        job.limitReached = false;
+        job.savedAll = false;
+        await maybeSaveAll(job);
+        await markToCompress(job);
+      }
     } finally { clearInterval(ticker); }
     out.restorable = job.segs.filter((s) => s.source).length;
     out.saved = job.segs.filter((s) => job.saved.has(s.num)).length;
     out.bytes = job.savedBytes;
     out.limitReached = job.limitReached;
+    // What Twitch itself still had, of the parts it was asked about: how
+    // long a channel's sound lasts (extension/twitch-vods.js noteLasting).
+    const asked = job.segs.filter((s) => s.source !== 'saved' && !s.unknown);
+    out.asked = asked.length;
+    out.onTwitch = asked.filter((s) => s.source).length;
     out.ok = true;
     log('info', '@auto-save', `VOD ${vodId}: ${out.saved}/${out.restorable} restorable muted segments saved` +
       (out.muted > out.restorable ? ` (${out.muted - out.restorable} already deleted by Twitch)` : ''));

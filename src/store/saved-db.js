@@ -7,7 +7,7 @@
 import { log } from './log.js';
 import { audioRange, idb } from './db.js';
 import { expireGone } from './gone-db.js';
-import { recBytes, vodInfo } from '../storage/records.js';
+import { partEntry, recBytes, vodInfo } from '../storage/records.js';
 
 // Total size of everything saved, cached for the storage limit (makeRoom).
 let cachedTotalBytes = null;
@@ -80,7 +80,7 @@ export async function putRecord(vod, num, rec, replace, notify = true) {
         if (old.result !== undefined && !replace) return;
         delta = bytes - (old.result ? old.result.bytes : 0);
         audio.put(rec, key);
-        parts.put({ bytes }, key);
+        parts.put(partEntry(rec), key);
         const v = vods.get(vod);
         v.onsuccess = () => {
           const info = v.result || newVod(vod);
@@ -303,7 +303,7 @@ export async function addRecords(batch, vodMeta) {
           if (k.result === undefined) {
             const bytes = recBytes(item.rec);
             audio.put(item.rec, item.key);
-            parts.put({ bytes }, item.key);
+            parts.put(partEntry(item.rec), item.key);
             out.added++;
             out.bytes += bytes;
           } else out.skipped++;
