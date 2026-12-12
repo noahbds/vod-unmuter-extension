@@ -69,7 +69,8 @@ const vodAbout = (v) => [v.title && v.channel, when(v.streamedAt)].filter(Boolea
 
 function activeText(p) {
   if (!p) return 'starting…';
-  if (p.compressing) return 'making it smaller…';
+  // The storage is nearly full: what was saved before is made smaller first.
+  if (p.compressing) return p.compressing.total ? `making room first, ${p.compressing.done} / ${p.compressing.total} parts` : 'making room first…';
   return p.restorable ? `${p.saved} / ${p.restorable} parts` : 'checking parts…';
 }
 
@@ -213,7 +214,7 @@ export function renderWorkPage() {
     } else if (d.type === 'parts') {
       const a = active.get(String(d.vodId));
       if (!a) return;
-      a.parts = { saved: d.saved || 0, restorable: d.restorable || 0, compressing: !!d.compressing };
+      a.parts = { saved: d.saved || 0, restorable: d.restorable || 0, compressing: d.compressing };
       drawProgress();
     } else if (d.type === 'done') {
       const a = active.get(String(d.vodId));

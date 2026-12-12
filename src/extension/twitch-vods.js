@@ -8,7 +8,8 @@ import { hoursAgo, log } from './state.js';
 // "How long Twitch keeps the original audio"). So VODs up to a week
 // old are checked once (a VOD with nothing left costs a sample of 24 parts:
 // scan-scheduler.js), at most LATE_PER_RUN of them per run (the others wait
-// for later runs), so a first run doesn't check dozens at once.
+// for later runs), so a first run doesn't check dozens at once. The menu's
+// "Check now" button (`force` 'all') takes them all.
 const WINDOW_HOURS = 7 * 24;
 const LATE_AFTER_HOURS = 36;
 const LATE_PER_RUN = 2;
@@ -176,7 +177,7 @@ export async function findWork(channels, state, force, saved = new Map()) {
   }
   let lateTaken = 0;
   for (const c of candidates.sort(saveFirst)) {
-    if (c.late && lateTaken >= LATE_PER_RUN) { c.note(`${c.what}: older than ${LATE_AFTER_HOURS} h, checked in a later run (${LATE_PER_RUN} such VODs per run)`); continue; }
+    if (c.late && force !== 'all' && lateTaken >= LATE_PER_RUN) { c.note(`${c.what}: older than ${LATE_AFTER_HOURS} h, checked in a later run (${LATE_PER_RUN} such VODs per run)`); continue; }
     if (c.late) lateTaken++;
     c.note(`${c.what}: to save${c.late ? ' (older VOD: Twitch may have kept "-unmuted" backups)' : c.lasting === 'short' || c.lasting === 'none' ? ' (first: this channel\'s sound goes fast)' : ''}`);
     c.rec.runMutedSeconds = c.mutedSeconds; // what this run is sent for (results.js)

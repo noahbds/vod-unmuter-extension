@@ -47,8 +47,8 @@ This creates, in `dist/`:
 |---|---|
 | `dist/chrome/` | Chrome, Edge, Brave, Opera: *Load unpacked* |
 | `dist/firefox/` | Firefox: *Load Temporary Add-on* |
-| `twitch-vod-unmuter-chrome-2.2.0.zip` | Upload to the Chrome Web Store |
-| `twitch-vod-unmuter-firefox-2.2.0.zip` | Upload to addons.mozilla.org (signing) |
+| `twitch-vod-unmuter-chrome-2.2.1.zip` | Upload to the Chrome Web Store |
+| `twitch-vod-unmuter-firefox-2.2.1.zip` | Upload to addons.mozilla.org (signing) |
 
 The two builds differ only in `manifest.json` (Chrome runs the background
 script as a service worker, Firefox as a background page).
@@ -187,10 +187,12 @@ original with full-quality sound:
 | 360p | 0.9 MB | Much lower (≈ 67 kbps) |
 | 160p | 0.4 MB | Much lower (≈ 50 kbps) |
 
-So it tries audio_only first, then 480p, 720p, Source, and 360p/160p only as
-a last resort. Measured: 40 muted segments saved in 2 seconds for 10.8 MB of
-download. The same order is used when borrowing sound during playback, and
-the tooltip says when sound comes from 360p/160p.
+So it tries audio_only first, then 480p, 720p, Source, and 360p only as a
+last resort. 160p isn't tried unless you watch in 160p: in 872 tries on 69
+VODs, it was always deleted too. When Source has lost a part, 480p isn't
+asked: it never had it either. Measured: 40 muted segments saved in 2 seconds
+for 10.8 MB of download. The same order is used when borrowing sound during
+playback, and the tooltip says when sound comes from 360p or 160p.
 
 ### Compression
 
@@ -307,7 +309,8 @@ playing them.
 
 - **Older VODs:** on some channels Twitch keeps its "-unmuted" backups for
   weeks. So VODs from 36 hours to 7 days old are checked once
-  too, at most 2 per run. One with nothing left costs a sample of 24 parts.
+  too, at most 2 per run (the menu's "Check now" takes them all). One with
+  nothing left costs a sample of 24 parts.
 
 - **Right after a stream ends:** Twitch mutes a VOD a few minutes after its
   stream ends (not while it's live), and can delete the originals of muted

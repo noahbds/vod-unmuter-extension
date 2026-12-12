@@ -1,9 +1,10 @@
 // Page only (src/page/): never part of the player worker's copy of the hook.
 
 import {
-  ACTION_AUTOCOMPRESS, ACTION_AUTOSAVE, ACTION_COMPRESS, ACTION_DELETE, ACTION_DIAG, ACTION_FOLLOWS, ACTION_LIST, ACTION_PIN, CHANNEL,
+  ACTION_AUTOCOMPRESS, ACTION_AUTOSAVE, ACTION_BUILD, ACTION_COMPRESS, ACTION_DELETE, ACTION_DIAG, ACTION_FOLLOWS, ACTION_LIST, ACTION_PIN, CHANNEL,
   fromBridge, PAGE_GET_SETTINGS, PAGE_STORAGE_REPLY, postToBridge, WORK_EVENT,
 } from '../common/protocol.js';
+import { BUILD } from '../common/build.js';
 import { callStore } from '../storage/client.js';
 import { RESTRICTED } from '../shared/state.js';
 
@@ -30,6 +31,7 @@ export function startPageBridge() {
   // requests (saved audio lives in twitch.tv's storage, which only the page
   // reaches), the diagnostic report, auto-saves and the followed channels.
   async function answerStorage(request) {
+    if (request.action === ACTION_BUILD) return { build: BUILD };
     if (request.action === ACTION_DIAG) {
       return window.__vodUnmuterDiag ? window.__vodUnmuterDiag() : { text: 'The extension\'s page script is not loaded.', problems: ['page script not loaded'] };
     }
