@@ -124,6 +124,7 @@ async function autoSave(vodId, meta) {
   // In a Twitch tab the viewer uses (maybe watching a stream): fewer
   // requests at once. In the extension's own tab: full speed.
   setGentle(scope.location.pathname !== '/robots.txt');
+  if (info.run) out.run = String(info.run); // the auto-save run it is part of (dev version's log)
   const t0 = Date.now();
   const steps = []; // dev version's trace
   const note = (step, extra) => steps.push(Object.assign({ step, atMs: msSince(t0) }, extra));
@@ -197,6 +198,10 @@ async function autoSave(vodId, meta) {
 
     job = rewritePlaylist(text, mediaUrl, true).job;
     job.vodId = String(vodId);
+    if (out.run) job.run = out.run;
+    // Asked from the Dev page (dev/page-tools.js): only check, or save even with saving off.
+    if (info.only === 'check') job.noSave = true;
+    if (info.only === 'save') job.forceSave = true;
     if (info.title) job.title = String(info.title);
     if (info.channel) job.channel = String(info.channel);
     if (info.streamedAt) job.streamedAt = Number(info.streamedAt);

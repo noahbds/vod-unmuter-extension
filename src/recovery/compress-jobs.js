@@ -73,7 +73,7 @@ async function runCompress(job, kbps) {
   }
   trace('compress', job, res ? `compression run: ${res.changed || 0} part(s) changed, ${((res.freed || 0) / 1e6).toFixed(2)} MB freed in ${Date.now() - started} ms` : 'compression run: no result (storage unavailable or failed)', res ? {
     kbps, ms: Date.now() - started, parts: job.saved.size, changed: res.changed, freedBytes: res.freed, count: res.count, quotaExceeded: !!res.quotaExceeded, vodBytesAfter: res.info ? res.info.bytes : undefined,
-    where: 'storage worker (twitch.tv origin): AAC re-encode with WebCodecs AudioEncoder, lead frames prime the encoder at each muted stretch',
+    encoder: res.encoder, encoders: res.encoders, stretches: res.stretches,
   } : null);
   if (!res) return;
   if (res.info) noteSaved(job, res.info);
@@ -137,9 +137,11 @@ async function runPending(also, onProgress) {
   tell(0);
   for (const v of list) {
     let res = null;
+    const t0 = Date.now();
     try { res = await callStore('compressVod', [v.vod, kbps, encoders()], (done) => tell(before + done)); } catch (e) { log('warn', `compressing saved VOD ${v.vod} failed, it stays lossless`, e); }
     before += v.segments;
     if (!res) continue;
+    trace('compress', { vodKey: v.vod }, `compressed ${res.changed} of ${v.segments} part(s), ${(res.freed / 1e6).toFixed(2)} MB freed in ${Date.now() - t0} ms`, { kbps, ms: Date.now() - t0, parts: v.segments, changed: res.changed, freedBytes: res.freed, count: res.count, encoder: res.encoder, encoders: res.encoders, stretches: res.stretches, quotaExceeded: !!res.quotaExceeded });
     freed += res.freed;
     changed += res.changed;
     if (res.info) for (const j of jobs) if (j.vodKey === v.vod) noteSaved(j, res.info);

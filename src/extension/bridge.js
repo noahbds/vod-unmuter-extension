@@ -10,8 +10,8 @@ import { cleanSettings, DEFAULTS } from '../common/settings.js';
 import { BADGE_CSS, WHERE_CSS } from '../common/log-style.js';
 import { isTwitchLogin } from '../common/twitch.js';
 import {
-  ACTION_AUTOCOMPRESS, ACTION_AUTOSAVE, ACTION_COMPRESS, ACTION_DEVLOG, ACTION_DEVTRACE, ACTION_DIAG, ACTION_FOLLOWS, fromPage, PAGE_ADD_AUTO_CHANNEL, PAGE_APPLY_BACKUP_SETTINGS,
-  PAGE_GET_SETTINGS, PAGE_SAVED_LIST, PAGE_STORAGE_REPLY, postToPage, VU_AUTO_CHECK_NOW, VU_AUTO_PING, VU_AUTOSAVE,
+  ACTION_AUTOCOMPRESS, ACTION_AUTOSAVE, ACTION_COMPRESS, ACTION_DEVLOG, ACTION_DEVTRACE, ACTION_DEV, ACTION_DIAG, ACTION_FOLLOWS, fromPage, PAGE_ADD_AUTO_CHANNEL, PAGE_APPLY_BACKUP_SETTINGS,
+  PAGE_DEV_ALERT, PAGE_GET_SETTINGS, PAGE_SAVED_LIST, PAGE_STORAGE_REPLY, postToPage, VU_AUTO_CHECK_NOW, VU_AUTO_PING, VU_AUTOSAVE,
   VU_AUTOSAVE_COMPRESSED, VU_AUTOSAVE_DONE, VU_AUTOSAVE_FINISHED, VU_STORAGE,
 } from '../common/protocol.js';
 
@@ -34,7 +34,10 @@ async function send() {
   // can't know the extension's.
   let aacEncoderUrl = null;
   try { aacEncoderUrl = api.runtime.getURL('src/aac-encoder.js'); } catch (e) { /* ignore */ }
-  postToPage(window, { settings: Object.assign({}, settings, { version, followedLogins, dev, aacEncoderUrl }) });
+  // Dev version: the Dev page's failure switches (src/dev/hook-tools.js).
+  let devFaults = null;
+  if (dev) try { devFaults = (await api.storage.local.get({ devFaults: null })).devFaults; } catch (e) { /* none */ }
+  postToPage(window, { settings: Object.assign({}, settings, { version, followedLogins, dev, aacEncoderUrl }, dev ? { devFaults } : {}) });
 }
 
 // The counter's panel offers to auto-save the channel of a VOD whose
@@ -69,15 +72,31 @@ function cacheSavedList(reply) {
   api.storage.local.set({ savedCache: { at: Date.now(), vods: reply.vods, quota: reply.quota || null } }).catch(() => {});
 }
 
+// Dev version: serious problems the page's dev log just got (a crash, a hang,
+// sound lost), for the toolbar icon (src/dev/background-tools.js). Any script
+// on twitch.tv can post this: only short texts, at most 50, dev version only.
+async function noteDevAlerts(alerts) {
+  if (!Array.isArray(alerts)) return;
+  const { devInstall, devAlerts } = await api.storage.local.get({ devInstall: false, devAlerts: {} });
+  if (!devInstall) return;
+  for (const a of alerts.slice(0, 20)) {
+    const key = String((a && a.key) || '').slice(0, 200);
+    if (key && !devAlerts[key]) devAlerts[key] = { at: Number(a.at) || Date.now(), kind: String(a.kind || '').slice(0, 20), text: String(a.text || '').slice(0, 200), vod: String(a.vod || '').slice(0, 120) };
+  }
+  const kept = Object.entries(devAlerts).sort((x, y) => y[1].at - x[1].at).slice(0, 50);
+  await api.storage.local.set({ devAlerts: Object.fromEntries(kept) });
+}
+
 window.addEventListener('message', (ev) => {
   if (!fromPage(ev, window)) return;
   const d = ev.data;
   if (d.type === PAGE_GET_SETTINGS) send();
   if (d.type === PAGE_ADD_AUTO_CHANNEL && typeof d.login === 'string') addAutoChannel(d.login.toLowerCase());
   if (d.type === PAGE_APPLY_BACKUP_SETTINGS && window === window.top) applyBackupSettings(d.settings, d.autoChannels);
+  if (d.type === PAGE_DEV_ALERT && window === window.top) noteDevAlerts(d.alerts);
   if (d.type === PAGE_SAVED_LIST && window === window.top) cacheSavedList(d);
 });
-api.storage.onChanged.addListener((changes, area) => { if (area === 'sync' || changes.followedChannels || changes.devInstall) send(); });
+api.storage.onChanged.addListener((changes, area) => { if (area === 'sync' || changes.followedChannels || changes.devInstall || changes.devFaults) send(); });
 send();
 
 // Ask the page (MAIN world) something and wait for its answer.
@@ -107,8 +126,8 @@ function onExtensionMessage(msg, sender, sendResponse) {
   if (msg.vu === VU_STORAGE) {
     // (filter, limit, since: the Dev page's searches; without them the page
     // answered every search with the newest lines, unfiltered.)
-    askPage({ action: msg.action, vodKeys: msg.vodKeys, pinned: msg.pinned, quality: msg.quality, filter: msg.filter, limit: msg.limit, since: msg.since },
-      msg.action === ACTION_DIAG ? 4000 : msg.action === ACTION_COMPRESS ? 5 * 60 * 1000 : msg.action === ACTION_FOLLOWS || msg.action === ACTION_DEVTRACE || msg.action === ACTION_DEVLOG ? 60000 : 15000)
+    askPage({ action: msg.action, vodKeys: msg.vodKeys, pinned: msg.pinned, quality: msg.quality, filter: msg.filter, limit: msg.limit, since: msg.since, dev: msg.dev },
+      msg.action === ACTION_DIAG ? 4000 : msg.action === ACTION_COMPRESS ? 5 * 60 * 1000 : msg.action === ACTION_FOLLOWS || msg.action === ACTION_DEVTRACE || msg.action === ACTION_DEV || msg.action === ACTION_DEVLOG ? 60000 : 15000)
       .then((reply) => { cacheSavedList(reply); sendResponse(reply); });
     return true; // answer asynchronously
   }
@@ -153,12 +172,12 @@ function onExtensionMessage(msg, sender, sendResponse) {
       // tab stays open until it's done (tabs.js).
       autoBusy = false;
       compressing++; // (before the message: an earlier run's end must not close the tab)
-      try { await api.runtime.sendMessage({ vu: VU_AUTOSAVE_FINISHED, compressing: true }); } catch (e) { /* ignore */ }
+      try { await api.runtime.sendMessage({ vu: VU_AUTOSAVE_FINISHED, compressing: true, run: msg.run }); } catch (e) { /* ignore */ }
       await askPage({ action: ACTION_AUTOCOMPRESS }, 30 * 60 * 1000);
       compressing--;
       if (autoBusy || compressing) return; // another run started meanwhile: it ends this way too
       postToPage(window, { work: { type: 'finished' } });
-      try { await api.runtime.sendMessage({ vu: VU_AUTOSAVE_COMPRESSED }); } catch (e) { /* ignore */ }
+      try { await api.runtime.sendMessage({ vu: VU_AUTOSAVE_COMPRESSED, run: msg.run }); } catch (e) { /* ignore */ }
     })();
     return undefined;
   }

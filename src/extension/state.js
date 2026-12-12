@@ -30,6 +30,7 @@ const describe = (o) => {
 // type is known wait, then are kept or dropped.
 export const DEV_BG_LINES = 5000;
 export const DEV_RUNS = 1000;
+export const VERSION = (() => { try { return api.runtime.getManifest().version; } catch (e) { return ''; } })();
 let devMode = null;
 let devLines = [];
 let devTimer = null;
@@ -41,7 +42,7 @@ export function setDevMode(on) {
 }
 function devLine(level, text, extra) {
   if (devMode === false) return;
-  devLines.push(Object.assign({ t: Date.now(), where: 'background', level, text }, extra));
+  devLines.push(Object.assign({ t: Date.now(), where: 'background', level, text }, VERSION ? { ver: VERSION } : null, extra));
   if (devLines.length > 500) devLines.splice(0, devLines.length - 500);
   if (devMode && !devTimer) devTimer = setTimeout(flushDevLines, 500);
 }
@@ -77,6 +78,29 @@ export function devRun(entry) {
     await api.storage.local.set({ devRuns: devRuns.slice(-DEV_RUNS) });
   }).catch(() => {});
   return devWrite;
+}
+// Adds to a run already noted: `change(entry)`.
+export function devRunUpdate(id, change) {
+  if (!devMode || !id) return Promise.resolve();
+  devWrite = devWrite.then(async () => {
+    const { devRuns } = await api.storage.local.get({ devRuns: [] });
+    const entry = devRuns.find((r) => r.id === id);
+    if (!entry) return;
+    change(entry);
+    await api.storage.local.set({ devRuns });
+  }).catch(() => {});
+  return devWrite;
+}
+// Why each recent VOD was taken or left, for the last few runs (too big for
+// a trace, and for all of them).
+const DEV_SELECTIONS = 12;
+export function devSelection(run, decisions) {
+  if (!devMode || !run) return;
+  const list = decisions.map((d) => ({ channel: d.channel, vodId: d.vodId, live: d.live, endedAt: d.endedAt, muted: d.mutedSecondsApi, why: d.decision, saved: d.rec.saved, restorable: d.rec.restorable }));
+  devWrite = devWrite.then(async () => {
+    const { devSelections } = await api.storage.local.get({ devSelections: [] });
+    await api.storage.local.set({ devSelections: devSelections.concat({ run, at: Date.now(), decisions: list }).slice(-DEV_SELECTIONS) });
+  }).catch(() => {});
 }
 export const devLastRuns = async () => (await api.storage.local.get({ devRuns: [] })).devRuns;
 export const hoursAgo = (t) => `${((Date.now() - t) / 36e5).toFixed(1)} h ago`;

@@ -1,0 +1,128 @@
+// Dev page: the Log and Trace tabs, and the list of traces on a VOD's page.
+import { severity } from '../src/dev/signals.js';
+import { copy, el, link, longList, num, qualityName, select, vodName, when } from './dev-ui.js';
+
+export const STAGES = {
+  playlist: 'master and quality playlists: variants, codecs, muted parts, rewrite',
+  check: 'each part\'s check: files asked, answers, verdict; check plan and summary',
+  request: 'each request to Twitch: URL, status, headers, time, attempt',
+  limit: 'rate limiting: 429/503, Retry-After, parallel requests, waits for room',
+  container: 'MP4 or TS per quality, init files (tracks, codecs, timescales)',
+  play: 'each part the player asked for: every step, donor, demux and splice details',
+  handoff: 'a check\'s download handed straight to saving',
+  save: 'saving: plan, downloads, AAC frames, packing, storage, leads and trails',
+  compress: 'AAC re-encoding in the storage worker, each stretch and encoder',
+  'auto-save': 'auto-save: VOD selection (background), token, playlists, timings',
+  'mute-watch': 'mute watch (background): Twitch\'s muted seconds every 2 min, the runs it asked for, what their checks found',
+  crash: 'uncaught errors in the extension\'s own code',
+  tool: 'what was asked from this page: checks, benchmark, sound and storage checks',
+  fault: 'failures made up with the failure switches',
+};
+const KINDS = ['check', 'probe', 'save', 'lead', 'trail', 'play'];
+const LEVELS = { debug: 0, log: 1, info: 1, warn: 2, error: 3 };
+export const asText = (lines) => lines.map((l) => `${new Date(l.t).toISOString().replace('T', ' ').slice(0, 23)} ${l.level === 'trace' ? l.stage : l.level} ${l.where}: ${l.text}`).join('\n');
+
+// Traces, one per row; the row clicked shows its data.
+export function traceList(app, label) {
+  return longList({
+    label,
+    row: (l) => el('div', { class: `tr ${severity(l)}` }, el('span', { class: 't' }, when(l.t)), el('span', { class: 's' }, l.stage), el('span', { class: 'w' }, l.where),
+      el('span', { class: 'w' }, [qualityName(l.q), typeof l.seg === 'number' ? `#${l.seg}` : ''].filter(Boolean).join(' ')), el('span', { class: 'x' }, l.text)),
+    detail: (l) => [
+      el('div', { class: 'detail-head' }, el('b', null, l.text)),
+      el('div', { class: 'muted' }, [new Date(l.t).toLocaleString() + `.${String(l.t % 1000).padStart(3, '0')}`, l.tab && `tab ${l.tab}`, l.ver && `version ${l.ver}`, l.run && `run ${l.run}`, l.fault && 'made up by a failure switch'].filter(Boolean).join(' · ')),
+      el('div', { class: 'row-actions' },
+        l.vod ? link('Open this VOD', () => app.openVod(l.vod)) : null,
+        typeof l.seg === 'number' && l.vod ? link(`Everything about part ${l.seg}`, () => app.go('trace', { vod: l.vod, seg: l.seg })) : null,
+        l.run ? link('Everything in this run', () => app.go('trace', { run: l.run })) : null,
+        link('Copy', (e) => copy(e.target, JSON.stringify(l, null, 1)))),
+      el('pre', null, l.data === undefined ? '(no data)' : JSON.stringify(l.data, null, 2))],
+  });
+}
+
+// ---- Log
+let logState = { words: '', level: 'debug', off: [] };
+export function logTab(app) {
+  const list = longList({
+    label: 'Log lines',
+    row: (l) => el('div', { class: `line ${l.level}` }, el('span', { class: 't' }, when(l.t)), el('span', { class: 'l' }, l.level), el('span', { class: 'w' }, l.where), el('span', { class: 'x' }, l.text)),
+    detail: (l) => [el('div', { class: 'muted' }, [new Date(l.t).toLocaleString(), l.level, l.where, l.tab && `tab ${l.tab}`, l.ver && `version ${l.ver}`].filter(Boolean).join(' · ')), el('pre', null, l.text)],
+  });
+  const q = el('input', { id: 'q', type: 'search', placeholder: 'Words, all must match (e.g. berlu deleted)…', autocomplete: 'off', spellcheck: 'false', value: logState.words });
+  const level = select({ id: 'level', 'aria-label': 'Level' }, [['debug', 'Every level'], ['info', 'Info and up'], ['warn', 'Warnings and errors']], logState.level);
+  const SOURCES = ['background', 'page', 'player', 'auto-save', 'storage'];
+  const src = SOURCES.map((s) => { const c = el('input', { type: 'checkbox', value: s }); c.checked = !logState.off.includes(s); return c; });
+  const count = el('span', { class: 'muted', id: 'logCount' });
+  let shown = [];
+  const match = (l) => {
+    const words = q.value.toLowerCase().split(/\s+/).filter(Boolean);
+    const off = src.filter((c) => !c.checked).map((c) => c.value);
+    return (LEVELS[l.level] ?? 1) >= LEVELS[level.value] && !off.includes(l.where) && words.every((w) => l.text.toLowerCase().includes(w));
+  };
+  const draw = () => {
+    logState = { words: q.value, level: level.value, off: src.filter((c) => !c.checked).map((c) => c.value) };
+    shown = app.d.bg.filter((l) => l.level !== 'trace').concat(app.d.lines).filter(match).sort((a, b) => b.t - a.t);
+    count.textContent = `${num(shown.length)} line(s), newest first`;
+    list.set(shown);
+  };
+  let timer = null;
+  q.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(draw, 120); });
+  [level, ...src].forEach((x) => x.addEventListener('change', draw));
+  const box = el('div', null,
+    el('div', { class: 'filters' }, q, level, src.map((c) => el('label', null, c, ` ${c.value}`)), el('span', { class: 'grow' }), count, el('button', { type: 'button', onclick: (e) => copy(e.target, asText(shown.slice().reverse())) }, 'Copy shown')),
+    list.el);
+  draw();
+  return { el: box, refresh: draw, add: (lines) => { const n = lines.filter((l) => l.level !== 'trace' && match(l)).reverse(); shown = n.concat(shown); count.textContent = `${num(shown.length)} line(s), newest first`; list.prepend(n); } };
+}
+
+// ---- Trace
+const EMPTY = { vod: '', seg: '', words: '', status: '', kind: '', q: '', minMs: '', run: '', problems: false, stages: null, limit: 5000 };
+let traceState = Object.assign({}, EMPTY);
+export function traceTab(app, asked) {
+  if (asked) traceState = Object.assign({}, EMPTY, asked);
+  const s = traceState;
+  const vods = app.vods.filter((v) => v.key);
+  const input = (id, attrs) => el('input', Object.assign({ id, autocomplete: 'off', spellcheck: 'false', value: s[attrs.key] ?? '' }, attrs, { key: null }));
+  const vod = select({ id: 'tvod', 'aria-label': 'VOD' }, [['', 'Every VOD'], ...vods.map((v) => [v.key, vodName(v).slice(0, 90)])], s.vod);
+  if (s.vod && vod.value !== s.vod) { vod.append(el('option', { value: s.vod }, s.vod)); vod.value = s.vod; }
+  const seg = input('tseg', { key: 'seg', type: 'number', min: '0', placeholder: 'Part no.', 'aria-label': 'Part number' });
+  const words = input('tq', { key: 'words', type: 'search', placeholder: 'Words in the text or data…' });
+  const status = select({ id: 'tstatus', 'aria-label': 'Answer' }, [['', 'Any answer'], ['bad', 'Failed (429, 5xx, network)'], ['200', '200 found'], ['403', '403 deleted'], ['404', '404 deleted'], ['429', '429 too many'], ['503', '503 busy'], ['error', 'Network error']], s.status);
+  const kind = select({ id: 'tkind', 'aria-label': 'Kind of request' }, [['', 'Any request'], ...KINDS.map((k) => [k, k])], s.kind);
+  const quality = select({ id: 'tquality', 'aria-label': 'Quality' }, [['', 'Any quality'], ...['chunked', '1080p60', '720p60', '480p30', '360p30', '160p30', 'audio_only'].map((x) => [x, qualityName(x)])], s.q);
+  const slow = input('tslow', { key: 'minMs', type: 'number', min: '0', step: '100', placeholder: 'Slower than, ms', 'aria-label': 'Slower than, in ms' });
+  const run = input('trun', { key: 'run', type: 'search', placeholder: 'Run id', 'aria-label': 'Auto-save run' });
+  const bad = el('input', { type: 'checkbox', id: 'tbad' }); bad.checked = !!s.problems;
+  const limit = select({ id: 'tlimit', 'aria-label': 'How many' }, [['1000', 'Newest 1,000'], ['5000', 'Newest 5,000'], ['20000', 'Newest 20,000']], String(s.limit));
+  const stages = Object.keys(STAGES).map((k) => { const c = el('input', { type: 'checkbox', class: 'stage', value: k }); c.checked = !s.stages || s.stages.includes(k); return c; });
+  const count = el('span', { class: 'muted', id: 'tcount' });
+  const list = traceList(app, 'Traces');
+  let turn = 0, rows = [];
+  const filter = () => {
+    const on = stages.filter((c) => c.checked).map((c) => c.value);
+    traceState = { vod: vod.value, seg: seg.value, words: words.value.trim(), status: status.value, kind: kind.value, q: quality.value, minMs: slow.value, run: run.value.trim(), problems: bad.checked, stages: on.length === stages.length ? null : on, limit: Number(limit.value) };
+    const t = traceState;
+    return { vodExact: t.vod, seg: t.seg === '' ? null : Number(t.seg), words: t.words, status: t.status, kind: t.kind, q: t.q, minMs: Number(t.minMs) || 0, run: t.run, problems: t.problems, stages: t.stages || undefined, limit: t.limit };
+  };
+  const load = async () => {
+    const mine = ++turn, f = filter(), t0 = performance.now();
+    count.textContent = 'Searching…';
+    const r = traceState.stages && !traceState.stages.length ? { lines: [] } : await app.d.query(f);
+    if (mine !== turn) return; // an older search can come back later
+    rows = r.lines;
+    count.textContent = `${num(rows.length)} row(s), newest first, ${Math.round(performance.now() - t0)} ms` + (r.more ? ' (there are older ones: narrow the filters)' : '') + (r.error ? ` · ${r.error}` : '');
+    list.set(rows);
+  };
+  let timer = null;
+  [seg, words, slow, run].forEach((x) => x.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(load, 200); }));
+  [vod, status, kind, quality, limit, bad, ...stages].forEach((x) => x.addEventListener('change', load));
+  const all = (on) => { stages.forEach((c) => { c.checked = on; }); load(); };
+  const box = el('div', null,
+    el('div', { class: 'filters' }, vod, seg, words, status, kind, quality, slow, run, el('label', null, bad, ' Only real problems'), limit,
+      el('button', { type: 'button', onclick: () => { traceState = Object.assign({}, EMPTY); app.show('trace'); } }, 'Reset')),
+    el('div', { class: 'filters stages' }, stages.map((c) => el('label', { title: STAGES[c.value] }, c, ` ${c.value}`)), link('all', () => all(true)), link('none', () => all(false))),
+    el('div', { class: 'filters' }, count, el('span', { class: 'grow' }), el('button', { type: 'button', onclick: (e) => copy(e.target, JSON.stringify(rows, null, 1)) }, 'Copy as JSON'), el('button', { type: 'button', onclick: (e) => copy(e.target, asText(rows.slice().reverse())) }, 'Copy as text')),
+    list.el);
+  load();
+  return { el: box, refresh: load, add: async (lines, matcher) => { const n = lines.filter((l) => l.level === 'trace' && matcher(filter())(l)).reverse(); rows = n.concat(rows); if (n.length) list.prepend(n); } };
+}

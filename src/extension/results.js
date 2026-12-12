@@ -18,6 +18,10 @@ const LAG_RETRY_MINUTES = 1;
 const SUB_ONLY = /subscriber-only/i;
 const isProblem = (err) => !!err && !SUB_ONLY.test(err);
 
+// Dev version: a mark of its own when nothing else is shown
+// (src/dev/background-tools.js): async () => { text, title } or null.
+export const badgeHooks = { dev: null };
+
 export async function refreshBadge() {
   if (!api.action) return;
   const { autoState } = await api.storage.local.get({ autoState: EMPTY_STATE });
@@ -28,11 +32,12 @@ export async function refreshBadge() {
   const problem = autoChannels.some((c) => isProblem((autoState.channels[c] || {}).error)) ||
     vods.some((v) => isProblem(v.error) && v.lastRun && Date.now() - v.lastRun < 36 * 36e5) || !!autoState.note;
   const running = autoBusyUntil > Date.now() || vods.some((v) => v.running);
-  const text = problem ? '!' : running ? '…' : '';
+  const extra = !problem && !running && badgeHooks.dev ? await badgeHooks.dev() : null;
+  const text = problem ? '!' : running ? '…' : extra ? extra.text : '';
   try {
     await api.action.setBadgeText({ text });
-    await api.action.setBadgeBackgroundColor({ color: problem ? '#dc2626' : '#9146ff' });
-    await api.action.setTitle({ title: problem ? 'VOD Unmuter: auto-save needs attention (open the menu)' : running ? 'VOD Unmuter: auto-saving…' : 'VOD Unmuter' });
+    await api.action.setBadgeBackgroundColor({ color: problem ? '#dc2626' : extra ? '#b45309' : '#9146ff' });
+    await api.action.setTitle({ title: problem ? 'VOD Unmuter: auto-save needs attention (open the menu)' : running ? 'VOD Unmuter: auto-saving…' : extra ? extra.title : 'VOD Unmuter' });
   } catch (e) { /* ignore */ }
 }
 

@@ -3,21 +3,25 @@
 // opened (or grepped) on their own.
 //
 //   vod-unmuter-dev-<date>/
-//     README.txt               what is where
-//     summary.json             version, browser, counts per VOD and stage
-//     background/log.txt       the background's log lines
-//     background/runs.json     every auto-save run (gaps included)
-//     background/<stage>.json  the background's traces (auto-save: VOD selection, dispatch)
-//     page/log.txt             the page's, player's and auto-save's log lines
-//     page/requests.json       that Twitch tab's request counts per VOD
-//     vods/<channel>_<date>_<id>/
-//       vod.json               the saved record: totals, check history
-//       <stage>.json           its traces: playlist, check, request, limit,
-//                              container, play, handoff, save, compress, auto-save
+//     README.txt               what is where (the list at the end of this file)
+//     summary.json             format, version, browser, counts, totals
+//     overview.txt / .json     the problems found and the totals
+//     tables/*.csv             VODs, parts, requests, runs, channels, checks: for a spreadsheet
+//     background/, page/       logs, runs, state, saved VODs, tools, summaries
+//     vods/<channel>_<date>_<id>/   one VOD: record, parts, timeline, traces by stage
 //     other/<stage>.json       traces about no VOD in particular (e.g. the rate limiter)
+//
+// dev-import.js opens it again: keep both in step, and older formats readable.
 //
 // Each .json file is an array with one entry per line: valid JSON, and
 // grep still finds one entry per line.
+
+import { foldAll, requestsOf } from '../src/dev/aggregate.js';
+import { channels, findings, KEEPS, PART_STATES, partMap, RESULTS, runsOf, span, timeline, totals, vodList } from '../src/dev/findings.js';
+import { testFileOf } from '../src/dev/vod-test.js';
+
+// 1: up to 2.2.0. 2: raw logs, state, tables, overview, parts, timelines.
+export const EXPORT_FORMAT = 2;
 
 const safe = (s) => String(s).replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '-').replace(/\s+/g, ' ').trim().slice(0, 80) || 'unnamed';
 const day = (t) => (t ? new Date(t).toISOString().slice(0, 10) : '');
@@ -39,6 +43,9 @@ const entry = (l) => {
   if (l.tab) out.tab = l.tab;
   if (l.q) out.quality = l.q;
   if (typeof l.seg === 'number') out.part = l.seg;
+  if (l.ver) out.version = l.ver;
+  if (l.run) out.run = l.run;
+  if (l.fault) out.fault = true;
   out.text = l.text;
   if (l.data !== undefined) out.data = l.data;
   return out;
@@ -88,9 +95,18 @@ export function muteTimeline(w) {
   };
 }
 
+// A table as CSV: `cols` [title, value(row)].
+const cell = (v) => {
+  let t = v === null || v === undefined ? '' : String(v);
+  if (/^[=+\-@]/.test(t) && !/^-?[\d.]+$/.test(t)) t = `'${t}`; // never a formula (titles are anyone's text)
+  return /[",\n\r]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
+};
+export const csv = (cols, rows) => [cols.map(([t]) => cell(t)).join(','), ...rows.map((r) => cols.map(([, f]) => cell(f(r))).join(','))].join('\n') + '\n';
+
 // d: { now, version, userAgent, bg (background lines, traces included),
 // runs, muteWatch (storage.local devMuteWatch), page: { lines, vods, requests } or null, pageError, traces (the
-// page's trace lines) }. Returns [{ name, data }].
+// page's trace lines), and when known selections, autoState, settings, tools,
+// parts ({ vod: how each saved part is stored }) }. Returns [{ name, data }].
 export function exportFiles(d) {
   const root = `vod-unmuter-dev-${new Date(d.now).toISOString().slice(0, 16).replace(/[:T]/g, '-')}/`;
   const files = [];
@@ -106,11 +122,34 @@ export function exportFiles(d) {
   const ids = new Map(traces.filter((l) => l.vod && l.data && l.data.vodId).map((l) => [l.vod, l.data.vodId]));
   const folders = vodFolders(vodKeys, d.page && d.page.vods, ids);
   const summary = {
-    exportedAt: new Date(d.now).toISOString(), version: d.version, userAgent: d.userAgent,
+    format: EXPORT_FORMAT, exportedAt: new Date(d.now).toISOString(), version: d.version, userAgent: d.userAgent,
     pageError: d.pageError || undefined,
     counts: { backgroundLines: d.bg.filter((l) => l.level !== 'trace').length, backgroundTraces: d.bg.filter((l) => l.level === 'trace').length, pageLines: d.page ? d.page.lines.length : 0, pageTraces: traces.length, runs: d.runs.length, muteWatched: Object.keys(d.muteWatch || {}).length },
     vods: {},
   };
+
+  // Everything the Dev page works out, from the same rules.
+  const tools = d.tools || [];
+  const all = {
+    now: d.now, live: false, bg: d.bg, runs: d.runs, muteWatch: d.muteWatch || {}, autoState: d.autoState || {}, selections: d.selections || [], tools,
+    vods: (d.page && d.page.vods) || [], stats: [...foldAll(traces.concat((d.page && d.page.lines) || [])).values()],
+  };
+  const found = findings(all), sums = totals(all), vods = vodList(all), chans = channels(all), runs = runsOf(all);
+  const time = (t) => (t ? stamp(t) : '');
+  Object.assign(summary, { problems: found.length, totals: { requests: sums.requests, downloadedBytes: sums.bytes, savedParts: sums.saved.parts, savedBytes: sums.saved.bytes } });
+  add('overview.json', JSON.stringify({ problems: found.map((f) => Object.assign({ time: time(f.at) }, f)), totals: sums }, null, 1) + '\n');
+  add('overview.txt', overviewText(d, found, sums, vods));
+  const named = new Map(vods.map((v) => [v.key, v]));
+  add('tables/vods.csv', csv([['vod', (v) => v.key], ['vod_id', (v) => v.vodId], ['channel', (v) => v.channel], ['title', (v) => v.title], ['streamed', (v) => time(v.streamedAt)], ['ended', (v) => time(v.endedAt)], ['result', (v) => RESULTS[v.result]], ['muted', (v) => v.muted], ['restorable', (v) => v.restorable], ['saved', (v) => v.savedParts], ['lost', (v) => v.lost], ['requests', (v) => (v.stat ? requestsOf(v.stat) : 0)], ['downloaded_bytes', (v) => (v.stat ? v.stat.bytes : 0)], ['last_seen', (v) => time(v.last)]], vods));
+  add('tables/requests.csv', csv([['time', (l) => stamp(l.t)], ['vod', (l) => l.vod], ['part', (l) => l.seg], ['kind', (l) => l.data.kind], ['status', (l) => l.data.status], ['ms', (l) => l.data.ms], ['bytes', (l) => l.data.bytes], ['attempt', (l) => l.data.attempt], ['where', (l) => l.where], ['tab', (l) => l.tab], ['run', (l) => l.run], ['made_up', (l) => (l.fault ? 1 : 0)], ['url', (l) => l.data.url]], traces.filter((l) => l.stage === 'request' && l.data && l.data.kind)));
+  add('tables/channels.csv', csv([['channel', (c) => c.name], ['its_sound', (c) => KEEPS[c.keeps]], ['vods', (c) => c.vods], ['muted', (c) => c.muted], ['saved', (c) => c.saved], ['lost', (c) => c.lost], ['vods_all_deleted', (c) => c.gone], ['downloaded_bytes', (c) => c.bytes], ['hours_after_stream_and_left', (c) => c.checks.map((x) => `${x.hours}h ${x.left}/${x.of}`).join('; ')]], chans));
+  add('tables/checks.csv', csv([['vod', (x) => x.v.key], ['channel', (x) => x.v.channel], ['time', (x) => time(x.c.at)], ['by', (x) => x.c.where], ['hours_after_stream', (x) => (x.c.endedAt ? ((x.c.at - x.c.endedAt) / 36e5).toFixed(2) : '')], ['muted', (x) => x.c.muted], ['restorable', (x) => x.c.restorable], ['already_deleted', (x) => x.c.firstDeleted], ['lost', (x) => x.c.lost]], vods.flatMap((v) => v.checks.map((c) => ({ v, c })))));
+  add('tables/runs.csv', csv([['time', (r) => stamp(r.at)], ['kind', (r) => r.kind], ['id', (r) => r.id], ['result', (r) => r.result || r.reason], ['since_previous_ms', (r) => r.gap], ['took_ms', (r) => r.end - r.at], ['vods', (r) => r.phases.length], ['saved', (r) => r.phases.reduce((n, p) => n + (p.saved || 0), 0)], ['checking_ms', (r) => r.phases.reduce((n, p) => n + p.check, 0)], ['saving_ms', (r) => r.phases.reduce((n, p) => n + p.save, 0)], ['compressing_ms', (r) => r.phases.reduce((n, p) => n + p.compress, 0)]], runs));
+  add('background/channels.json', jsonLines(chans));
+  add('background/runs-detailed.json', jsonLines(runs.map((r) => Object.assign({ time: stamp(r.at) }, r))));
+  // As stored: what opening this export again reads first.
+  add('background/state.json', JSON.stringify({ muteWatch: d.muteWatch || {}, autoState: d.autoState || {}, selections: d.selections || [], settings: d.settings || null }, null, 1) + '\n');
+  add('background/log.json', jsonLines(d.bg.filter((l) => l.level !== 'trace')));
 
   // Background.
   add('background/log.txt', asText(d.bg.filter((l) => l.level !== 'trace')));
@@ -123,28 +162,44 @@ export function exportFiles(d) {
   // Page.
   if (d.page) {
     add('page/log.txt', asText(d.page.lines || []));
+    add('page/log.json', jsonLines(d.page.lines || []));
+    add('page/saved.json', jsonLines(d.page.vods || []));
+    add('page/stats.json', jsonLines(all.stats));
+    add('page/tools.json', jsonLines(tools));
     add('page/requests.json', JSON.stringify(d.page.requests || {}, null, 1) + '\n');
   }
 
   // Per VOD.
   const info = new Map(((d.page && d.page.vods) || []).map((v) => [v.vod, v]));
+  const partRows = [];
   for (const key of vodKeys) {
     const dir = `vods/${folders.get(key)}/`;
     const mine = traces.filter((l) => l.vod === key);
     const v = info.get(key);
     const stages = byStage(mine);
+    const about = named.get(key) || { key, checks: [], stat: null };
+    const stored = (d.parts && d.parts[key]) || [];
+    const parts = partMap(mine, stored, about.result === 'saved');
+    partRows.push(...parts.map((p) => Object.assign({ vod: key, channel: about.channel }, p)));
+    if (parts.length) add(dir + 'parts.json', jsonLines(parts));
+    if (stored.length) add(dir + 'saved-parts.json', jsonLines(stored));
+    add(dir + 'timeline.json', jsonLines(timeline(about, mine).map((x) => Object.assign({ time: stamp(x.t) }, x))));
+    if (parts.length) add(dir + 'test.vodtest', JSON.stringify(testFileOf(about, mine)) + '\n');
     add(dir + 'vod.json', JSON.stringify({
       folder: key, vodId: v ? v.vodId : undefined, channel: v ? v.channel : undefined, title: v ? v.title : undefined,
       streamedAt: v && v.streamedAt ? new Date(v.streamedAt).toISOString() : undefined,
       muted: v ? v.muted : undefined, restorable: v ? v.restorable : undefined, savedParts: v ? v.segments : undefined, savedBytes: v ? v.bytes : undefined,
+      result: RESULTS[about.result], problems: found.filter((f) => f.vod === key).map((f) => `${f.title}: ${f.text}`),
       requests: d.page && d.page.requests ? Object.entries(d.page.requests).filter(([folder]) => folder.includes(key)).map(([, s]) => s)[0] : undefined,
       checks: v && v.dev ? v.dev.checks : [],
+      summary: about.stat || undefined,
       muteTimeline: timelineOf.get(String((v && v.vodId) || ids.get(key) || '')),
       traces: Object.fromEntries([...stages].map(([s, l]) => [s, l.length])),
     }, null, 1) + '\n');
     for (const [stage, list] of stages) add(dir + `${safe(stage)}.json`, jsonLines(list));
     summary.vods[folders.get(key)] = { folder: key, traces: Object.fromEntries([...stages].map(([s, l]) => [s, l.length])) };
   }
+  add('tables/parts.csv', csv([['vod', (p) => p.vod], ['channel', (p) => p.channel], ['part', (p) => p.num], ['start_sec', (p) => p.start], ['state', (p) => PART_STATES[p.state]], ['found_in', (p) => p.source], ['saved_from', (p) => p.from], ['downloaded_bytes', (p) => p.downloaded], ['stored_bytes', (p) => p.bytes], ['kbps', (p) => p.kbps], ['audio_only_file', (p) => p.audioOnly], ['check_ms', (p) => p.checkMs], ['checked', (p) => time(p.checkedAt)], ['saved', (p) => time(p.savedAt)], ['files_asked', (p) => (p.asked || []).map((a) => `${a.source}=${a.answer}`).join('; ')]], partRows));
   for (const [stage, list] of byStage(traces.filter((l) => !l.vod))) add(`other/${safe(stage)}.json`, jsonLines(list));
 
   add('summary.json', JSON.stringify(summary, null, 1) + '\n');
@@ -152,31 +207,61 @@ export function exportFiles(d) {
   return files;
 }
 
+// The Overview as text: to read, or to paste in an issue.
+export function overviewText(d, found, t, vods) {
+  const n = (x) => Number(x || 0).toLocaleString('en'), gb = (b) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${(b / 1e6).toFixed(0)} MB`);
+  const name = new Map(vods.map((v) => [v.key, [v.channel, v.vodId].filter(Boolean).join(' ')]));
+  const results = {};
+  for (const v of vods) results[v.result] = (results[v.result] || 0) + 1;
+  const LEVEL = { 3: 'SERIOUS', 2: 'LOOK', 1: 'note' };
+  return [`VOD Unmuter ${d.version} (dev), ${new Date(d.now).toISOString()}`, d.userAgent || '', '', 'PROBLEMS',
+    ...(found.length ? found.map((f) => `  ${LEVEL[f.level].padEnd(8)}${f.title}: ${f.text}${f.vod ? ` [${name.get(f.vod) || f.vod}]` : ''}${f.at ? ` (${stamp(f.at).slice(0, 16)})` : ''}`) : ['  none']), '', 'TOTALS',
+    `  VODs: ${Object.entries(results).map(([k, c]) => `${c} ${RESULTS[k].toLowerCase()}`).join(', ') || 'none'}`,
+    `  Saved sound: ${n(t.saved.parts)} parts of ${n(t.saved.vods)} VODs, ${gb(t.saved.bytes)}`,
+    `  Requests: ${n(t.requests)}, half under ${span(t.ms.median) || '?'}, 5% over ${span(t.ms.slow) || '?'}`,
+    `  Downloaded: ${gb(t.bytes)} (${Object.entries(t.bytesBy).sort((a, b) => b[1] - a[1]).map(([q, b]) => `${q === 'chunked' ? 'Source' : q} ${gb(b)}`).join(', ')})`, ''].join('\n');
+}
+
 const README = `VOD Unmuter: dev version export
 
-background/     the extension's background: log.txt, runs.json (every auto-save
-                run; "gap" = ms since the previous run), and its traces by stage
-                (auto-save.json: which VODs were picked and why, where they were sent)
-                mute-watch.json: Twitch's muted seconds every 2 min while live and
-                for 3 h after the end, each change with the previous look;
-                mute-timeline.json: the same per VOD, minutes after the end,
-                and the auto-save runs asked as soon as new muting showed
-page/           the Twitch tab's log (page, player, auto-save) and its request counts
-vods/<VOD>/     one folder per VOD (<channel>_<day streamed>_<Twitch id>):
-                vod.json      saved totals and check history (lost parts, timings)
-                playlist.json master and quality playlists, how they were rewritten
-                check.json    each part's check: files asked, answers, verdict
-                request.json  each request to Twitch: URL (no query), status, headers, ms
-                container.json MP4/TS per quality, init files' tracks
-                play.json     each part the player asked for, step by step:
-                              donor, demux (PIDs, PTS, AAC frames), splice details
-                handoff.json  check downloads handed straight to saving
-                save.json     saving: downloads, AAC frames, packing, storage, leads and trails
-                compress.json AAC re-encoding results
-                auto-save.json the page side of auto-save: token, playlists, timings
-other/          traces about no VOD in particular (e.g. limit.json: rate limiting)
-summary.json    version, browser, and how many traces of each stage per VOD
+It holds the channels and VODs you watched or auto-save, your settings, and
+everything the extension did. No sound, no login, no address of yours. Open it
+again in the Dev page ("Open an export"), alone or next to another one.
 
-Each .json file is an array with one entry per line; "part" is the muted
-part's number, "time" is UTC. URL queries (tokens) are never recorded.
+overview.txt    the problems found, worst first, and the totals
+overview.json   the same, with the numbers behind them
+tables/         for a spreadsheet: vods.csv, parts.csv (every muted part),
+                requests.csv (every request), checks.csv, runs.csv, channels.csv
+background/     the extension's background: log.txt and log.json; runs.json (every
+                auto-save run; "gap" = ms since the previous one) and
+                runs-detailed.json (each VOD's phases, and why VODs were taken or
+                left); channels.json (how long Twitch keeps each channel's sound);
+                state.json (settings, auto-save state, mute watch, as stored); and
+                its traces by stage (auto-save.json, mute-watch.json, crash.json)
+                mute-timeline.json: per VOD, when Twitch muted it, in minutes
+                after the end, and the runs asked as soon as new muting showed
+page/           the Twitch tab: log.txt and log.json (page, player, auto-save),
+                saved.json (the saved VODs), stats.json (one summary per VOD),
+                tools.json (benchmarks, sound and storage checks), requests.json
+vods/<VOD>/     one folder per VOD (<channel>_<day streamed>_<Twitch id>):
+                vod.json         record, result, problems, checks, summary
+                timeline.json    what happened to it, in order
+                parts.json       each muted part: state, where its sound was found
+                saved-parts.json how each saved part is stored
+                test.vodtest     the VOD as a test file (no title, no channel)
+                playlist.json    master and quality playlists, how they were rewritten
+                check.json       each part's check: files asked, answers, verdict
+                request.json     each request to Twitch: URL (no query), status, headers, ms
+                container.json   MP4/TS per quality, init files' tracks
+                play.json        each part the player asked for, step by step
+                handoff.json     check downloads handed straight to saving
+                save.json        downloads, AAC frames, packing, storage, leads and trails
+                compress.json    AAC re-encoding: each stretch, encoder and time
+                auto-save.json   the page side of auto-save: token, playlists, timings
+                crash.json       uncaught errors of the extension
+other/          traces about no VOD in particular (e.g. limit.json: rate limiting)
+summary.json    format, version, browser, and how many traces of each stage per VOD
+
+Each .json list has one entry per line; "part" is the muted part's number, "time"
+is UTC. URL queries (tokens) are never recorded.
 `;

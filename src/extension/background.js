@@ -22,7 +22,7 @@
 // or just ended).
 // Every event listener is registered here, when the worker starts.
 import { DEFAULTS } from '../common/settings.js';
-import { api, devLastRuns, devRun, devTrace, isDevMode, log, session, setDevMode, updateState } from './state.js';
+import { api, devLastRuns, devRun, devRunUpdate, devTrace, isDevMode, log, session, setDevMode, updateState, VERSION } from './state.js';
 import { findWork } from './twitch-vods.js';
 import { endWatchTick, WATCH_ALARM, WATCH_EVERY_MINUTES } from './end-watch.js';
 import { startMuteWatch } from './mute-watch.js';
@@ -30,6 +30,7 @@ import { closeOwnTabAfter, closeOwnTabIfIdle, closeOwnTabLater, closeStrayWorkTa
 import { recordResult, refreshBadge } from './results.js';
 import { askTwitchTab } from './menu-relay.js';
 import { autoList, currentAutoList, followedIsStale, followedNeedsTab, getFollowed, refreshFollowed } from './followed.js';
+import '../dev/background-tools.js'; // dev version only: empty in the release build (build.mjs)
 import { VU_AUTOSAVE, VU_AUTOSAVE_COMPRESSED, VU_AUTOSAVE_DONE, VU_AUTOSAVE_FINISHED, VU_AUTO_CHECK_NOW, VU_MENU } from '../common/protocol.js';
 
 const ALARM = 'vu-autosave';
@@ -121,9 +122,13 @@ async function checkLogged(force, kind) {
   if (gap !== null && gap > GAP_MINUTES * 6e4) {
     log('info', `dev: no auto-save run for ${(gap / 36e5).toFixed(1)} h (since ${new Date(last.at).toLocaleString()}): the computer was asleep or off, or the browser closed`);
   }
+  // The run, noted when it starts; what became of it is added as it's known:
+  // `ms` (choosing and sending), `vods`, finishedAt (all saved), compressedAt.
+  const id = 'r' + at.toString(36);
+  await devRun({ id, at, kind, gap, ver: VERSION });
   let result = null, error = '';
-  try { result = await checkRun(force, kind); } catch (e) { error = (e && e.message) || String(e); throw e; } finally {
-    await devRun({ at, kind, gap, ms: Date.now() - at, result: describeRun(result, error) });
+  try { result = await checkRun(force, kind, id); } catch (e) { error = (e && e.message) || String(e); throw e; } finally {
+    await devRunUpdate(id, (r) => Object.assign(r, { ms: Date.now() - at, result: describeRun(result, error) }));
   }
   return result;
 }
@@ -137,8 +142,10 @@ function describeRun(r, error) {
   return r.ok ? 'nothing to save' : 'could not reach the Twitch tab';
 }
 
-async function checkRun(force, kind) {
+async function checkRun(force, kind, runId) {
   const settings = await api.storage.sync.get(DEFAULTS);
+  // (The channels: how many, not which.)
+  devRunUpdate(runId, (r) => { r.settings = Object.assign({}, settings, { autoChannels: (settings.autoChannels || []).length }); });
   if (!settings.saveAudio || (!settings.autoChannels.length && !settings.autoFollowed)) {
     if (force) log('info', `auto-save: nothing to do: ${!settings.saveAudio ? 'saving is off in the menu' : 'no channel in the auto-save list'}`);
     await closeOwnTabIfIdle();
@@ -192,12 +199,13 @@ async function checkRun(force, kind) {
   const titles = {};
   const meta = {};
   await updateState(async (state) => {
-    work = await findWork(channels, state, force, saved);
+    work = await findWork(channels, state, force, saved, runId);
     for (const id of work) {
       const rec = state.vods[id];
       if (!rec) continue;
       if (rec.title) titles[id] = rec.title;
       meta[id] = { title: rec.title || '', channel: rec.channel || '', streamedAt: rec.createdAt ? new Date(rec.createdAt).getTime() : null };
+      if (runId) meta[id].run = runId;
     }
     state.lastRun = Date.now();
     state.note = '';
@@ -223,13 +231,13 @@ async function checkRun(force, kind) {
   // that there is one (used from the next run).
   if (followedLater) await refreshFollowed(picked);
   const where = `tab ${picked.tab.id}`;
-  devTrace('auto-save', `sending ${work.length} VOD(s) to tab ${picked.tab.id}`, { work, meta, tab: { id: picked.tab.id, opened: !!picked.opened, active: !!picked.tab.active, url: String(picked.tab.url || '').split('?')[0] }, busyMinutes: BUSY_MINUTES });
+  devTrace('auto-save', `sending ${work.length} VOD(s) to tab ${picked.tab.id}`, { run: runId, work, meta, tab: { id: picked.tab.id, opened: !!picked.opened, active: !!picked.tab.active, url: String(picked.tab.url || '').split('?')[0] }, busyMinutes: BUSY_MINUTES });
   log('info', `auto-save: saving ${work.length} VOD(s) (${work.join(', ')}) in ` + (picked.opened
     ? `our background tab (${where}, twitch.tv/robots.txt, closed when done)`
     : `an open Twitch tab (${where}, ${picked.tab.active ? 'the one you are looking at' : 'not the one you are looking at'})`));
   await updateState((state) => { for (const id of work) if (state.vods[id]) state.vods[id].running = true; });
   await session.set({ autoBusyUntil: Date.now() + BUSY_MINUTES * 6e4, autoTab: picked.tab.id });
-  const reply = await sendTo(picked, { vu: VU_AUTOSAVE, vodIds: work, titles, meta });
+  const reply = await sendTo(picked, { vu: VU_AUTOSAVE, vodIds: work, titles, meta, run: runId });
   if (!reply || !reply.accepted) {
     log('warn', `auto-save: ${where} ${reply && reply.busy ? 'is still busy with an earlier run' : 'did not answer for 10 s (its page may not have loaded)'}: tried again next run`);
     await session.set({ autoBusyUntil: 0, autoTab: null });
@@ -240,6 +248,7 @@ async function checkRun(force, kind) {
     await closeOwnTabIfIdle();
     return { ok: false };
   }
+  await devRunUpdate(runId, (r) => { r.work = work; r.tab = { id: picked.tab.id, own: !!picked.opened }; });
   if (picked.opened) closeOwnTabAfter(BUSY_MINUTES + 1); // closed even if the run never reports back
   return { ok: true, work: work.length };
 }
@@ -297,9 +306,14 @@ async function compressed(sender) {
 
 api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg) return undefined;
-  if (msg.vu === VU_AUTOSAVE_DONE) { recordResult(msg.result); return undefined; }
-  if (msg.vu === VU_AUTOSAVE_FINISHED) { finished(sender, !!msg.compressing); return undefined; }
-  if (msg.vu === VU_AUTOSAVE_COMPRESSED) { compressed(sender); return undefined; }
+  if (msg.vu === VU_AUTOSAVE_DONE) {
+    const { run, vodId, ok, error, muted, restorable, saved, bytes } = msg.result || {};
+    devRunUpdate(run, (r) => { (r.vods || (r.vods = [])).push({ vodId, at: Date.now(), ok: !!ok, error, muted, restorable, saved, bytes }); });
+    recordResult(msg.result);
+    return undefined;
+  }
+  if (msg.vu === VU_AUTOSAVE_FINISHED) { devRunUpdate(msg.run, (r) => { r.finishedAt = Date.now(); }); finished(sender, !!msg.compressing); return undefined; }
+  if (msg.vu === VU_AUTOSAVE_COMPRESSED) { devRunUpdate(msg.run, (r) => { r.compressedAt = Date.now(); }); compressed(sender); return undefined; }
   if (msg.vu === VU_AUTO_CHECK_NOW) { check(true).then(sendResponse); return true; }
   // The popup: saved audio (it lives in twitch.tv's storage: a Twitch tab answers).
   if (msg.vu === VU_MENU && msg.request) { askTwitchTab(msg.request, msg.open !== false).then(sendResponse); return true; }
@@ -311,6 +325,8 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 api.tabs.onRemoved.addListener((tabId) => {
   tabClosed(tabId).then(async (wasRunning) => {
     if (!wasRunning) return;
+    const last = (await devLastRuns()).filter((r) => r.work && !r.finishedAt).pop();
+    if (last) devRunUpdate(last.id, (r) => { r.closedAt = Date.now(); });
     log('info', `auto-save: its Twitch tab (${tabId}) was closed; the rest is tried again next run`);
     await updateState((s) => { for (const v of Object.values(s.vods || {})) v.running = false; });
     refreshBadge();

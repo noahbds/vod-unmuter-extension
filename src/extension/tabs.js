@@ -30,6 +30,7 @@ async function waitForLoad(tabId) {
 // no page of it would answer), or null (none open, and `open` is false).
 // `front`: prefer the tab the user is looking at (the menu); otherwise one
 // they aren't (auto-save).
+// `fresh`: not one that is already open (dev version: they run older code).
 // One at a time: two requests at once (the menu and an auto-save run) would
 // each open a tab, and only one would be remembered (the other stayed open).
 let picking = Promise.resolve();
@@ -42,13 +43,13 @@ function queued(fn) {
   return run;
 }
 
-async function pickTabNow({ open, front = false } = {}) {
+async function pickTabNow({ open, front = false, fresh = false } = {}) {
   if (!(await hasTwitchAccess(api))) return { noAccess: true };
   const own = await ownTabNow();
   if (own) return { tab: own, opened: true };
   await closeStrayNow();
   const tabs = (await api.tabs.query({ url: TWITCH_TABS }).catch(() => [])).filter((t) => !isWorkTab(t));
-  if (tabs.length) {
+  if (tabs.length && !fresh) {
     tabs.sort(front ? (a, b) => b.active - a.active : (a, b) => (a.active - b.active) || (a.audible - b.audible));
     return { tab: tabs[0], opened: false };
   }

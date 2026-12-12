@@ -14,7 +14,7 @@ import { KBPS } from '../media/aac-config.js';
 import { aacSupported } from '../media/aac-support.js';
 import { markMissing } from '../storage/gone-cache.js';
 import { deleteSavedSegments, saveRecord } from '../storage/saved-audio.js';
-import { backupFirst, downloadPatient, expectedBytes, noteFileBytes, noteSmallerAnswer, noteSmallerSkip, renditionExt, saveBytes, saveDirs, saveLimited, saveOrder, smallerFirst, smallerOdds, urlFor } from './probe-resolver.js';
+import { backupFirst, downloadPatient, expectedBytes, noteFileBytes, noteSmallerAnswer, noteSmallerSkip, renditionExt, saveDirs, saveLimited, saveOrder, smallerFirst, smallerOdds, takeRoom, urlFor } from './probe-resolver.js';
 import { isCurrent, jobOf, jobs } from './recovery-state.js';
 import { scheduleResult, sendResult } from './ui-report.js';
 import { noteVodTotals, recheckSaved } from './scan-scheduler.js';
@@ -123,6 +123,13 @@ const mutedPart = (job, num) => (job.byNum && job.byNum.has(num)) || job.segs.so
 const startsStretch = (job, num) => !mutedPart(job, num - 1);
 const endsStretch = (job, num) => !mutedPart(job, num + 1);
 
+// For the trace: did Twitch still have this part's small audio_only file when
+// a bigger one was downloaded? (What is known: nothing is asked for this.)
+const audioOnlyOf = (seg) => {
+  const answers = ['-unmuted.ts', '.ts'].map((sfx) => known.get(urlFor(seg, 'audio_only/' + sfx, '.ts')));
+  return answers.includes(true) ? 'exists' : answers.every((a) => a === false) ? 'deleted' : 'not asked';
+};
+
 // `dir`: the quality `bytes` were downloaded from (MP4 files need its init
 // file to find the sound).
 export async function saveFromBytes(seg, bytes, dir, isMp4) {
@@ -130,7 +137,7 @@ export async function saveFromBytes(seg, bytes, dir, isMp4) {
   if (!savingOn(job) || job.limitReached || job.saved.has(seg.num)) return;
   const useMp4 = isMp4 === undefined ? !!job.mp4 : !!isMp4;
   const t0 = Date.now();
-  const ev = tracing() ? { num: seg.num, from: dir || job.dir, container: useMp4 ? 'mp4' : 'ts', downloadedBytes: bytes.length } : null;
+  const ev = tracing() ? { num: seg.num, from: dir || job.dir, container: useMp4 ? 'mp4' : 'ts', downloadedBytes: bytes.length, audioOnly: dir === 'audio_only' ? undefined : audioOnlyOf(seg) } : null;
   let pack;
   if (useMp4) {
     const got = await mp4Frames(job, bytes, dir || job.dir);
@@ -208,7 +215,7 @@ function takeFromCheck(url, response) {
   let done;
   handing.set(num, new Promise((resolve) => { done = resolve; }));
   const taken = saveLimited.tryRun(async () => {
-    const giveBack = await saveBytes.take(Number(response.headers.get('content-length')) || expectedBytes(job, m[1]));
+    const giveBack = await takeRoom(seg, m[1], Number(response.headers.get('content-length')) || expectedBytes(job, m[1]));
     try {
       const body = await readBody(response);
       noteFileBytes(job, m[1], body.length);
@@ -289,7 +296,7 @@ export async function maybeSaveAll(job) {
         continue;
       }
       let noted = !smaller; // a smaller quality's try counts once it answered
-      const giveBack = await saveBytes.take(expectedBytes(job, dir));
+      const giveBack = await takeRoom(seg, dir, expectedBytes(job, dir));
       try {
         const { r, bytes: body } = await downloadPatient(saveLimited, url, { cache: 'no-store' }, 'save');
         if (!r) throw new Error('network error, 3 tries');

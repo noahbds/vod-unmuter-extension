@@ -1,7 +1,7 @@
 // Background: which VODs of the auto-save channels may still have originals
 // to save (Twitch's API).
 import { gql as twitchGql } from '../common/twitch.js';
-import { devTrace, hoursAgo, log } from './state.js';
+import { devSelection, devTrace, hoursAgo, log } from './state.js';
 
 // How far back. Twitch often deletes muted parts' originals within a day or
 // so, but on some channels keeps their "-unmuted" backups for weeks (README,
@@ -93,7 +93,7 @@ const GQL_BATCH = 15;
 // copy of the saved list): a VOD whose restorable parts are all saved, checked
 // after its stream ended, needs no new check, even if auto-save never saw it
 // (saved while watching) or forgot it.
-export async function findWork(channels, state, force, saved = new Map()) {
+export async function findWork(channels, state, force, saved = new Map(), runId = '') {
   const now = Date.now();
   const work = [];
   const decisions = []; // dev version's trace: every VOD looked at, and why
@@ -199,6 +199,7 @@ export async function findWork(channels, state, force, saved = new Map()) {
   if (quiet.waiting) parts.push(`${quiet.waiting} with nothing to save right now (nothing muted yet, all saved so far, or checked a moment ago)`);
   if (quiet.none) parts.push(`${quiet.none} with no VOD in the last ${WINDOW_HOURS / 24} days`);
   if (parts.length) log('info', `other channels: ${parts.join(', ')}`);
+  devSelection(runId, decisions);
   devTrace('auto-save', `VOD selection: ${work.length} to save of ${decisions.length} recent VOD(s)`, { force: !!force, windowHours: WINDOW_HOURS, lateAfterHours: LATE_AFTER_HOURS, latePerRun: LATE_PER_RUN, retryMinutes: RETRY_MINUTES, liveEveryMinutes: LIVE_EVERY_MINUTES, work, decisions });
   // Forget VODs older than Twitch's 60-day limit.
   for (const [id, v] of Object.entries(state.vods)) {

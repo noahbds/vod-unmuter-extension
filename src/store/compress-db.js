@@ -14,7 +14,7 @@ import { log } from './log.js';
 import { audioRange, idb } from './db.js';
 import { listSaved, loadRecord, putRecord, savedChanged } from './saved-db.js';
 import { adtsInfo, splitAdts } from '../media/adts-muxer.js';
-import { decodeFrames, encoderDelay, reencode } from '../media/aac-encode.js';
+import { decodeFrames, encoderDelay, encoderName, reencode } from '../media/aac-encode.js';
 import { pickAacConfig } from '../media/aac-config.js';
 import { MAX_ENCODERS } from '../media/aac-wasm.js';
 import { inflate } from '../media/deflate.js';
@@ -25,7 +25,7 @@ const LEAD_FRAMES = 8;
 const NEXT_FRAMES = 3;
 
 // The ADTS frames of an "adts" or "aac" record ([] for anything else).
-async function framesOf(rec) {
+export async function framesOf(rec) {
   if (!rec || (rec.fmt !== 'adts' && rec.fmt !== 'aac')) return [];
   return splitAdts(rec.fmt === 'adts' && rec.packed ? await inflate(rec.data) : rec.data);
 }
@@ -150,10 +150,18 @@ async function compressOne(vod, kbps, lanes, onProgress) {
   }
   // Two encoders only help where encoding is the slow, WebAssembly one.
   const atOnce = lanes > 1 && todo.length > 1 && !(await pickAacConfig(48000, 2, kbps)) ? Math.min(lanes, MAX_ENCODERS) : 1;
-  const lane = async () => { while (todo.length && !full) await compressStretch(todo.shift()); };
+  // (For the dev version's trace: each stretch's time, and its encoder lane.)
+  const timings = [];
+  const lane = async (_, n) => {
+    while (todo.length && !full) {
+      const nums = todo.shift(), t0 = Date.now();
+      await compressStretch(nums);
+      timings.push({ from: nums[0], to: nums[nums.length - 1], parts: nums.length, ms: Date.now() - t0, lane: n + 1 });
+    }
+  };
   await Promise.all(Array.from({ length: atOnce }, lane));
   await noteParts(vod, notes, parts);
-  return Object.assign({ changed: count.aac, freed, count, info }, full ? { quotaExceeded: true } : {});
+  return Object.assign({ changed: count.aac, freed, count, info, encoders: atOnce, encoder: timings.length ? await encoderName(kbps) : undefined, stretches: timings }, full ? { quotaExceeded: true } : {});
 }
 
 // Several saved VODs (all when `vodKeys` is null): the backup page and the

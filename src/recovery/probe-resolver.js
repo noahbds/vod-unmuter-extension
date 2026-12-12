@@ -42,6 +42,7 @@ export function makeLimiter(max, recoverMs = 5000, name = 'requests') {
     }
   };
   limited.limit = () => limit;
+  limited.state = () => ({ running: active, waiting: waiting.length, limit });
   // Takes `task` if it can start soon: a slot is free, or fewer than
   // `limit` tasks wait (one more round). False otherwise.
   limited.tryRun = (task) => {
@@ -76,10 +77,18 @@ export function makeBytesGate(max) {
     }
   };
   const take = (bytes) => new Promise((go) => { waiting.push({ bytes, go }); next(); });
-  return { take, held: () => held };
+  return { take, held: () => held, waiting: () => waiting.length };
 }
 // About 4 Source files, or every slot with smaller ones.
 export const saveBytes = makeBytesGate(45e6);
+// takes the room for `seg`'s download; a real wait is traced.
+export async function takeRoom(seg, dir, bytes) {
+  const t0 = Date.now(), held = saveBytes.held();
+  const giveBack = await saveBytes.take(bytes);
+  const ms = Date.now() - t0;
+  if (ms >= 20) trace('limit', seg, `part ${seg.num}: waited ${ms} ms for room (45 MB of downloads at once)`, { waitedForRoomMs: ms, heldBytes: held, bytes, quality: dir });
+  return giveBack;
+}
 // What a part's file should weigh, before asking for it: as the last one of
 // this quality in this VOD, or typical sizes.
 export function expectedBytes(job, dir) {
@@ -93,6 +102,7 @@ export const noteFileBytes = (job, dir, bytes) => { (job.fileBytes || (job.fileB
 
 const limited = makeLimiter(MAX_PARALLEL, 5000, 'checks');
 export const saveLimited = makeLimiter(SAVE_PARALLEL, 5000, 'saves');
+export const checkLimiterState = () => limited.state(); // (the Dev page's live view)
 
 // Auto-save in a Twitch tab the viewer uses (not the extension's own tab):
 // nobody is waiting on it, so it takes a smaller share of the connection,
@@ -211,7 +221,7 @@ async function probeOnce(url, kind = 'check') {
 }
 // For the trace: a file URL's quality folder and part number.
 const dirOf = (url) => { const p = String(url).split('?')[0].split('/'); return p[p.length - 2]; };
-export const aboutUrl = (url) => { const j = jobOf(url); return j ? { vodKey: j.vodKey, dir: dirOf(url), num: numOf(url) } : null; };
+export const aboutUrl = (url) => { const j = jobOf(url); return j ? { vodKey: j.vodKey, dir: dirOf(url), num: numOf(url), run: j.run } : null; };
 const numOf = (url) => { const m = /\/(\d+)(?:-muted|-unmuted)?\.(?:ts|mp4)(?:\?|$)/.exec(String(url)); return m ? +m[1] : undefined; };
 
 // urgent = the player is waiting for it: skip the background queue.

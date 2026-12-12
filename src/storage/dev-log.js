@@ -27,12 +27,13 @@ function flush() {
   const lines = queue;
   queue = [];
   if (!settings.dev) return;
+  for (const l of lines) l.ver = settings.version;
   callStore('devLogAdd', [lines]).catch(() => {});
 }
 
 devSink.add = (line) => {
   if (known() && !settings.dev) { queue = []; return; }
-  queue.push(Object.assign({ tab: scope.__vodUnmuterTab || '' }, line));
+  queue.push(Object.assign({ tab: scope.__vodUnmuterTab || '' }, line, devSink.faults && devSink.faults() ? { fault: 1 } : null)); // (dev/hook-tools.js)
   if (!known()) { if (queue.length > HOLD) queue.splice(0, queue.length - HOLD); return; }
   if (queue.length >= FLUSH_AT) { devSink.flush(); return; }
   if (!timer) timer = setTimeout(flush, FLUSH_MS);

@@ -1,7 +1,7 @@
 // Page only (src/page/): never part of the player worker's copy of the hook.
 
 import {
-  ACTION_AUTOCOMPRESS, ACTION_AUTOSAVE, ACTION_COMPRESS, ACTION_DELETE, ACTION_DEVLOG, ACTION_DEVTRACE, ACTION_DEVLOG_CLEAR, ACTION_DIAG, ACTION_FOLLOWS, ACTION_LIST, ACTION_PIN, CHANNEL,
+  ACTION_AUTOCOMPRESS, ACTION_AUTOSAVE, ACTION_COMPRESS, ACTION_DELETE, ACTION_DEVLOG, ACTION_DEV, ACTION_DEVTRACE, ACTION_DEVLOG_CLEAR, ACTION_DIAG, ACTION_FOLLOWS, ACTION_LIST, ACTION_PIN, CHANNEL,
   fromBridge, PAGE_GET_SETTINGS, PAGE_STORAGE_REPLY, postToBridge, WORK_EVENT,
 } from '../common/protocol.js';
 import { callStore } from '../storage/client.js';
@@ -53,6 +53,10 @@ export function startPageBridge() {
     const store = window.__vodUnmuterStore;
     // Dev page (popup/dev.html): the persistent log, the saved VODs (with
     // their check history) and this tab's request counts.
+    if (request.action === ACTION_DEV) {
+      const tools = window.__vodUnmuterDevTools; // dev/page-tools.js: the dev version only
+      return tools ? tools.run(request.dev || {}) : { error: 'unavailable' };
+    }
     if (request.action === ACTION_DEVTRACE) {
       if (!store || !store.devTrace) return { error: 'unavailable' };
       const f = request.filter && typeof request.filter === 'object' ? request.filter : {};
@@ -67,6 +71,8 @@ export function startPageBridge() {
         // From the persistent log: every tab's and worker's requests (this
         // page's own counts, request-stats.js, miss the player's worker).
         requests: store.devRequests ? await store.devRequests(0) : null,
+        stats: await callStore('devStats', [0]).catch(() => null),
+        tools: await callStore('devToolList').catch(() => null),
       };
     }
     work({ type: 'menu', action: request.action });

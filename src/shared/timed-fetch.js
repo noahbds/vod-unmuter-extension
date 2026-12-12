@@ -9,7 +9,7 @@
 // requests keep the player's own limits.
 
 import { scope } from './scope.js';
-import { realFetch } from './state.js';
+import { devHooks, realFetch } from './state.js';
 
 export const stall = { ms: 30000 }; // (an object: the tests shorten it)
 const controllers = new WeakMap(); // Response -> what cancels it
@@ -30,7 +30,7 @@ function within(promise, what, giveUp) {
 // fetch, given up on without an answer in time. `ctrl`: the caller's own
 // AbortController, if it has one.
 export async function timedFetch(url, init, ctrl = new AbortController()) {
-  const r = await within(realFetch.call(scope, url, Object.assign({}, init, { signal: ctrl.signal })), 'no answer', () => ctrl.abort());
+  const r = await within((devHooks.fetch || realFetch).call(scope, url, Object.assign({}, init, { signal: ctrl.signal })), 'no answer', () => ctrl.abort());
   controllers.set(r, ctrl);
   return r;
 }

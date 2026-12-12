@@ -67,6 +67,9 @@ export const ACTION_DEVLOG = 'devlog';
 export const ACTION_DEVLOG_CLEAR = 'devlog-clear';
 export const ACTION_DEVTRACE = 'devtrace'; // Dev page: trace lines matching a filter (store/dev-db.js devLogQuery)
 
+// Dev page's tools (src/dev/page-tools.js): { dev: { act, … } }.
+export const ACTION_DEV = 'dev';
+
 // 3. Window messages between bridge.js and the page.
 const FROM_BRIDGE = 'vod-unmuter-bridge';
 const FROM_PAGE = 'vod-unmuter-page';
@@ -75,6 +78,7 @@ export const PAGE_STORAGE_REPLY = 'storageReply';
 export const PAGE_ADD_AUTO_CHANNEL = 'addAutoChannel';
 export const PAGE_APPLY_BACKUP_SETTINGS = 'applyBackupSettings';
 export const PAGE_SAVED_LIST = 'savedList';
+export const PAGE_DEV_ALERT = 'devAlert'; // dev version: { alerts } for the toolbar icon
 
 // bridge.js → the page (`fields`: { settings } | { request } | { work }).
 export function postToPage(win, fields) {

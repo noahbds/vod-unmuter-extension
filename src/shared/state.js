@@ -55,6 +55,10 @@ export const handOff = { take: null };
 // storage/dev-log.js, used by shared/logger.js, which can't import the
 // storage client).
 export const devSink = { add: null };
+// Dev version: what its tools change (src/dev/hook-tools.js, not in the
+// release build). `fetch`: stands between the extension's own downloads and
+// Twitch, for the failure switches.
+export const devHooks = { fetch: null };
 export const pending = new Map();     // file URL -> Promise<boolean>
 export const segments = new Map();    // rewritten segment URL -> muted segment record
 export const playlists = new Map();   // playlist URL -> { text, job }

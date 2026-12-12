@@ -29,5 +29,6 @@ import { allRequestStats } from '../recovery/request-stats.js';
 import '../player/playlist-handler.js';
 import '../player/channel-handler.js';
 import '../player/segment-handler.js';
+import '../dev/hook-tools.js'; // dev version only: empty in the release build (build.mjs)
 
 scope.__vodUnmuterDebug = { jobs, renditions, requestStats: allRequestStats, scanTs, extractAudio, spliceAudio, readMp4Init, extractMp4Audio, spliceMp4Audio, mp4AudioToAdts, adtsToMp4Audio, recordToFrames, listSaved, loadRecord, recordToAudio, muxAdts, splitAdts, packetsToAdts };

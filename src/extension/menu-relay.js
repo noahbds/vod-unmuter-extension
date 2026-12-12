@@ -7,8 +7,14 @@ import { log, updateState } from './state.js';
 import { menuUsedOwnTab, pickTab, send } from './tabs.js';
 import { ACTION_DELETE, ACTION_LIST, VU_STORAGE } from '../common/protocol.js';
 
+// Dev version (src/dev/background-tools.js): the Dev page's requests need a
+// Twitch tab whose page runs this version's code.
+export const relayHooks = { dev: null };
+
 export async function askTwitchTab(request, open) {
-  const picked = await pickTab({ open, front: true });
+  let picked = await pickTab({ open, front: true });
+  if (relayHooks.dev) picked = await relayHooks.dev(request, picked, open);
+  if (picked && picked.oldPage) return { oldPage: true, error: 'the open Twitch tabs run older extension code' };
   if (picked && picked.noAccess) return { noAccess: true, error: 'no access to twitch.tv' };
   if (!picked) return open ? { error: 'no Twitch tab' } : { noTab: true };
   const tabId = picked.tab.id;
@@ -21,7 +27,7 @@ export async function askTwitchTab(request, open) {
   }
   const reply = await send(tabId, Object.assign({ vu: VU_STORAGE }, request));
   if (deletedIds.length && reply && !reply.error) await forgetAutoSaved(deletedIds);
-  if (picked.opened) await menuUsedOwnTab();
+  if (picked.opened && !request.quiet) await menuUsedOwnTab(); // (quiet: the Dev page's live view doesn't keep our tab open)
   return reply || { error: 'the Twitch tab did not answer' };
 }
 

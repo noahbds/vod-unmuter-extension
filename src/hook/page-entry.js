@@ -32,6 +32,7 @@ import '../page/auto-save.js';
 import { hookPlayerWorkers } from '../page/worker-injection.js';
 import { startPageBridge } from '../page/page-bridge.js';
 import { startStoreRelay } from '../page/store-relay.js';
+import '../dev/page-tools.js'; // dev version only: empty in the release build (build.mjs)
 
 // The player worker's copy (worker-entry.js, built by build.mjs), with this
 // tab's id in front.

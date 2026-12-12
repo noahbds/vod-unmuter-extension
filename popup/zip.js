@@ -34,6 +34,31 @@ function dosTime(d) {
   };
 }
 
+// Reads a ZIP (this page's exports, or the same folder zipped again by the
+// computer): Map(name -> text). Throws when it isn't one.
+export async function readZip(bytes) {
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let end = bytes.length - 22;
+  while (end >= 0 && end > bytes.length - 66000 && dv.getUint32(end, true) !== 0x06054b50) end--;
+  if (end < 0 || dv.getUint32(end, true) !== 0x06054b50) throw new Error('this isn\'t a ZIP file, or it is cut short');
+  const out = new Map(), dec = new TextDecoder();
+  let p = dv.getUint32(end + 16, true);
+  for (let i = dv.getUint16(end + 10, true); i > 0; i--) {
+    if (dv.getUint32(p, true) !== 0x02014b50) throw new Error('this ZIP file is damaged');
+    const method = dv.getUint16(p + 10, true), crc = dv.getUint32(p + 16, true), size = dv.getUint32(p + 20, true), nameLen = dv.getUint16(p + 28, true), at = dv.getUint32(p + 42, true);
+    const name = dec.decode(bytes.subarray(p + 46, p + 46 + nameLen));
+    p += 46 + nameLen + dv.getUint16(p + 30, true) + dv.getUint16(p + 32, true);
+    if (name.endsWith('/') || /(^|\/)(__MACOSX\/|\.)/.test(name)) continue;
+    const start = at + 30 + dv.getUint16(at + 26, true) + dv.getUint16(at + 28, true);
+    let body = bytes.subarray(start, start + size);
+    if (method === 8) body = new Uint8Array(await new Response(new Blob([body]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+    else if (method !== 0) throw new Error(`${name} is packed in a way this page can't read`);
+    if (crc32(body) !== crc) throw new Error(`${name} is damaged`);
+    out.set(name, dec.decode(body));
+  }
+  return out;
+}
+
 // files: [{ name: 'folder/file.json', data: string or Uint8Array }].
 // Returns the ZIP's bytes.
 export async function makeZip(files, when = new Date()) {

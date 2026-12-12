@@ -185,7 +185,17 @@ function zip(dir, names, outFile) {
 // already hooked worker) sees the flag and stops.
 const guard = (flag, code) => `(() => {\n  'use strict';\n  if (globalThis.${flag}) return;\n  globalThis.${flag} = true;\n${code.trimEnd()}\n})();\n`;
 
-async function bundle(entry, define = {}) {
+// The dev version's tools come in through these modules, imported only for
+// what they do (src/dev/*-tools.js): the release build gets empty ones, so
+// nothing they import is in it either.
+const noDevTools = {
+  name: 'no-dev-tools',
+  setup(b) { b.onLoad({ filter: /[\\/]src[\\/]dev[\\/][\w-]+-tools\.js$/ }, () => ({ contents: '', loader: 'js' })); },
+};
+// Every one of them has this text in its code: none may be in a release.
+const DEV_MARK = 'vod-unmuter dev tools';
+
+async function bundle(entry, define = {}, dev) {
   const result = await esbuild.build({
     absWorkingDir: ROOT,   // metafile paths are relative to it, wherever the build runs from
     entryPoints: [path.join(ROOT, entry)],
@@ -200,6 +210,7 @@ async function bundle(entry, define = {}) {
     metafile: true,
     logLevel: 'silent',
     define,
+    plugins: dev === false ? [noDevTools] : [],
   });
   const inputs = Object.keys(result.metafile.inputs).map((f) => f.split(path.sep).join('/'));
   return { code: result.outputFiles[0].text, inputs };
@@ -209,13 +220,16 @@ async function bundle(entry, define = {}) {
 // `dev`: true (dev build), false (release) or undefined (as the sources:
 // the install type decides, for tests).
 export async function buildBundles(dev) {
-  const worker = await bundle('src/hook/worker-entry.js');
+  const worker = await bundle('src/hook/worker-entry.js', {}, dev);
   const leaks = worker.inputs.filter((f) => f.startsWith('src/page/') || f.startsWith('src/ui/'));
   if (leaks.length) throw new Error(`the player worker's hook must not import page-only code: ${leaks.join(', ')}`);
-  const workerCode = guard('__vodUnmuterHooked', worker.code);
+  // (Where the hook ends in the player worker's code: an error further down is
+  // Twitch's own, see dev/hook-tools.js.)
+  let workerCode = guard('__vodUnmuterHooked', worker.code);
+  workerCode = workerCode.replace('"__VU_HOOK_LINES__"', String(workerCode.split('\n').length + 1));
   // The storage worker, started by the page on its own origin (twitch.tv).
-  const store = await bundle('src/store/worker-entry.js');
-  const page = await bundle('src/hook/page-entry.js', { __VU_WORKER_HOOK__: JSON.stringify(workerCode), __VU_STORE_WORKER__: JSON.stringify(store.code) });
+  const store = await bundle('src/store/worker-entry.js', {}, dev);
+  const page = await bundle('src/hook/page-entry.js', { __VU_WORKER_HOOK__: JSON.stringify(workerCode), __VU_STORE_WORKER__: JSON.stringify(store.code) }, dev);
   // Saved audio is only ever touched by the storage worker (its own bundle).
   const dbInPage = page.inputs.filter((f) => f.startsWith('src/store/'));
   if (dbInPage.length) throw new Error(`the page's hook must reach saved audio through storage/client.js, not import ${dbInPage.join(', ')}`);
@@ -226,7 +240,8 @@ export async function buildBundles(dev) {
   const out = { [HOOK]: hookCode, [UI]: uiCode };
   const inputs = { worker: worker.inputs, page: page.inputs, ui: ui.inputs, store: store.inputs };
   for (const [rel, entry] of Object.entries(SCRIPTS)) {
-    const b = await bundle(entry, dev === undefined ? {} : { __VU_DEV_BUILD__: String(dev) });
+    if (dev === false && DEV_ONLY.includes(rel)) continue;
+    const b = await bundle(entry, dev === undefined ? {} : { __VU_DEV_BUILD__: String(dev) }, dev);
     out[rel] = b.code;
     inputs[rel] = b.inputs;
   }
@@ -239,6 +254,12 @@ function checkAllBundled(inputs) {
   const used = new Set(Object.values(inputs).flat());
   const missing = sourceFiles().filter((f) => isModule(f) && !used.has(f));
   if (missing.length) throw new Error(`not in any bundle (imported by nothing): ${missing.join(', ')}`);
+}
+
+// A release must hold none of the dev version's files or tools.
+function checkNoDevTools(dir, files) {
+  const bad = files.filter((f) => DEV_ONLY.includes(f) || /(^|\/)dev[/.-]/.test(f) || (f.endsWith('.js') && fs.readFileSync(path.join(dir, f), 'utf8').includes(DEV_MARK)));
+  if (bad.length) throw new Error(`the release build contains the dev version's tools: ${bad.join(', ')}`);
 }
 
 // Source code for addons.mozilla.org's review: every file tracked by git.
@@ -286,9 +307,11 @@ function checkSyntax(files, bundles) {
 async function main() {
   const base = checkSources();
   const { workerCode, inputs, ...bundles } = await buildBundles(false);
-  const { workerCode: _w, inputs: _i, ...devBundles } = await buildBundles(true);
-  checkAllBundled(inputs);
+  const { workerCode: _w, inputs: devInputs, ...devBundles } = await buildBundles(true);
+  checkAllBundled(devInputs);
   checkSyntax(sourceFiles().filter((f) => !isModule(f)).concat(Object.keys(bundles)), bundles);
+  checkSyntax(Object.keys(devBundles), devBundles);
+  await sandboxCheck(devBundles[HOOK]);
   for (const [rel, from] of Object.entries(VENDOR)) {
     if (!fs.existsSync(path.join(ROOT, from))) throw new Error(`${from} is missing: run npm ci`);
     if (rel.endsWith('.js')) checkSyntax([rel], { [rel]: readText(from) });
@@ -329,6 +352,7 @@ async function main() {
       const files = copyInto(dir, dev ? devBundles : bundles, dev);
       fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(dev ? devManifest(makeManifest()) : makeManifest(), null, 2) + '\n');
       files.push('manifest.json');
+      if (!dev) checkNoDevTools(dir, files);
       const zipName = `twitch-vod-unmuter-${browser}-${base.version}${dev ? '-dev' : ''}.zip`;
       zip(dir, files, path.join(DIST, zipName));
       const size = (fs.statSync(path.join(DIST, zipName)).size / 1024).toFixed(0);

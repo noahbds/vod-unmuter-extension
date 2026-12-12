@@ -16,6 +16,9 @@ import { wasmAvailable, wasmEncodePcm } from './aac-wasm.js';
 // would otherwise leave a gap every 10 seconds.
 const delays = new Map(); // "rate|channels|kbps" -> encoder delay in samples, or null
 
+// Which encoder makes AAC here, for the logs.
+export const encoderName = async (kbps) => ((await pickAacConfig(48000, 2, kbps)) ? 'WebCodecs AudioEncoder' : wasmAvailable() ? 'FFmpeg (WebAssembly)' : 'none');
+
 export async function decodeFrames(frames, info) {
   const out = Array.from({ length: info.channels }, () => []);
   let failed = null;
