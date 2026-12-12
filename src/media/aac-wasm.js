@@ -47,15 +47,20 @@ export function setAacWorkerFactory(factory, url) {
 
 export const wasmAvailable = () => !!encoderUrl && typeof WebAssembly === 'object';
 
-let running = null; // Promise of { call, ctxs, queue }
-let idleTimer = null;
+// At most this many encoders at once, each a worker with its own memory. A
+// second one only starts when an encode is asked while the first is busy
+// (compress-db.js `lanes`). Measured in Node: 92 ms per part with one, 48
+// with two.
+export const MAX_ENCODERS = 2;
+const pool = Array.from({ length: MAX_ENCODERS }, () => ({ running: null, busy: 0, idleTimer: null })); // running: Promise of { call, ctxs, queue }
 
-function stop() {
-  clearTimeout(idleTimer);
-  const r = running;
-  running = null;
+function stopOne(slot) {
+  clearTimeout(slot.idleTimer);
+  const r = slot.running;
+  slot.running = null;
   if (r) r.then((e) => e.terminate(), () => {});
 }
+const stop = () => pool.forEach(stopOne);
 
 async function start() {
   const w = await makeWorker(encoderUrl);
@@ -97,24 +102,27 @@ async function start() {
   };
 }
 
-function encoder() {
-  clearTimeout(idleTimer);
-  if (!running) {
-    running = start();
-    running.catch((e) => {
+function encoder(slot) {
+  clearTimeout(slot.idleTimer);
+  if (!slot.running) {
+    const mine = start();
+    slot.running = mine;
+    mine.catch((e) => {
       log('warn', 'the AAC encoder (WebAssembly, for browsers without one) could not start: saved audio stays lossless', e);
-      running = null;
+      if (slot.running === mine) slot.running = null;
     });
   }
-  return running;
+  return slot.running;
 }
 
 // chans: one Float32Array per channel. Returns the ADTS frames, the
 // encoder's start-up frames included (aac-encode.js cuts them, as with
 // WebCodecs).
 export async function wasmEncodePcm(chans, info, kbps) {
-  const enc = await encoder();
+  const slot = pool.reduce((best, s) => (s.busy < best.busy ? s : best));
+  slot.busy++;
   try {
+    const enc = await encoder(slot);
     return await enc.queue(async () => {
       const key = info.sampleRate + '|' + info.channels + '|' + kbps;
       if (!enc.ctxs.has(key)) {
@@ -146,8 +154,9 @@ export async function wasmEncodePcm(chans, info, kbps) {
       return frames;
     });
   } finally {
-    clearTimeout(idleTimer);
-    idleTimer = setTimeout(stop, IDLE_MS);
-    if (idleTimer && idleTimer.unref) idleTimer.unref(); // Node (tests): doesn't keep it running
+    slot.busy--;
+    clearTimeout(slot.idleTimer);
+    if (!slot.busy) slot.idleTimer = setTimeout(() => stopOne(slot), IDLE_MS);
+    if (slot.idleTimer && slot.idleTimer.unref) slot.idleTimer.unref(); // Node (tests): doesn't keep it running
   }
 }

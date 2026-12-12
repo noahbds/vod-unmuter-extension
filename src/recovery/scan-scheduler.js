@@ -6,7 +6,7 @@ import { log, logGroup } from '../shared/logger.js';
 import { vodInfo } from '../storage/records.js';
 import { flushGone, loadGone } from '../storage/gone-cache.js';
 import { listSaved, loadSavedNums, updateVodInfo } from '../storage/saved-audio.js';
-import { describeChecks, resolveSegment, setResult } from './probe-resolver.js';
+import { describeChecks, resolveSegment, setResult, tryAudioFirst } from './probe-resolver.js';
 import { isCurrent, jobs } from './recovery-state.js';
 import { describe, sendResult, sendState, throttledProgress } from './ui-report.js';
 import { dropBehind, maybeSaveAll } from './save-jobs.js';
@@ -153,6 +153,7 @@ export async function checkAll(job) {
     (job.mp4 ? ' · MP4 VOD (HEVC/AV1)' : '') +
     (job.paused ? ' · paused until the player plays this quality' : '') + (job.auto ? ' · for auto-save' : ''));
   const report = [];
+  await tryAudioFirst(job, order);
   await checkSegments(job, order, sample, report);
   if (job.skipRest) {
     // Old VOD, nothing left in the sample: only the saved copy counts.

@@ -5,20 +5,21 @@
 // by follows.js.
 
 import { scope } from '../shared/scope.js';
-import { IS_PAGE, realFetch } from '../shared/state.js';
+import { IS_PAGE } from '../shared/state.js';
+import { readBody, timedFetch } from '../shared/timed-fetch.js';
 import { log } from '../shared/logger.js';
 import { gql } from '../common/twitch.js';
 import { twitchLogin } from './twitch-login.js';
 import { readFollows } from './follows.js';
 import { evictVodState } from '../recovery/recovery-state.js';
 import { maybeSaveAll } from '../recovery/save-jobs.js';
-import { compressJob } from '../recovery/compress-jobs.js';
+import { compressPending, markToCompress, storageTight } from '../recovery/compress-jobs.js';
 import { readMaster, rewritePlaylist } from '../player/playlist-handler.js';
 import { setGentle } from '../recovery/probe-resolver.js';
 import { WORK_EVENT } from '../common/protocol.js';
 
 // page-bridge.js answers the extension's auto-save and follows requests with these.
-if (IS_PAGE) scope.__vodUnmuterAuto = { save: (vodId, meta) => autoSave(vodId, meta), follows: () => readFollows() };
+if (IS_PAGE) scope.__vodUnmuterAuto = { save: (vodId, meta) => autoSave(vodId, meta), compress: (onProgress) => compressPending({ onProgress }), follows: () => readFollows() };
 
 // ------------------------------------------------------------ TwitchNoSub
 // TwitchNoSub (another extension) plays subscriber-only VODs without a
@@ -106,9 +107,16 @@ async function step(name, url, run) {
   }
 }
 
+const bodyText = async (r) => new TextDecoder().decode(await readBody(r));
+
+// A part as downloaded, before compression (audio_only: ~250 KB).
+const PART_BYTES = 260e3;
+
 // Saves a VOD's muted parts without playing it (for the channels in the
-// popup's auto-save list). Runs in a twitch.tv page, because that's where
-// saved audio lives and where the viewer is logged in.
+// popup's auto-save list). They are made smaller after the run
+// (compressPending), except when storage is nearly full. Runs in a twitch.tv
+// page, because that's where saved audio lives and where the viewer is
+// logged in.
 async function autoSave(vodId, meta) {
   const info = typeof meta === 'string' ? { title: meta } : (meta || {});
   const out = { vodId: String(vodId), ok: false };
@@ -121,20 +129,20 @@ async function autoSave(vodId, meta) {
     // player sends it. It only ever goes to Twitch.
     const login = twitchLogin();
     const reply = await step('access token', 'https://gql.twitch.tv/gql', () => gql('query($id: ID!) { videoPlaybackAccessToken(id: $id, params: {platform: "web", playerBackend: "mediaplayer", playerType: "site"}) { value signature } }', {
-      variables: { id: String(vodId) }, token: login, fetchImpl: (url, init) => realFetch.call(scope, url, init),
+      variables: { id: String(vodId) }, token: login, fetchImpl: timedFetch,
     }).then((r) => r.json()));
     const tok = reply && reply.data && reply.data.videoPlaybackAccessToken;
     let masterUrl, mr, viaTns = false;
     if (tok) {
       const qs = `?sig=${tok.signature}&token=${encodeURIComponent(tok.value)}&allow_source=true&allow_audio_only=true&player_backend=mediaplayer`;
       masterUrl = `https://usher.ttvnw.net/vod/v2/${vodId}.m3u8${qs}&supported_codecs=av1,h265,h264`;
-      mr = await step('VOD playlist', masterUrl, () => realFetch.call(scope, masterUrl));
+      mr = await step('VOD playlist', masterUrl, () => timedFetch(masterUrl));
       if (!mr.ok && mr.status !== 403) {
         masterUrl = `https://usher.ttvnw.net/vod/${vodId}.m3u8${qs}`;
-        mr = await step('VOD playlist', masterUrl, () => realFetch.call(scope, masterUrl));
+        mr = await step('VOD playlist', masterUrl, () => timedFetch(masterUrl));
       }
     }
-    let master = mr && mr.ok ? await mr.text() : null;
+    let master = mr && mr.ok ? await step('VOD playlist', masterUrl, () => bodyText(mr)) : null;
     if (!master && (!tok || mr.status === 403)) {
       // Subscriber-only (or no access at all): TwitchNoSub, if installed,
       // can still build the VOD's playlist.
@@ -164,12 +172,13 @@ async function autoSave(vodId, meta) {
     const first = master.split('\n').map((l) => l.trim()).find((l) => l && l[0] !== '#' && !l.includes('/audio_only/'));
     if (!first) throw new Error('no video in this VOD');
     const mediaUrl = new URL(first, masterUrl).href;
-    let text = await step('quality playlist', mediaUrl, () => realFetch.call(scope, mediaUrl).then((r) => r.text()));
+    let text = await step('quality playlist', mediaUrl, () => timedFetch(mediaUrl).then(bodyText));
     // Fetched straight from the video servers (no usher), muted parts are
     // listed under their "-unmuted" name, which is refused: TwitchNoSub
     // renames them to "-muted" for its player, do the same here.
     if (viaTns) text = text.replace(/-unmuted\./g, '-muted.');
     out.muted = (text.match(/-muted\.(ts|mp4)/g) || []).length;
+    out.mutedSeconds = 0;
     if (!out.muted) { out.ok = true; out.restorable = 0; out.saved = 0; return out; }
 
     job = rewritePlaylist(text, mediaUrl, true).job;
@@ -178,6 +187,7 @@ async function autoSave(vodId, meta) {
     if (info.channel) job.channel = String(info.channel);
     if (info.streamedAt) job.streamedAt = Number(info.streamedAt);
     out.vodKey = job.vodKey;
+    out.mutedSeconds = job.segs.reduce((sum, s) => sum + s.duration, 0);
     // Parts saved so far, for our own tab's page (ui/work-page.js).
     let compressing = false;
     const progress = () => {
@@ -191,15 +201,37 @@ async function autoSave(vodId, meta) {
     try {
       await job.checked;
       progress();
+      // Nearly full: make what is waiting smaller first, or lossless parts
+      // would push out older saves (or stop at the limit) for nothing.
+      const compressNow = async (also) => {
+        compressing = true;
+        progress();
+        const freed = await compressPending({ also });
+        compressing = false;
+        return freed;
+      };
+      const left = job.segs.filter((s) => s.source && !job.saved.has(s.num)).length;
+      const tight = left > 0 && await storageTight(left * PART_BYTES);
+      if (tight) await compressNow(job.vodKey);
       await maybeSaveAll(job);
-      compressing = true;
-      progress();
-      await compressJob(job);
+      await markToCompress(job);
+      if ((tight || job.limitReached) && await compressNow(job.vodKey) > 0 && job.limitReached) {
+        // That made room: save the rest.
+        job.limitReached = false;
+        job.savedAll = false;
+        await maybeSaveAll(job);
+        await markToCompress(job);
+      }
     } finally { clearInterval(ticker); }
     out.restorable = job.segs.filter((s) => s.source).length;
     out.saved = job.segs.filter((s) => job.saved.has(s.num)).length;
     out.bytes = job.savedBytes;
     out.limitReached = job.limitReached;
+    // What Twitch itself still had, of the parts it was asked about: how
+    // long a channel's sound lasts (extension/twitch-vods.js noteLasting).
+    const asked = job.segs.filter((s) => s.source !== 'saved' && !s.unknown);
+    out.asked = asked.length;
+    out.onTwitch = asked.filter((s) => s.source).length;
     out.ok = true;
     log('info', '@auto-save', `VOD ${vodId}: ${out.saved}/${out.restorable} restorable muted segments saved` +
       (out.muted > out.restorable ? ` (${out.muted - out.restorable} already deleted by Twitch)` : ''));

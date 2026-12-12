@@ -11,12 +11,15 @@
 //                         AUTOSAVE { vodIds, titles, meta }: answered at once
 //                         ({ accepted } or { busy }), then reported with
 //                         AUTOSAVE_DONE { result } per VOD and
-//                         AUTOSAVE_FINISHED (bridge → background)
+//                         AUTOSAVE_FINISHED, then, once what was saved is
+//                         made smaller, AUTOSAVE_COMPRESSED (bridge →
+//                         background): a new run can start in between
 //                         AUTO_PING: { busy } (is an auto-save running here?)
 //
 // 2. STORAGE actions (ACTION_*), answered by the page (page-bridge.js):
 //    LIST, DELETE, PIN, COMPRESS → { vods, quota, compressed? }
 //    DIAG → the diagnostic report; AUTOSAVE (one VOD) → its result;
+//    AUTOCOMPRESS (after a run) → { freed };
 //    FOLLOWS → { logins, partial? } or { error, loggedOut? }
 //
 // 3. Window messages between bridge.js (isolated world) and the page's
@@ -45,6 +48,7 @@ export const VU_STORAGE = 'storage';
 export const VU_AUTOSAVE = 'autosave';
 export const VU_AUTOSAVE_DONE = 'autosaveDone';
 export const VU_AUTOSAVE_FINISHED = 'autosaveFinished';
+export const VU_AUTOSAVE_COMPRESSED = 'autosaveCompressed';
 export const VU_AUTO_CHECK_NOW = 'autoCheckNow';
 export const VU_AUTO_PING = 'autoPing';
 
@@ -55,6 +59,7 @@ export const ACTION_PIN = 'pin';
 export const ACTION_COMPRESS = 'compress';
 export const ACTION_DIAG = 'diag';
 export const ACTION_AUTOSAVE = 'autosave';
+export const ACTION_AUTOCOMPRESS = 'autocompress';
 export const ACTION_FOLLOWS = 'follows';
 
 // 3. Window messages between bridge.js and the page.

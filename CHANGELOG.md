@@ -1,5 +1,58 @@
 # Changelog
 
+## 2.2.0 (2026-12-12)
+
+- **Auto-save downloads much less.** It now asks for a muted part's
+  audio-only file first (its "-unmuted" backup, then its original), about
+  250 KB, instead of finding the Source file (up to 8.7 MB) and often
+  downloading that. Same sound. On 39 VODs less than 36 hours old, 100 of
+  the 104 parts still in Source had one. A VOD without them costs a few more
+  small requests. Watching a VOD also saves from that backup when it's there.
+- **VODs no longer wait while others are compressed.** Auto-save now saves
+  every VOD of a run first and makes them smaller afterwards; a new run can
+  start meanwhile. If its tab is closed before the end, the next run that
+  saves something finishes the job. When storage is nearly full, it still
+  compresses as it goes, so older saves aren't deleted for nothing.
+- **The most urgent VODs are saved first.** How long Twitch keeps the sound
+  depends on the channel: auto-save remembers it, and starts with the
+  channels that lose it fast. Among VODs older than 36 hours, the closest to
+  the 7-day limit go first.
+- **Faster compression in Firefox.** In its own background tab, the
+  extension now compresses two muted stretches at once (one in a tab you're
+  using). Parts that are already small enough, or that can't get smaller, are
+  no longer read or encoded again each time a saved VOD is opened.
+- **Less memory.** Downloads for saving hold about 45 MB at most together,
+  instead of 8 files whatever their size, and backup files are made 40 parts
+  at a time instead of a whole VOD.
+- **Clearer about how long Twitch keeps the sound.** It isn't always "13 to
+  32 hours": it depends on the channel, from minutes to several weeks.
+- **Fixed: one dead connection could block auto-save for an hour.** A
+  download that gets no answer, or no new data, for 30 seconds is now given
+  up on and tried again.
+
+## 2.1.3 (2026-12-12)
+
+- **Fixed: parts Twitch muted later were never saved.** Twitch can mute a
+  VOD in several steps, sometimes hours apart (one had 24 minutes muted when
+  it was saved, and 1 h 48 in the end). Auto-save counted the VOD as done
+  after the first step. It now looks again each time Twitch mutes more, also
+  at VODs of the last 7 days that were already counted as done.
+- **Fixed: newly muted parts could wait an hour.** Twitch's API can say parts
+  are muted before the VOD's playlist shows them. A check in between found
+  nothing, and the VOD waited an hour. It's now checked again 2 minutes
+  later.
+
+## 2.1.2 (2026-12-12)
+
+- **Fixed: saving right after a stream ends didn't work with many
+  channels.** Every 2 minutes, auto-save asks Twitch how much of each
+  recent VOD is muted, to save it within minutes of the muting. It asked
+  about up to 30 VODs in one request, and Twitch refuses more than 15, so
+  with 16 or more recent VODs (easy with "Channels I follow") every request
+  failed and those VODs waited for the 20-minute run, which can come after
+  Twitch has deleted some originals. It now asks 15 at a time, and the log
+  gives Twitch's reason when a request is refused.
+
 ## 2.1.1 (2026-12-11)
 
 - **1.x is no longer converted.** 2.0 updated 1.x's saved audio in place,
