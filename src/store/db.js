@@ -6,9 +6,12 @@ import { log } from './log.js';
 
 // IndexedDB "vod-unmuter" (twitch.tv's), version 4:
 //   audio: "<vod folder>|<segment number>" -> record (storage/records.js)
-//   parts: "<vod folder>|<segment number>" -> { bytes }: what each saved part
-//          weighs, so a VOD's totals are added up from it (small, read in one
-//          go) instead of being kept as counters
+//   parts: "<vod folder>|<segment number>" -> { bytes, fmt, kbps?, notBelow? }:
+//          what each saved part weighs, so a VOD's totals are added up from it
+//          (small, read in one go) instead of being kept as counters; and how
+//          it is stored, so compressing skips what it can't make smaller
+//          (notBelow: tried at that bitrate, wasn't smaller). Before 2.2.0:
+//          only { bytes }, the rest is filled in by compress-db.js
 //   vods:  { vod, channel, title, vodId, streamedAt, savedAt, pinned, behind,
 //            muted, restorable }: metadata only
 //   gone:  { vod, updated, files: { "<quality>/<suffix>": [segment numbers] } }

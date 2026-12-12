@@ -138,7 +138,7 @@ export function renderWorkPage() {
 
   const why = h('details', null,
     h('summary', null, 'Why is this tab open?'),
-    h('p', null, 'Twitch deletes the original sound of muted parts about a day after a stream. ' +
+    h('p', null, 'Twitch deletes the original sound of muted parts, from minutes to several weeks after a stream, depending on the channel. ' +
       'VOD Unmuter saves it on this computer before that, for the channels you chose, so those VODs stay unmuted.'),
     h('p', null, 'The saved sound is kept in twitch.tv\'s storage in this browser, so the extension needs a twitch.tv page to reach it. ' +
       'This one is the smallest page Twitch has. Nothing here is sent anywhere.'),
@@ -222,6 +222,15 @@ export function renderWorkPage() {
       finished.push({ vod: d, result: d.result || {} });
       drawResults();
       drawProgress();
+    } else if (d.type === 'compressing') {
+      // Every VOD of the run is saved. A new run can start meanwhile: its
+      // 'start' shows it, and these stay out of its way.
+      if (active.size || finished.length < total) return;
+      over = true;
+      now.hidden = true;
+      title.textContent = 'Making the saved audio smaller';
+      lead.textContent = `Everything is saved. ${d.done} of ${d.total} parts checked, then this tab closes by itself.`;
+      document.title = 'Making saved audio smaller · VOD Unmuter';
     } else if (d.type === 'menu') {
       if (!total) {
         title.textContent = 'Reading your saved audio';

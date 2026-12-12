@@ -6,12 +6,13 @@
 // panel, and logs the result.
 
 import { jobName } from '../shared/constants.js';
-import { savingOn, settings } from '../shared/state.js';
+import { scope } from '../shared/scope.js';
+import { IS_PAGE, savingOn, settings } from '../shared/state.js';
 import { log } from '../shared/logger.js';
 import { KBPS } from '../media/aac-config.js';
 import { aacSupported } from '../media/aac-support.js';
 import { callStore } from '../storage/client.js';
-import { noteStorageFull } from '../storage/saved-audio.js';
+import { listSaved, noteStorageFull, updateVodInfo } from '../storage/saved-audio.js';
 import { jobs } from './recovery-state.js';
 import { scheduleResult } from './ui-report.js';
 import { maybeSaveAll, noteSaved, storageFullFor } from './save-jobs.js';
@@ -25,6 +26,11 @@ export function scheduleCompress(job) {
 // AAC (media/aac-support.js: Firefox too, with the WebAssembly encoder);
 // otherwise (and for "Original") nothing: 0.
 const targetKbps = () => (aacSupported === false ? 0 : KBPS[settings.saveQuality] || 0);
+
+// Two muted stretches at once in the extension's own tab, on a computer with
+// cores to spare; one in a tab the viewer uses (maybe watching a stream).
+// (The storage worker keeps to one where the browser encodes AAC itself.)
+const encoders = () => (IS_PAGE && scope.location.pathname === '/robots.txt' && navigator.hardwareConcurrency >= 4 ? 2 : 1);
 
 // One compression run at a time per VOD. A run is only worth it when parts
 // were saved since the last one (job.savedAdds, save-jobs.js), or the target
@@ -56,7 +62,7 @@ async function runCompress(job, kbps) {
   const started = Date.now();
   let res = null;
   try {
-    res = await callStore('compressVod', [job.vodKey, kbps], (done, total) => {
+    res = await callStore('compressVod', [job.vodKey, kbps, encoders()], (done, total) => {
       job.compressDone = done;
       job.compressTotal = total;
       if (done % 10 === 0) scheduleResult(job);
@@ -85,11 +91,68 @@ async function runCompress(job, kbps) {
   }
 }
 
+// ---- auto-save: compressed after the run ------------------------------------
+// Compressing has no deadline, saving does (Twitch deletes the originals):
+// auto-save only marks what it saved (`toCompress` in the VOD's record), and
+// the marked VODs are compressed once no VOD is left to save (page/auto-save.js
+// and extension/bridge.js). The mark is in the storage, so a run whose tab was
+// closed leaves nothing behind: the next one compresses it.
+export async function markToCompress(job) {
+  if (job.savedAdds && targetKbps()) await updateVodInfo(job.vodKey, { toCompress: `${Date.now()}-${Math.random()}` });
+}
+
+// Is the room left too small for `bytes` more? (The limit set in the menu,
+// or the browser's own.) Then compressing can't wait: see autoSave.
+const TIGHT_FREE = 100e6; // of the browser's own quota, on top of `bytes`
+export async function storageTight(bytes) {
+  const limit = (Number(settings.maxStorageMB) || 0) * 1e6;
+  if (limit && (await listSaved()).reduce((n, v) => n + v.bytes, 0) + bytes > limit) return true;
+  try {
+    const { usage, quota } = await navigator.storage.estimate();
+    return quota > 0 && usage + bytes + TIGHT_FREE > quota;
+  } catch (e) { return false; }
+}
+
+// Compresses the marked VODs (and `also`: a VOD key, marked or not), one at
+// a time. `onProgress({ done, total, vods })`: parts and VODs. A call during
+// another one runs after it. Resolves to the bytes freed.
+let pendingRun = Promise.resolve(0);
+export function compressPending({ also, onProgress } = {}) {
+  pendingRun = pendingRun.catch(() => 0).then(() => runPending(also, onProgress));
+  return pendingRun;
+}
+async function runPending(also, onProgress) {
+  const kbps = targetKbps();
+  if (!kbps) return 0;
+  const list = (await listSaved()).filter((v) => v.toCompress || v.vod === also);
+  if (!list.length) return 0;
+  const started = Date.now();
+  const total = list.reduce((n, v) => n + v.segments, 0);
+  let before = 0, freed = 0, changed = 0;
+  const tell = (done) => { if (onProgress) onProgress({ done, total, vods: list.length }); };
+  tell(0);
+  for (const v of list) {
+    let res = null;
+    try { res = await callStore('compressVod', [v.vod, kbps, encoders()], (done) => tell(before + done)); } catch (e) { log('warn', `compressing saved VOD ${v.vod} failed, it stays lossless`, e); }
+    before += v.segments;
+    if (!res) continue;
+    freed += res.freed;
+    changed += res.changed;
+    if (res.info) for (const j of jobs) if (j.vodKey === v.vod) noteSaved(j, res.info);
+    if (res.quotaExceeded) { noteStorageFull(); break; } // still marked
+    // (Marked again meanwhile: more parts were saved, another round.)
+    const now = (await listSaved()).find((x) => x.vod === v.vod);
+    if (now && now.toCompress && now.toCompress === v.toCompress) await updateVodInfo(v.vod, { toCompress: null });
+  }
+  log('info', '@auto-save', `compressed ${changed} part(s) of ${list.length} saved VOD(s) in ${((Date.now() - started) / 1000).toFixed(1)} s, ${(freed / 1e6).toFixed(1)} MB freed (AAC ${kbps} kbps)`);
+  return freed;
+}
+
 // Compression of already-saved VODs (the popup's "Saved quality", the
 // backup page): no network, in the storage worker.
 export async function compressSaved(vodKeys, quality, onProgress) {
   const kbps = aacSupported === false ? 0 : KBPS[quality || settings.saveQuality] || 0;
-  const res = kbps ? await callStore('compressVods', [vodKeys || null, kbps], onProgress) : null;
+  const res = kbps ? await callStore('compressVods', [vodKeys || null, kbps, encoders()], onProgress) : null;
   if (!res) return { vods: 0, changed: 0, freed: 0 };
   for (const info of res.infos || []) {
     for (const j of jobs) if (j.vodKey === info.vod) { j.savedBytes = info.bytes; if (j.finished) scheduleResult(j); }

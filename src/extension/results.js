@@ -2,7 +2,7 @@
 // optional notifications.
 import { api, EMPTY_STATE, log, session, updateState } from './state.js';
 import { currentAutoList } from './followed.js';
-import { isLagging, MUTE_LATE_HOURS, MUTE_SLACK_SECONDS } from './twitch-vods.js';
+import { isLagging, MUTE_LATE_HOURS, MUTE_SLACK_SECONDS, noteLasting } from './twitch-vods.js';
 
 // Nothing muted yet, in the MUTE_LATE_HOURS after the stream: the tab
 // checks again this often (only when Twitch's API doesn't say: twitch-vods.js).
@@ -79,6 +79,7 @@ export function recordResult(result) {
       error: result.ok ? null : result.error || 'failed',
       limitReached: !!result.limitReached,
     });
+    noteLasting(state.channels[rec.channel], rec, result);
     // Done once the stream is over and everything still on Twitch is saved
     // (originals only ever disappear, so there's nothing more to get later).
     // Nothing muted yet: Twitch may still mute parts in the hours after the

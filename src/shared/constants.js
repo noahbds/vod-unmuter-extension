@@ -77,12 +77,12 @@ export const requestFor = (url, input) =>
 export const prettyQuality = (dir) => (dir === 'chunked' ? 'Source' : dir);
 
 export const SAMPLE_SIZE = 24;
-// Twitch deletes original files 13 to 32 hours after the stream ends
-// (measured on 81 VODs), so this is a hint for the early verdict.
+// Past this, the sound is often gone (it depends on the channel: README,
+// "How long Twitch keeps the original audio"): a hint for the early verdict.
 export const ALL_GONE_AFTER_H = 32;
 // Past this, with nothing found in the sample, the rest isn't checked one
-// by one: none of the 71 VODs we measured that ended more than 32 hours
-// ago had any original left. A part that is played is still checked then.
+// by one: past that age, a VOD has all of its sound left or none of it (28 of
+// 28 in the 2026-12-12 log). A part that is played is still checked then.
 export const SKIP_REST_AFTER_H = 36;
 
 // Keeps a Set or Map of per-VOD notes from growing for ever (a long session
