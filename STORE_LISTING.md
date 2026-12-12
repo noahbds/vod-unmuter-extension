@@ -200,6 +200,21 @@ Why some code looks unusual:
 - No remote code, no eval, no analytics. Data stays in the browser (see the privacy policy).
 ```
 
+### Release notes for version 2.1.3
+
+```
+Auto-save:
+• Saves the parts Twitch mutes later. Twitch can mute a VOD in several steps, sometimes hours apart, and auto-save stopped after the first one. It now saves the new parts too, also for VODs of the last 7 days it had already finished, when Twitch still has their sound.
+• Newly muted parts no longer wait up to an hour when Twitch announces them before they show up in the VOD: auto-save looks again 2 minutes later.
+```
+
+### Release notes for version 2.1.2
+
+```
+Auto-save:
+• Saving right after a stream ends works again with many channels. With 16 or more recent VODs (easy with "Channels I follow"), Twitch refused the request, and those VODs were saved later than they should.
+```
+
 ### Release notes for version 2.1.1
 
 ```
