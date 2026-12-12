@@ -17,7 +17,7 @@
 //       d. the muted file, so playback never breaks.
 //  3. In the background it checks every muted segment so the on-screen UI
 //     (ui.js) can show how many were unmuted, via a BroadcastChannel.
-//  4. Twitch deletes the originals about a day after a stream ends. While they
+//  4. Twitch deletes the originals, minutes to weeks after a stream. While they
 //     still exist, the hook saves just their sound (about 200 KB per 10 s) in
 //     the browser's storage for twitch.tv (IndexedDB, through a storage
 //     worker: src/store/), so the VOD stays unmuted after Twitch deletes them.

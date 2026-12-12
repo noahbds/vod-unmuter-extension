@@ -11,6 +11,7 @@ import { FORMATS } from '../storage/records.js';
 // Binary fields of a record are written as { $bin: [offset, length] }.
 const BACKUP_MAGIC = 'VODUNMUTER-BACKUP\n';
 const BACKUP_FORMAT = 1;
+const BATCH = 40; // parts read or written at a time
 const AUDIO_KEY_RE = /^([A-Za-z0-9_-]+)\|(\d+)$/;
 
 export async function exportSaved(vodKeys, extra) {
@@ -21,25 +22,34 @@ export async function exportSaved(vodKeys, extra) {
   const blobs = [];
   let offset = 0;
   for (const v of vods) {
-    const { keys, values } = (await idb('audio', 'readonly', (audio, out) => {
+    const keys = (await idb('audio', 'readonly', (audio, out) => {
       const k = audio.getAllKeys(audioRange(v.vod));
-      const r = audio.getAll(audioRange(v.vod));
-      r.onsuccess = () => { out.value = { keys: k.result, values: r.result }; };
-    })) || { keys: [], values: [] };
-    const parts = [];
-    keys.forEach((key, i) => {
-      const rec = {};
-      for (const [name, value] of Object.entries(values[i] || {})) {
-        if (value instanceof Uint8Array || value instanceof ArrayBuffer) {
-          const bytes = value instanceof Uint8Array ? value : new Uint8Array(value);
-          rec[name] = { $bin: [offset, bytes.byteLength] };
-          parts.push(bytes);
-          offset += bytes.byteLength;
-        } else rec[name] = value;
-      }
-      header.audio.push({ key, rec });
-    });
-    blobs.push(new Blob(parts)); // one VOD at a time, so the browser can keep it on disk
+      k.onsuccess = () => { out.value = k.result; };
+    })) || [];
+    // A few parts at a time, each batch its own Blob: the browser can keep
+    // those on disk, so a big VOD's sound is never all in memory.
+    for (let i = 0; i < keys.length; i += BATCH) {
+      const batch = keys.slice(i, i + BATCH);
+      const values = (await idb('audio', 'readonly', (audio, out) => {
+        out.value = [];
+        batch.forEach((key, n) => { const r = audio.get(key); r.onsuccess = () => { out.value[n] = r.result; }; });
+      })) || [];
+      const parts = [];
+      batch.forEach((key, n) => {
+        if (!values[n]) return; // deleted meanwhile
+        const rec = {};
+        for (const [name, value] of Object.entries(values[n])) {
+          if (value instanceof Uint8Array || value instanceof ArrayBuffer) {
+            const bytes = value instanceof Uint8Array ? value : new Uint8Array(value);
+            rec[name] = { $bin: [offset, bytes.byteLength] };
+            parts.push(bytes);
+            offset += bytes.byteLength;
+          } else rec[name] = value;
+        }
+        header.audio.push({ key, rec });
+      });
+      blobs.push(new Blob(parts));
+    }
   }
   const head = new TextEncoder().encode(JSON.stringify(header));
   const len = new Uint8Array(4);
@@ -68,7 +78,6 @@ export async function importSaved(file, onProgress) {
   const vodMeta = new Map(head.vods.filter((v) => v && typeof v.vod === 'string').map((v) => [v.vod, v]));
   const result = { vods: new Set(), added: 0, skipped: 0, bytes: 0 };
   let hitQuota = false;
-  const BATCH = 40;
   for (let i = 0; i < head.audio.length; i += BATCH) {
     // Read the bytes first: an IndexedDB transaction can't wait for file reads.
     const batch = [];

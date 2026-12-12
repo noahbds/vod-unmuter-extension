@@ -3,7 +3,7 @@
 // Auto-save: every 20 minutes, look at the channels in the popup's auto-save
 // list (and, with "Channels I follow" on, the channels the viewer follows:
 // followed.js). For each VOD that is live or ended less than 7 days ago
-// (Twitch deletes the originals within about a day, but sometimes keeps
+// (Twitch deletes the originals, often within a day, but sometimes keeps
 // "-unmuted" backups longer: twitch-vods.js), ask a twitch.tv tab to
 // save its muted parts: an open one, or our own background one
 // (twitch.tv/robots.txt, shown as a VOD Unmuter page: ui/work-page.js), closed
@@ -25,11 +25,11 @@ import { DEFAULTS } from '../common/settings.js';
 import { api, log, session, updateState } from './state.js';
 import { findWork } from './twitch-vods.js';
 import { endWatchTick, WATCH_ALARM, WATCH_EVERY_MINUTES } from './end-watch.js';
-import { closeOwnTabAfter, closeOwnTabIfIdle, closeOwnTabLater, closeStrayWorkTabs, isTabStillBusy, onCloseAlarm, pickTab, sendTo, tabClosed } from './tabs.js';
+import { closeOwnTabAfter, closeOwnTabIfIdle, closeOwnTabLater, closeStrayWorkTabs, isTabStillBusy, noteCompressing, onCloseAlarm, pickTab, sendTo, tabClosed } from './tabs.js';
 import { recordResult, refreshBadge } from './results.js';
 import { askTwitchTab } from './menu-relay.js';
 import { autoList, currentAutoList, followedIsStale, followedNeedsTab, getFollowed, refreshFollowed } from './followed.js';
-import { VU_AUTOSAVE, VU_AUTOSAVE_DONE, VU_AUTOSAVE_FINISHED, VU_AUTO_CHECK_NOW, VU_MENU } from '../common/protocol.js';
+import { VU_AUTOSAVE, VU_AUTOSAVE_COMPRESSED, VU_AUTOSAVE_DONE, VU_AUTOSAVE_FINISHED, VU_AUTO_CHECK_NOW, VU_MENU } from '../common/protocol.js';
 
 const ALARM = 'vu-autosave';
 const EVERY_MINUTES = 20;
@@ -216,7 +216,8 @@ api.runtime.onStartup.addListener(refreshBadge);
 // forgotten with the session, nothing will use it.
 api.runtime.onStartup.addListener(() => { closeStrayWorkTabs().catch(() => {}); });
 
-async function finished(sender) {
+async function finished(sender, compressing) {
+  if (compressing && sender && sender.tab) await noteCompressing(sender.tab.id, BUSY_MINUTES);
   const { autoQueued } = await session.get({ autoQueued: false });
   await session.set({ autoBusyUntil: 0, autoQueued: false, autoTab: null });
   if (autoQueued) {
@@ -226,15 +227,26 @@ async function finished(sender) {
   }
   const { ownTab } = await session.get({ ownTab: null });
   const ours = !!(sender && sender.tab && sender.tab.id === ownTab);
-  log('info', `auto-save run finished${ours ? '; closing the background tab' : ''}`);
+  log('info', `auto-save run finished${compressing ? ': what it saved is made smaller now' : ours ? '; closing the background tab' : ''}`);
+  if (compressing) return; // compressed() closes our tab
   if (ours) closeOwnTabLater(3); // its page says "All done" for a moment
+  else await closeOwnTabIfIdle();
+}
+
+// What the last run saved is as small as it gets: our tab can close (unless
+// a new run is going in it: closeOwnTab looks).
+async function compressed(sender) {
+  await noteCompressing(null);
+  const { ownTab } = await session.get({ ownTab: null });
+  if (sender && sender.tab && sender.tab.id === ownTab) closeOwnTabLater(3); // its page says "All done" for a moment
   else await closeOwnTabIfIdle();
 }
 
 api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg) return undefined;
   if (msg.vu === VU_AUTOSAVE_DONE) { recordResult(msg.result); return undefined; }
-  if (msg.vu === VU_AUTOSAVE_FINISHED) { finished(sender); return undefined; }
+  if (msg.vu === VU_AUTOSAVE_FINISHED) { finished(sender, !!msg.compressing); return undefined; }
+  if (msg.vu === VU_AUTOSAVE_COMPRESSED) { compressed(sender); return undefined; }
   if (msg.vu === VU_AUTO_CHECK_NOW) { check(true).then(sendResponse); return true; }
   // The popup: saved audio (it lives in twitch.tv's storage: a Twitch tab answers).
   if (msg.vu === VU_MENU && msg.request) { askTwitchTab(msg.request, msg.open !== false).then(sendResponse); return true; }

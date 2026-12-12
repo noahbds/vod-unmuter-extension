@@ -1,7 +1,7 @@
 // Page only (src/page/): never part of the player worker's copy of the hook.
 
 import {
-  ACTION_AUTOSAVE, ACTION_COMPRESS, ACTION_DELETE, ACTION_DIAG, ACTION_FOLLOWS, ACTION_LIST, ACTION_PIN, CHANNEL,
+  ACTION_AUTOCOMPRESS, ACTION_AUTOSAVE, ACTION_COMPRESS, ACTION_DELETE, ACTION_DIAG, ACTION_FOLLOWS, ACTION_LIST, ACTION_PIN, CHANNEL,
   fromBridge, PAGE_GET_SETTINGS, PAGE_STORAGE_REPLY, postToBridge, WORK_EVENT,
 } from '../common/protocol.js';
 import { callStore } from '../storage/client.js';
@@ -41,6 +41,10 @@ export function startPageBridge() {
       const result = auto ? await auto.save(request.vodId, request.meta || request.title) : { vodId: request.vodId, ok: false, error: 'unavailable' };
       work(Object.assign({ type: 'done', result }, about));
       return result;
+    }
+    if (request.action === ACTION_AUTOCOMPRESS) {
+      const auto = window.__vodUnmuterAuto;
+      return { freed: auto ? await auto.compress((p) => work(Object.assign({ type: 'compressing' }, p))) : 0 };
     }
     if (request.action === ACTION_FOLLOWS) {
       const auto = window.__vodUnmuterAuto;

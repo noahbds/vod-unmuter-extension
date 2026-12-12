@@ -6,13 +6,14 @@
 import { fileLabel, fmtTime, isBehind, isMiss, jobName, notAhead, partName, POSITION_WAIT_MS, prettyQuality, SAVE_PARALLEL, stretches } from '../shared/constants.js';
 import { handOff, known, saveMode, savingOn, settings } from '../shared/state.js';
 import { log } from '../shared/logger.js';
+import { readBody } from '../shared/timed-fetch.js';
 import { extractAudio } from '../media/transport-stream.js';
 import { concat, packetsToAdts, splitAdts } from '../media/adts-muxer.js';
 import { KBPS } from '../media/aac-config.js';
 import { aacSupported } from '../media/aac-support.js';
 import { markMissing } from '../storage/gone-cache.js';
 import { deleteSavedSegments, saveRecord } from '../storage/saved-audio.js';
-import { fetchPatient, noteSmallerAnswer, noteSmallerSkip, renditionExt, saveDirs, saveLimited, saveOrder, smallerFirst, urlFor } from './probe-resolver.js';
+import { backupFirst, downloadPatient, expectedBytes, noteFileBytes, noteSmallerAnswer, noteSmallerSkip, renditionExt, saveBytes, saveDirs, saveLimited, saveOrder, smallerFirst, urlFor } from './probe-resolver.js';
 import { isCurrent, jobOf, jobs } from './recovery-state.js';
 import { scheduleResult, sendResult } from './ui-report.js';
 import { noteVodTotals, recheckSaved } from './scan-scheduler.js';
@@ -94,9 +95,8 @@ async function fetchNeighbor(job, num, side, query = '') {
   for (const dir of saveDirs(job)) {
     try {
       const ext = await renditionExt(job, dir);
-      const r = await fetchPatient(saveLimited, job.vodBase + dir + '/' + other + ext + query);
-      if (!r || !r.ok) continue;
-      const bytes = new Uint8Array(await r.arrayBuffer());
+      const { bytes } = await downloadPatient(saveLimited, job.vodBase + dir + '/' + other + ext + query);
+      if (!bytes) continue;
       let frames = null;
       if (ext === '.mp4') {
         const got = await mp4Frames(job, bytes, dir);
@@ -181,12 +181,17 @@ function takeFromCheck(url, response) {
   // (Of the same kind as the check's file: its "-unmuted" backup when
   // that's what the check found.)
   const sfx = m[3] ? '-unmuted.ts' : '.ts';
-  if (smallerFirst(seg, m[1], undefined, (d) => urlFor(seg, d + '/' + sfx), true, sfx).length) return false;
+  const smaller = smallerFirst(seg, m[1], undefined, (d) => urlFor(seg, d + '/' + sfx), true, sfx);
+  if (backupFirst(seg, m[1], sfx, undefined, true) && known.get(urlFor(seg, 'audio_only/-unmuted.ts')) !== false) smaller.unshift('audio_only/-unmuted.ts');
+  if (smaller.length) return false;
   let done;
   handing.set(num, new Promise((resolve) => { done = resolve; }));
   const taken = saveLimited.tryRun(async () => {
+    const giveBack = await saveBytes.take(Number(response.headers.get('content-length')) || expectedBytes(job, m[1]));
     try {
-      await saveFromBytes(seg, new Uint8Array(await response.arrayBuffer()), m[1], m[4] === 'mp4');
+      const body = await readBody(response);
+      noteFileBytes(job, m[1], body.length);
+      await saveFromBytes(seg, body, m[1], m[4] === 'mp4');
       if (job.saved.has(num)) {
         const q = prettyQuality(m[1]);
         job.fromCheck = job.fromCheck || {};
@@ -194,7 +199,7 @@ function takeFromCheck(url, response) {
       }
     } catch (e) {
       log('debug', `${jobName(job)}: saving ${partName(seg)} from the check's download failed, saving will download it again`, e);
-    } finally { handing.delete(num); done(); }
+    } finally { giveBack(); handing.delete(num); done(); }
   });
   if (!taken) { handing.delete(num); done(); }
   return taken;
@@ -232,7 +237,7 @@ export async function maybeSaveAll(job) {
   const todo = job.segs.filter((s) => s.source && s.source !== 'saved' && !job.saved.has(s.num) && !skip(s));
   // Nearest first, from where the player is.
   if (ahead && job.position !== undefined) todo.sort((a, b) => a.start - b.start);
-  if (!todo.length) { job.savedAll = true; compressJob(job); return; }
+  if (!todo.length) { job.savedAll = true; if (!job.auto) compressJob(job); return; }
   job.saving = true;
   sendResult(job);
   const dirs = saveDirs(job);
@@ -256,22 +261,28 @@ export async function maybeSaveAll(job) {
       const ext = await renditionExt(job, dir);
       const url = urlFor(seg, dir + '/' + sfx, ext);
       if (known.get(url) === false) { if (smaller) noteSmallerSkip(job, dir + '/' + sfx); continue; }
+      let noted = !smaller; // a smaller quality's try counts once it answered
+      const giveBack = await saveBytes.take(expectedBytes(job, dir));
       try {
-        const r = await fetchPatient(saveLimited, url, { cache: 'no-store' });
-        if (!r) { if (smaller) noteSmallerSkip(job, dir + '/' + sfx); throw new Error('network error, 3 tries'); }
+        const { r, bytes: body } = await downloadPatient(saveLimited, url, { cache: 'no-store' });
+        if (!r) throw new Error('network error, 3 tries');
         if (smaller && (r.ok || isMiss(r.status))) {
+          noted = true;
           noteSmallerAnswer(job, dir + '/' + sfx, r.ok);
           if (r.ok) smallerHits[prettyQuality(dir)] = (smallerHits[prettyQuality(dir)] || 0) + 1;
           else smallerMisses++;
         }
         if (!r.ok) { if (isMiss(r.status)) markMissing(url, jobOf(url)); continue; }
         known.set(url, true);
-        const body = new Uint8Array(await r.arrayBuffer());
         downloaded += body.length;
+        noteFileBytes(job, dir, body.length);
         await saveFromBytes(seg, body, dir, ext === '.mp4');
         if (job.saved.has(seg.num)) from[prettyQuality(dir)] = (from[prettyQuality(dir)] || 0) + 1;
         return;
-      } catch (e) { log('debug', `${jobName(job)}: saving ${partName(seg)}: downloading the ${fileLabel(job, dir + '/' + sfx)} failed, trying the next file`, e); }
+      } catch (e) {
+        if (!noted) noteSmallerSkip(job, dir + '/' + sfx);
+        log('debug', `${jobName(job)}: saving ${partName(seg)}: downloading the ${fileLabel(job, dir + '/' + sfx)} failed, trying the next file`, e);
+      } finally { giveBack(); }
     }
     if (!job.saved.has(seg.num)) failed.push(seg);
   })));
@@ -291,5 +302,5 @@ export async function maybeSaveAll(job) {
     job.savedAll = false;
     return maybeSaveAll(job);
   }
-  compressJob(job);
+  if (!job.auto) compressJob(job); // (auto-save: after the run, compressPending)
 }

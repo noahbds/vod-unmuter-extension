@@ -108,11 +108,16 @@ export async function closeOwnTabLater(delaySeconds) {
   await closeOwnTab();
 }
 
-// An auto-save run is going in our tab (and hasn't been given up on).
+// An auto-save run is going in our tab, or making what it saved smaller
+// (and hasn't been given up on).
 async function busyInOwnTab(ownTab) {
-  const { autoTab, autoBusyUntil } = await session.get({ autoTab: null, autoBusyUntil: 0 });
-  return autoTab === ownTab && autoBusyUntil > Date.now();
+  const { autoTab, autoBusyUntil, compressTab, compressUntil } = await session.get({ autoTab: null, autoBusyUntil: 0, compressTab: null, compressUntil: 0 });
+  return (autoTab === ownTab && autoBusyUntil > Date.now()) || (compressTab === ownTab && compressUntil > Date.now());
 }
+
+// A run ended, its tab still makes what it saved smaller (`tabId`), or that
+// is done (null). A new run can start meanwhile, in the same tab or not.
+export const noteCompressing = (tabId, minutes = 0) => session.set({ compressTab: tabId, compressUntil: tabId === null ? 0 : Date.now() + minutes * 6e4 });
 
 async function closeOwnTab() {
   const { ownTab } = await session.get({ ownTab: null });
@@ -155,8 +160,9 @@ export function onCloseAlarm(alarm) {
 // auto-save that was running in it (ours, or a Twitch tab of the viewer's).
 // True when an auto-save was running there.
 export async function tabClosed(tabId) {
-  const { ownTab, autoTab } = await session.get({ ownTab: null, autoTab: null });
+  const { ownTab, autoTab, compressTab } = await session.get({ ownTab: null, autoTab: null, compressTab: null });
   if (tabId === ownTab) await session.set({ ownTab: null });
+  if (tabId === compressTab) await noteCompressing(null); // the next run compresses the rest
   if (tabId !== autoTab) return false;
   await session.set({ autoTab: null, autoBusyUntil: 0 });
   return true;

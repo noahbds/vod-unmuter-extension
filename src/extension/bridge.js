@@ -10,9 +10,9 @@ import { cleanSettings, DEFAULTS } from '../common/settings.js';
 import { BADGE_CSS, WHERE_CSS } from '../common/log-style.js';
 import { isTwitchLogin } from '../common/twitch.js';
 import {
-  ACTION_AUTOSAVE, ACTION_COMPRESS, ACTION_DIAG, ACTION_FOLLOWS, fromPage, PAGE_ADD_AUTO_CHANNEL, PAGE_APPLY_BACKUP_SETTINGS,
+  ACTION_AUTOCOMPRESS, ACTION_AUTOSAVE, ACTION_COMPRESS, ACTION_DIAG, ACTION_FOLLOWS, fromPage, PAGE_ADD_AUTO_CHANNEL, PAGE_APPLY_BACKUP_SETTINGS,
   PAGE_GET_SETTINGS, PAGE_SAVED_LIST, PAGE_STORAGE_REPLY, postToPage, VU_AUTO_CHECK_NOW, VU_AUTO_PING, VU_AUTOSAVE,
-  VU_AUTOSAVE_DONE, VU_AUTOSAVE_FINISHED, VU_STORAGE,
+  VU_AUTOSAVE_COMPRESSED, VU_AUTOSAVE_DONE, VU_AUTOSAVE_FINISHED, VU_STORAGE,
 } from '../common/protocol.js';
 
 const api = globalThis.browser || globalThis.chrome;
@@ -96,6 +96,7 @@ function askPage(request, timeoutMs) {
 }
 
 let autoBusy = false;
+let compressing = 0; // runs whose parts are being made smaller
 function onExtensionMessage(msg, sender, sendResponse) {
   if (!msg) return undefined;
 
@@ -142,9 +143,17 @@ function onExtensionMessage(msg, sender, sendResponse) {
         }
       };
       await Promise.all(Array.from({ length: Math.min(AUTOSAVE_AT_ONCE, ids.length) }, worker));
+      // Everything is saved: the next run may start now, while this one's
+      // parts are made smaller (that has no deadline, saving does). Our own
+      // tab stays open until it's done (tabs.js).
       autoBusy = false;
+      compressing++; // (before the message: an earlier run's end must not close the tab)
+      try { await api.runtime.sendMessage({ vu: VU_AUTOSAVE_FINISHED, compressing: true }); } catch (e) { /* ignore */ }
+      await askPage({ action: ACTION_AUTOCOMPRESS }, 30 * 60 * 1000);
+      compressing--;
+      if (autoBusy || compressing) return; // another run started meanwhile: it ends this way too
       postToPage(window, { work: { type: 'finished' } });
-      try { await api.runtime.sendMessage({ vu: VU_AUTOSAVE_FINISHED }); } catch (e) { /* ignore */ }
+      try { await api.runtime.sendMessage({ vu: VU_AUTOSAVE_COMPRESSED }); } catch (e) { /* ignore */ }
     })();
     return undefined;
   }
