@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.1.3 (unreleased)
+## 2.1.3 (2026-12-12)
 
 - **Fixed: parts Twitch muted later were never saved.** Twitch can mute a
   VOD in several steps, sometimes hours apart (one had 24 minutes muted when
