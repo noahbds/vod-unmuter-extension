@@ -111,6 +111,7 @@ const ACTS = {
   benchmark: (d) => startTool('benchmark', {}, (progress) => callStore('devBenchmark', [KBPS[settings.saveQuality] || 96, Math.min(200, Number(d.parts) || 60)], progress)),
   health: (d) => startTool('storage check', {}, (progress) => callStore('devHealth', [!!d.deep], progress)),
   tool: async (d) => ({ tool: await callStore('devToolGet', [String(d.id)]) }),
+  answers: async (d) => ({ answers: (await callStore('devAnswers', [[].concat(d.ids || []).slice(0, 20)])) || {} }),
   tools: async () => ({ tools: await callStore('devToolList') }),
 };
 

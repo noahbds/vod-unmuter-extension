@@ -6,7 +6,7 @@
 import { ALL_GONE_AFTER_H, parseVodKey, PLAYING_MS, prettyQuality } from '../shared/constants.js';
 import { INSTANCE, post, settings } from '../shared/state.js';
 import { aacSupported } from '../media/aac-support.js';
-import { allDirs } from './probe-resolver.js';
+import { checkedDirs } from './probe-resolver.js';
 import { isCurrent } from './recovery-state.js';
 
 // Where a segment's audio comes from, for the UI:
@@ -98,7 +98,7 @@ export function sendResult(job, checking) {
       skipped: job.skipped || 0, unknown,
       reasons: job.segs.reduce((m, x) => { const r = reasonOf(x); m[r] = (m[r] || 0) + 1; return m; }, {}),
       mp4: !!job.mp4,
-      checkedQualities: allDirs(job).concat(allDirs(job).includes('audio_only') ? [] : ['audio_only']).map(prettyQuality),
+      checkedQualities: checkedDirs(job).concat(checkedDirs(job).includes('audio_only') ? [] : ['audio_only']).map(prettyQuality),
       channel: job.channel || parseVodKey(job.vodKey).channel, endedAt: job.endedAt || null, sampleSize: job.sample ? job.sample.size : 0,
       ranges: buildRanges(job.segs),
       save: {

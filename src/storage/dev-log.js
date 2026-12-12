@@ -6,6 +6,7 @@
 // version (channel-handler.js calls devSink.flush then): then sent, or
 // dropped and nothing more is held. No timer runs while waiting.
 
+import { BUILD } from '../common/build.js';
 import { scope } from '../shared/scope.js';
 import { devSink, settings } from '../shared/state.js';
 import { callStore } from './client.js';
@@ -27,7 +28,7 @@ function flush() {
   const lines = queue;
   queue = [];
   if (!settings.dev) return;
-  for (const l of lines) l.ver = settings.version;
+  for (const l of lines) l.ver = BUILD || settings.version; // (the page's own code, not the extension's: an update leaves open tabs as they are)
   callStore('devLogAdd', [lines]).catch(() => {});
 }
 

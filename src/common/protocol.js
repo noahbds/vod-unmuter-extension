@@ -61,6 +61,7 @@ export const ACTION_DIAG = 'diag';
 export const ACTION_AUTOSAVE = 'autosave';
 export const ACTION_AUTOCOMPRESS = 'autocompress';
 export const ACTION_FOLLOWS = 'follows';
+export const ACTION_BUILD = 'build'; // which build the page's code is from (common/build.js)
 // Dev version only (popup/dev.html): the persistent log and every saved
 // VOD's check history; clearing the log.
 export const ACTION_DEVLOG = 'devlog';

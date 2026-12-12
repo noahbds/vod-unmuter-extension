@@ -13,7 +13,7 @@
 // memory, never stored) and reused then.
 
 import { scope } from '../shared/scope.js';
-import { IS_PAGE, realFetch } from '../shared/state.js';
+import { devHooks, IS_PAGE, realFetch } from '../shared/state.js';
 import { log } from '../shared/logger.js';
 import { CLIENT_ID } from '../common/twitch.js';
 import { twitchLogin } from './twitch-login.js';
@@ -55,7 +55,9 @@ const FOLLOWS_PAGES = 20; // 2,000 channels
 async function askTwitch(token, body) {
   const once = async (extra) => {
     const headers = Object.assign({ 'Client-ID': CLIENT_ID, Authorization: 'OAuth ' + token }, extra || {});
+    const sentAt = Date.now();
     const r = await realFetch.call(scope, 'https://gql.twitch.tv/gql', { method: 'POST', headers, body: JSON.stringify(body) });
+    if (devHooks.answer) devHooks.answer('https://gql.twitch.tv/gql', r, sentAt, JSON.stringify(body));
     if (!r.ok) throw new Error('Twitch answered ' + r.status);
     return r.json();
   };

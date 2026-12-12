@@ -1,7 +1,7 @@
-// Dev page: the Overview, Auto-save runs, Channels, Storage, Tools and
-// Compare tabs. (Log and Trace: dev-lines.js. VODs: dev-vods.js.)
+// Dev page: the Overview, Channels, Storage, Tools and
+// Compare tabs. (Log and Trace: dev-lines.js. VODs: dev-vods.js. Auto-save runs: dev-runs.js.)
 import { api } from './shared.js';
-import { channels, findings, KEEPS, RULES, runsOf, totals } from '../src/dev/findings.js';
+import { channels, findings, KEEPS, RULES, totals } from '../src/dev/findings.js';
 import { badge, bars, card, el, link, muted, num, qualityName, size, span, table, vodName, when } from './dev-ui.js';
 import { runTool } from './dev-data.js';
 
@@ -48,45 +48,6 @@ export function overviewTab(app) {
   };
   draw();
   return { el: box, refresh: draw, live: true };
-}
-
-// ---- Auto-save runs
-const PHASES = [['other', 'Opening the VOD'], ['check', 'Checking'], ['save', 'Saving'], ['compress', 'Compressing']];
-export function runsTab(app) {
-  const box = el('div');
-  let routine = false;
-  const draw = () => {
-    const runs = runsOf(app.d).reverse();
-    const idle = (r) => r.isRun && !r.phases.length && !(r.work && r.work.length) && !(r.gap > 50 * 6e4) && !/skipped|error|^saving/.test(r.result || '');
-    const shown = runs.filter((r) => routine || !idle(r));
-    const toggle = el('input', { type: 'checkbox' });
-    toggle.checked = routine;
-    toggle.addEventListener('change', () => { routine = toggle.checked; draw(); });
-    box.replaceChildren(
-      el('div', { class: 'filters' }, el('label', null, toggle, ` Show also the ${num(runs.filter(idle).length)} run(s) with nothing to do`), el('span', { class: 'grow' }), el('span', { class: 'legend' }, PHASES.map(([k, t]) => el('span', null, el('i', { class: `sw ${k}` }), t)))),
-      shown.length ? el('div', { id: 'runs' }, shown.map((r) => run(app, r))) : muted('No auto-save run recorded yet.'));
-  };
-  draw();
-  return { el: box, refresh: draw, live: true };
-}
-function run(app, r) {
-  if (!r.isRun) return el('div', { class: 'marker' }, el('span', { class: 't' }, when(r.at)), ` ${r.kind}${r.reason ? `: ${r.reason}` : ''}`);
-  const start = r.phases.length ? Math.min(r.at, r.phases[0].start) : r.at, total = Math.max(1, r.end - start);
-  const going = r.work && r.work.length && !r.finishedAt && !r.closedAt && Date.now() - r.at < 30 * 6e4 && app.d.live;
-  const facts = [r.kind === 'alarm' ? 'every 20 min' : r.kind, r.ms != null ? `chosen in ${span(r.ms)}` : '', r.ver ? `version ${r.ver}` : ''].filter(Boolean).join(' · ');
-  return el('div', { class: 'run' + (r.gap > 50 * 6e4 ? ' aftergap' : '') },
-    r.gap > 50 * 6e4 ? el('div', { class: 'gap' }, `Nothing ran for ${span(r.gap)} before this, from ${when(r.at - r.gap)}${(r.inGap || []).length ? ` (meanwhile: ${r.inGap.map((x) => `${x.kind} ${when(x.at)}`).join(', ')})` : ': computer asleep or off, or the browser closed'}`) : null,
-    el('div', { class: 'run-head' }, el('b', null, when(r.at)), el('span', null, r.result || (going ? 'running' : 'started')), el('span', { class: 'grow' }),
-      el('span', { class: 'muted' }, facts), r.phases.length || r.finishedAt ? el('b', null, going ? 'still running' : `took ${span(r.end - r.at)}`) : null),
-    r.phases.length ? el('div', { class: 'gantt' }, r.phases.map((p) => {
-      const parts = [['other', Math.max(0, p.ms - p.check - p.save - p.compress)], ['check', p.check], ['save', p.save], ['compress', p.compress]];
-      return [link(`${p.channel || ''} ${p.vodId || ''}`.trim(), () => app.openVod(p.vod), p.title),
-        el('span', { class: 'lane' }, el('i', { class: 'wait', style: `width:${(100 * (p.start - start)) / total}%` }), parts.filter(([, ms]) => ms > 0).map(([k, ms]) => el('i', { class: `sw ${k}`, style: `width:${(100 * ms) / total}%`, title: `${PHASES.find((x) => x[0] === k)[1]}: ${span(ms)}` }))),
-        el('span', { class: 'num' }, p.ok ? `${p.restorable ? `${p.saved || 0}/${p.restorable} saved` : p.muted ? `all ${p.muted} deleted` : 'nothing muted'}, ${span(p.ms)}` : `failed: ${p.error}`)];
-    }), r.compressedAt - r.finishedAt > 1000 ? [el('span', null, 'Then, all VODs'), el('span', { class: 'lane' }, el('i', { class: 'wait', style: `width:${(100 * Math.max(0, r.finishedAt - start)) / total}%` }), el('i', { class: 'sw compress', style: `width:${(100 * (r.compressedAt - r.finishedAt)) / total}%`, title: `Compressing: ${span(r.compressedAt - r.finishedAt)}` })), el('span', { class: 'num' }, `compressed in ${span(r.compressedAt - r.finishedAt)}`)] : null) : null,
-    r.settings || r.selection ? el('details', null, el('summary', null, [r.selection ? `Why each of ${r.selection.length} recent VODs was taken or left` : '', r.settings ? 'settings used' : ''].filter(Boolean).join(', ')),
-      r.selection ? table([['Channel', (x) => x.channel], ['VOD', (x) => x.vodId], ['Ended', (x) => (x.live ? 'live' : when(Date.parse(x.endedAt)))], ['Muted', (x) => (x.muted == null ? '?' : `${x.muted} s`), 'num'], ['Decision', (x) => (/^to save/.test(x.why) ? el('b', null, x.why) : x.why)]], r.selection.slice().sort((a, b) => /^to save/.test(b.why) - /^to save/.test(a.why))) : null,
-      r.settings ? el('pre', null, JSON.stringify(r.settings, null, 1)) : null) : null);
 }
 
 // ---- Channels

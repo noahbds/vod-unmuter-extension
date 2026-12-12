@@ -112,7 +112,7 @@ bindChannelForm({
 $('checkNow').addEventListener('click', async () => {
   $('checkNow').disabled = true;
   $('checkNow').textContent = 'Checking…';
-  try { await api.runtime.sendMessage({ vu: VU_AUTO_CHECK_NOW }); } catch (e) { /* ignore */ }
+  try { await api.runtime.sendMessage({ vu: VU_AUTO_CHECK_NOW, all: true }); } catch (e) { /* ignore */ }
   $('checkNow').disabled = false;
   $('checkNow').textContent = 'Check now';
   renderChannels();

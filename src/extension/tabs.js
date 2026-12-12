@@ -6,7 +6,8 @@
 // own; it closes once nothing needs it.
 import { api, log, session } from './state.js';
 import { hasTwitchAccess } from '../common/access.js';
-import { VU_AUTO_PING } from '../common/protocol.js';
+import { BUILD } from '../common/build.js';
+import { ACTION_BUILD, VU_AUTO_PING, VU_STORAGE } from '../common/protocol.js';
 
 // "#vod-unmuter-work": the extension shows its own page there instead of
 // Twitch's robots.txt text.
@@ -25,11 +26,32 @@ async function waitForLoad(tabId) {
   return false;
 }
 
+// Does this tab's page run this build's code? Not when it was open before the
+// extension was updated (it keeps the code it loaded; Chrome doesn't even let
+// us reach it), or when the browser has put it to sleep. A page still loading
+// gets a few seconds.
+const ANSWER_MS = 5000;
+const LOADING_TRIES = 10;
+export async function runsThisBuild(tab) {
+  for (let i = 0; i < LOADING_TRIES; i++) {
+    let timer;
+    const asked = api.tabs.sendMessage(tab.id, { vu: VU_STORAGE, action: ACTION_BUILD }, { frameId: 0 }).catch(() => null);
+    const reply = await Promise.race([asked, new Promise((ok) => { timer = setTimeout(() => ok(null), ANSWER_MS); })]);
+    clearTimeout(timer);
+    if (reply) return reply.build === BUILD;
+    if (tab.status !== 'loading') return false;
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  return false;
+}
+
 // A Twitch tab to work in: { tab, opened } (`opened`: it's our own), or
 // { noAccess: true } (Firefox: the extension isn't allowed on twitch.tv, so
 // no page of it would answer), or null (none open, and `open` is false).
 // `front`: prefer the tab the user is looking at (the menu); otherwise one
 // they aren't (auto-save).
+// `current`: only one whose page runs this build's code (auto-save), or our
+// own; { oldPage: true } when the open ones don't and `open` is false.
 // `fresh`: not one that is already open (dev version: they run older code).
 // One at a time: two requests at once (the menu and an auto-save run) would
 // each open a tab, and only one would be remembered (the other stayed open).
@@ -43,7 +65,7 @@ function queued(fn) {
   return run;
 }
 
-async function pickTabNow({ open, front = false, fresh = false } = {}) {
+async function pickTabNow({ open, front = false, fresh = false, current = false } = {}) {
   if (!(await hasTwitchAccess(api))) return { noAccess: true };
   const own = await ownTabNow();
   if (own) return { tab: own, opened: true };
@@ -51,7 +73,11 @@ async function pickTabNow({ open, front = false, fresh = false } = {}) {
   const tabs = (await api.tabs.query({ url: TWITCH_TABS }).catch(() => [])).filter((t) => !isWorkTab(t));
   if (tabs.length && !fresh) {
     tabs.sort(front ? (a, b) => b.active - a.active : (a, b) => (a.active - b.active) || (a.audible - b.audible));
-    return { tab: tabs[0], opened: false };
+    const usable = current ? await Promise.all(tabs.map(runsThisBuild)) : [true];
+    const i = usable.indexOf(true);
+    if (i >= 0) return { tab: tabs[i], opened: false };
+    log('info', `${tabs.length} open Twitch tab(s) not used: they run older extension code until they are reloaded (or don't answer)`);
+    if (!open) return { oldPage: true };
   }
   if (!open) return null;
   const tab = await api.tabs.create({ url: WORK_URL, active: false }).catch(() => null);

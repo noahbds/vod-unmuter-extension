@@ -5,7 +5,7 @@
 // by follows.js.
 
 import { scope } from '../shared/scope.js';
-import { devSink, IS_PAGE } from '../shared/state.js';
+import { devHooks, devSink, IS_PAGE } from '../shared/state.js';
 import { readBody, timedFetch } from '../shared/timed-fetch.js';
 import { headersOf, log, msSince, trace } from '../shared/logger.js';
 import { gql } from '../common/twitch.js';
@@ -163,6 +163,7 @@ async function autoSave(vodId, meta) {
         note('TwitchNoSub worker', { patch: patchUrl, status: r ? r.status : null, error: r ? r.error : 'no answer (60 s)', ms: msSince(tn), isMaster: !!(r && r.text && r.text.includes('#EXT-X-STREAM-INF')) });
         if (r && r.status === 200 && r.text.includes('#EXT-X-STREAM-INF')) {
           master = r.text;
+          if (devHooks.answer) devHooks.answer(masterUrl, new Response(r.text), tn);
           viaTns = true;
           log('info', '@auto-save', `VOD ${vodId}: subscriber-only, opened with TwitchNoSub`);
         } else {
@@ -208,7 +209,7 @@ async function autoSave(vodId, meta) {
     out.vodKey = job.vodKey;
     out.mutedSeconds = job.segs.reduce((sum, s) => sum + s.duration, 0);
     // Parts saved so far, for our own tab's page (ui/work-page.js).
-    let compressing = false;
+    let compressing = false; // or how far it is: { done, total, … } (compressPending)
     const progress = () => {
       try {
         scope.dispatchEvent(new CustomEvent(WORK_EVENT, { detail: {
@@ -228,7 +229,7 @@ async function autoSave(vodId, meta) {
         compressing = true;
         progress();
         const tc = Date.now();
-        const freed = await compressPending({ also });
+        const freed = await compressPending({ also, onProgress: (p) => { compressing = p; } });
         compressing = false;
         note('compress (storage nearly full)', { ms: msSince(tc), freed });
         return freed;

@@ -7,7 +7,8 @@
 // The Dev page (popup/dev.html) reads it.
 //
 // A database of its own ("vod-unmuter-dev"), so the saved-audio database
-// keeps its schema. Version 2 (version 1 had only `lines`, without indexes):
+// keeps its schema. Version 3 (1 had only `lines`, without indexes; 2 no
+// `answers`):
 //   lines: auto-increment key -> { t, where, tab, level, text }, plus ver
 //          (the extension's version), run (the auto-save run), fault (a
 //          failure switch was on), and for traces (level 'trace') stage, vod
@@ -16,6 +17,9 @@
 //   stats: one summary per VOD (dev/aggregate.js), updated with each write.
 //          '#meta' says which version of the summaries these are
 //   tools: what the Dev page's tools found (benchmark, sound check, …)
+//   answers: the text of Twitch's playlists and API replies, { id, text },
+//          cleaned (dev/answers.js). Apart, so reading lines stays light: a
+//          line of stage 'answer' has the id in data.answer
 
 import { scope } from '../shared/scope.js';
 import { AGG, emptyStat, fold, foldAll, statKey } from '../dev/aggregate.js';
@@ -26,6 +30,7 @@ const META = '#meta';
 export const DEV_KEEP_LINES = 200000; // traces included: a 400-part VOD's check is a few thousand
 export const DEV_KEEP_DAYS = 7;
 const TOOLS_KEPT = 200;
+export const ANSWERS_KEPT = 300; // the newest
 const CHUNK = 8000; // lines read at once when a search has to read them all
 const LOG_LEVELS = ['debug', 'info', 'log', 'warn', 'error'];
 
@@ -33,14 +38,12 @@ let dbPromise = null;
 function openDevDb() {
   if (!dbPromise) {
     dbPromise = new Promise((resolve) => {
-      const req = scope.indexedDB.open(DEV_DB, 2);
+      const req = scope.indexedDB.open(DEV_DB, 3);
       req.onupgradeneeded = () => {
         const db = req.result;
         const lines = db.objectStoreNames.contains('lines') ? req.transaction.objectStore('lines') : db.createObjectStore('lines', { autoIncrement: true });
-        lines.createIndex('vod', 'vod');
-        lines.createIndex('level', 'level');
-        db.createObjectStore('stats', { keyPath: 'vod' });
-        db.createObjectStore('tools', { keyPath: 'id' });
+        for (const k of ['vod', 'level']) if (!lines.indexNames.contains(k)) lines.createIndex(k, k);
+        for (const [name, keyPath] of [['stats', 'vod'], ['tools', 'id'], ['answers', 'id']]) if (!db.objectStoreNames.contains(name)) db.createObjectStore(name, { keyPath });
       };
       req.onsuccess = () => {
         req.result.onversionchange = () => { req.result.close(); dbPromise = null; };
@@ -80,6 +83,13 @@ let added = 0;
 export async function devLogAdd(lines) {
   if (!Array.isArray(lines) || !lines.length) return 0;
   const rows = lines.map(rowOf);
+  const texts = [];
+  for (const r of rows) {
+    if (r.stage !== 'answer' || !r.data || typeof r.data.text !== 'string') continue;
+    const { text, ...data } = r.data;
+    texts.push({ id: String(data.answer), text });
+    r.data = data;
+  }
   const byKey = new Map();
   for (const r of rows) { const k = statKey(r); if (!byKey.has(k)) byKey.set(k, []); byKey.get(k).push(r); }
   await run(['lines', 'stats'], 'readwrite', (store, stats) => {
@@ -93,6 +103,13 @@ export async function devLogAdd(lines) {
       }
     };
   });
+  if (texts.length) {
+    await run('answers', 'readwrite', (answers) => {
+      for (const x of texts) answers.put(x);
+      const keys = answers.getAllKeys(); // (ids start with the time: in order)
+      keys.onsuccess = () => { for (const k of keys.result.slice(0, -ANSWERS_KEPT)) answers.delete(k); };
+    });
+  }
   added += lines.length;
   if (added >= 500) { added = 0; await devLogPrune(); }
   return lines.length;
@@ -266,5 +283,11 @@ export function devLogSize() {
   });
 }
 
-export const devLogClear = () => run(['lines', 'stats', 'tools'], 'readwrite', (store, stats, tools) => { store.clear(); stats.clear(); tools.clear(); stats.put({ vod: META, agg: AGG }); }).then(() => true);
+// The text of answers: { id: text } (those no longer kept are left out).
+export const devAnswers = (ids) => run('answers', 'readonly', (answers, out) => {
+  out.value = {};
+  for (const id of ids) { const r = answers.get(String(id)); r.onsuccess = () => { if (r.result) out.value[id] = r.result.text; }; }
+});
+
+export const devLogClear = () => run(['lines', 'stats', 'tools', 'answers'], 'readwrite', (store, stats, tools, answers) => { store.clear(); stats.clear(); tools.clear(); answers.clear(); stats.put({ vod: META, agg: AGG }); }).then(() => true);
 export const devToolDelete = (ids) => run('tools', 'readwrite', (tools) => { for (const id of ids) tools.delete(id); });

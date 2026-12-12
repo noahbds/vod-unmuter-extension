@@ -9,6 +9,7 @@
 //     tables/*.csv             VODs, parts, requests, runs, channels, checks: for a spreadsheet
 //     background/, page/       logs, runs, state, saved VODs, tools, summaries
 //     vods/<channel>_<date>_<id>/   one VOD: record, parts, timeline, traces by stage
+//     answers/*                Twitch's playlists and API replies, one file each
 //     other/<stage>.json       traces about no VOD in particular (e.g. the rate limiter)
 //
 // dev-import.js opens it again: keep both in step, and older formats readable.
@@ -105,7 +106,7 @@ export const csv = (cols, rows) => [cols.map(([t]) => cell(t)).join(','), ...row
 
 // d: { now, version, userAgent, bg (background lines, traces included),
 // runs, muteWatch (storage.local devMuteWatch), page: { lines, vods, requests } or null, pageError, traces (the
-// page's trace lines), and when known selections, autoState, settings, tools,
+// page's trace lines), answers ({ id: text } of the page's `answer` lines), and when known selections, autoState, settings, tools,
 // parts ({ vod: how each saved part is stored }) }. Returns [{ name, data }].
 export function exportFiles(d) {
   const root = `vod-unmuter-dev-${new Date(d.now).toISOString().slice(0, 16).replace(/[:T]/g, '-')}/`;
@@ -116,6 +117,23 @@ export function exportFiles(d) {
     for (const l of lines) { const k = l.stage || 'other'; if (!m.has(k)) m.set(k, []); m.get(k).push(entry(l)); }
     return m;
   };
+
+  // Twitch's answers: a file each, named in their trace's data.file.
+  const answerFiles = new Map();
+  const fileAnswer = (l) => {
+    const a = l.stage === 'answer' && l.data;
+    if (!a) return l;
+    const { text: own, ...data } = a;
+    const text = typeof own === 'string' ? own : d.answers && d.answers[a.answer];
+    if (typeof text !== 'string') return l;
+    if (!answerFiles.has(a.answer)) {
+      const name = `answers/${safe([stamp(l.t).slice(0, 19).replace(/[: ]/g, '-'), a.kind, a.vodId || (l.vod && l.vod.split('_').slice(1, -1).join('_')), l.q, a.answer.split('-')[1]].filter(Boolean).join('_'))}${text.startsWith('#EXTM3U') ? '.m3u8' : '.txt'}`;
+      answerFiles.set(a.answer, name);
+      add(name, text);
+    }
+    return Object.assign({}, l, { data: Object.assign(data, { file: answerFiles.get(a.answer) }) });
+  };
+  d = Object.assign({}, d, { bg: d.bg.map(fileAnswer), traces: (d.traces || []).map(fileAnswer) });
 
   const traces = (d.traces || []).slice().sort((a, b) => a.t - b.t);
   const vodKeys = [...new Set(traces.filter((l) => l.vod).map((l) => l.vod).concat(((d.page && d.page.vods) || []).filter((v) => v.dev && v.dev.checks && v.dev.checks.length).map((v) => v.vod)))];
@@ -249,6 +267,8 @@ vods/<VOD>/     one folder per VOD (<channel>_<day streamed>_<Twitch id>):
                 parts.json       each muted part: state, where its sound was found
                 saved-parts.json how each saved part is stored
                 test.vodtest     the VOD as a test file (no title, no channel)
+                answer.json      Twitch's playlists: status, headers, and which file
+                                 of answers/ has the text
                 playlist.json    master and quality playlists, how they were rewritten
                 check.json       each part's check: files asked, answers, verdict
                 request.json     each request to Twitch: URL (no query), status, headers, ms
@@ -259,6 +279,9 @@ vods/<VOD>/     one folder per VOD (<channel>_<day streamed>_<Twitch id>):
                 compress.json    AAC re-encoding: each stretch, encoder and time
                 auto-save.json   the page side of auto-save: token, playlists, timings
                 crash.json       uncaught errors of the extension
+answers/        what Twitch answered, as text: playlists (.m3u8) and API replies
+                (.txt: the VODs of your channels, the channels you follow, access).
+                Tokens, your address, country and account are replaced by "…"
 other/          traces about no VOD in particular (e.g. limit.json: rate limiting)
 summary.json    format, version, browser, and how many traces of each stage per VOD
 

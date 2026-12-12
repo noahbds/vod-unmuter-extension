@@ -3,7 +3,8 @@
 // records for debugging, live or from an export:
 //   dev-data.js    where it comes from (a Twitch tab's dev log, storage.local,
 //                  or an opened export)
-//   dev-tabs.js    Overview, Auto-save runs, Channels, Storage, Tools, Compare
+//   dev-runs.js    Auto-save runs
+//   dev-tabs.js    Overview, Channels, Storage, Tools, Compare
 //   dev-vods.js    the VODs, and one VOD's whole story
 //   dev-lines.js   Log and Trace
 //   dev-export.js / dev-import.js   everything as a ZIP, and back
@@ -13,8 +14,10 @@ import { devAsk, fromParts, loadLive } from './dev-data.js';
 import { exportFiles } from './dev-export.js';
 import { filesOf, readExport } from './dev-import.js';
 import { makeZip } from './zip.js';
+import { confirmBox } from './confirm.js';
 import { download, el, link, num, size, when } from './dev-ui.js';
-import { channelsTab, compareTab, FAULTS, overviewTab, runsTab, storageTab, toolsTab } from './dev-tabs.js';
+import { channelsTab, compareTab, FAULTS, overviewTab, storageTab, toolsTab } from './dev-tabs.js';
+import { runsTab, squeezed } from './dev-runs.js';
 import { logTab, traceTab } from './dev-lines.js';
 import { vodPage, vodsTab } from './dev-vods.js';
 import { vodList } from '../src/dev/findings.js';
@@ -172,12 +175,14 @@ $('export').addEventListener('click', async () => {
     await load(false); // the newest log, runs and saved VODs
     const d = sources[0];
     const traces = d.page ? await allTraces((n) => { b.textContent = `Reading… ${num(n)}`; }) : [];
+    b.textContent = 'Twitch\'s answers…';
+    const answers = d.page ? await d.answerTexts([...new Set(traces.filter((l) => l.stage === 'answer' && l.data && l.data.answer).map((l) => l.data.answer))]) : {};
     const parts = {};
     const saved = d.page ? d.vods.filter((v) => v.segments > 0) : [];
     for (const [i, v] of saved.entries()) { b.textContent = `Saved parts… ${i + 1}/${saved.length}`; try { parts[v.vod] = (await devAsk({ act: 'parts', vod: v.vod })).parts; } catch (e) { /* that VOD goes without */ } }
     b.textContent = 'Zipping…';
     await new Promise((r) => setTimeout(r, 30));
-    const files = exportFiles({ now: d.now, version: d.version, userAgent: d.userAgent, bg: d.bg, runs: d.runs, muteWatch: d.muteWatch, selections: d.selections, autoState: d.autoState, settings: d.settings, tools: d.tools, parts, page: d.page ? { lines: d.lines, vods: d.vods, requests: d.requests } : null, pageError: d.error, traces });
+    const files = exportFiles({ now: d.now, version: d.version, userAgent: d.userAgent, bg: d.bg.concat(d.answers).sort((a, b) => a.t - b.t), answers, runs: d.runs, muteWatch: d.muteWatch, selections: d.selections, autoState: d.autoState, settings: d.settings, tools: d.tools, parts, page: d.page ? { lines: d.lines, vods: d.vods, requests: d.requests } : null, pageError: d.error, traces });
     download(files[0].name.split('/')[0] + '.zip', await makeZip(files, new Date(d.now)), 'application/zip');
     show(shown.tab, shown.arg);
   } catch (e) {
@@ -191,8 +196,8 @@ $('export').addEventListener('click', async () => {
 
 $('refresh').addEventListener('click', () => load());
 $('clear').addEventListener('click', async () => {
-  if (!confirm('Empty the dev log (background, page, player, auto-save), the auto-save run history, the mute watch\'s timelines and what the tools found? Saved audio and the VODs\' check history stay.')) return;
-  await api.storage.local.set({ devBgLog: [], devRuns: [], devMuteWatch: {}, devSelections: [], devAlerts: {} });
+  if (!await confirmBox({ title: 'Clear the logs?', text: 'This empties the log, the traces, Twitch\'s answers, the auto-save run history, the mute watch\'s timelines and what the tools found. Saved audio and the VODs\' check history stay.', button: 'Clear logs' })) return;
+  await api.storage.local.set({ devBgLog: [], devAnswers: [], devRuns: [], devMuteWatch: {}, devSelections: [], devAlerts: {} });
   const r = await ask(ACTION_DEVLOG_CLEAR, null, true);
   await load();
   if (!r || r.error) { $('pageError').hidden = false; $('pageError').textContent = 'Only the background\'s part was emptied: the Twitch tab didn\'t answer.'; }
@@ -210,10 +215,11 @@ function liveBar(tabsNow, problem) {
     checks += t.checks.running; saves += t.saves.running; held += t.heldBytes;
     for (const j of t.jobs) if (j.auto || j.current) { const k = `${j.vod} ${j.q} ${t.instance}`; jobs.set(k, Object.assign({ where: t.where }, j)); }
   }
-  const doing = (j) => (j.compressing ? `compressing ${j.compressDone || 0}/${j.compressTotal || '?'}` : j.checked < j.muted && !j.finished ? `checking ${j.checked}/${j.muted}` : j.saving ? `saving ${j.saved}/${j.restorable}` : `${j.restorable}/${j.muted} restorable, ${j.saved} saved`);
+  const doing = (j) => (j.room ? 'waiting for room' : j.compressing ? `compressing ${j.compressDone || 0}/${j.compressTotal || '?'}` : j.checked < j.muted && !j.finished ? `checking ${j.checked}/${j.muted}` : j.saving ? `saving ${j.saved}/${j.restorable}` : `${j.restorable}/${j.muted} restorable, ${j.saved} saved`);
   const active = [...jobs.values()].filter((j) => j.auto || j.saving || j.compressing || j.checked < j.muted).concat([...jobs.values()].filter((j) => !(j.auto || j.saving || j.compressing || j.checked < j.muted))).slice(0, 6);
   $('livebar').hidden = false;
   $('livebar').replaceChildren(el('b', null, 'Now'), problem ? el('span', null, problem) : el('span', null, `${checks} check(s) and ${saves} download(s) running, ${size(held)} of 45 MB held`),
+    ...tabsNow.filter((t) => t.compress).slice(0, 1).map(({ compress: c }) => el('span', { class: 'job' }, link(`${(app.vodByKey.get(c.vod) || {}).channel || 'VOD'} (auto-save)`, () => app.openVod(c.vod)), ` ${squeezed(c)}`)),
     ...active.map((j) => el('span', { class: 'job' }, link(`${j.channel || (app.vodByKey.get(j.vod) || {}).channel || 'VOD'}${j.auto ? ' (auto-save)' : ''}`, () => app.openVod(j.vod)), ` ${doing(j)}`)));
 }
 async function poll() {
@@ -226,7 +232,12 @@ async function poll() {
     const first = !lastId;
     if (r.lines.length) lastId = r.lines[r.lines.length - 1].id;
     liveBar(r.tabs);
+    // (The runs' progress isn't in any line: drawn again while one goes on, and once after.)
+    const busy = r.tabs.some((t) => t.compress || t.jobs.some((j) => j.auto && !j.finished || j.saving));
+    const moving = busy || (app.live && app.live.busy);
+    app.live = { at: Date.now(), tabs: r.tabs, busy };
     if (!first && r.lines.length) addLines(r.lines, r.stats || []);
+    if (moving && shown.tab === 'runs' && app.d === sources[0]) shown.view.refresh();
   } catch (e) { wait = LIVE_RETRY_MS; liveBar([], /no Twitch tab/.test(e.message) ? 'No Twitch tab is open: nothing can run in one.' : `Nothing to show: ${e.message}.`); }
   polling = false;
   if (liveOn()) liveTimer = setTimeout(poll, wait);
@@ -243,7 +254,7 @@ $('live').addEventListener('change', () => { lastId = 0; $('livebar').hidden = !
 document.addEventListener('visibilitychange', poll);
 
 // The background's lines and runs show as they come.
-const FIELDS = { devBgLog: ['bg', []], devRuns: ['runs', []], devMuteWatch: ['muteWatch', {}], devSelections: ['selections', []], autoState: ['autoState', {}], devFaults: ['faults', null] };
+const FIELDS = { devBgLog: ['bg', []], devAnswers: ['answers', []], devRuns: ['runs', []], devMuteWatch: ['muteWatch', {}], devSelections: ['selections', []], autoState: ['autoState', {}], devFaults: ['faults', null] };
 let drawTimer = null;
 api.storage.onChanged.addListener((changes, area) => {
   const d = sources[0];

@@ -118,7 +118,8 @@ export async function storageTight(bytes) {
 }
 
 // Compresses the marked VODs (and `also`: a VOD key, marked or not), one at
-// a time. `onProgress({ done, total, vods })`: parts and VODs. A call during
+// a time. `onProgress({ done, total, vods, vod, vodDone, vodTotal })`: parts and
+// VODs, and the one it's at. A call during
 // another one runs after it. Resolves to the bytes freed.
 let pendingRun = Promise.resolve(0);
 export function compressPending({ also, onProgress } = {}) {
@@ -133,12 +134,12 @@ async function runPending(also, onProgress) {
   const started = Date.now();
   const total = list.reduce((n, v) => n + v.segments, 0);
   let before = 0, freed = 0, changed = 0;
-  const tell = (done) => { if (onProgress) onProgress({ done, total, vods: list.length }); };
-  tell(0);
+  const tell = (v, done) => { if (onProgress) onProgress({ done: before + done, total, vods: list.length, vod: v.vod, vodDone: done, vodTotal: v.segments }); };
   for (const v of list) {
     let res = null;
     const t0 = Date.now();
-    try { res = await callStore('compressVod', [v.vod, kbps, encoders()], (done) => tell(before + done)); } catch (e) { log('warn', `compressing saved VOD ${v.vod} failed, it stays lossless`, e); }
+    tell(v, 0);
+    try { res = await callStore('compressVod', [v.vod, kbps, encoders()], (done) => tell(v, done)); } catch (e) { log('warn', `compressing saved VOD ${v.vod} failed, it stays lossless`, e); }
     before += v.segments;
     if (!res) continue;
     trace('compress', { vodKey: v.vod }, `compressed ${res.changed} of ${v.segments} part(s), ${(res.freed / 1e6).toFixed(2)} MB freed in ${Date.now() - t0} ms`, { kbps, ms: Date.now() - t0, parts: v.segments, changed: res.changed, freedBytes: res.freed, count: res.count, encoder: res.encoder, encoders: res.encoders, stretches: res.stretches, quotaExceeded: !!res.quotaExceeded });

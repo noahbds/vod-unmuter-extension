@@ -95,6 +95,9 @@ const GAP_MINUTES = EVERY_MINUTES * 2.5;
 // for the current one too, since that one may have started before it.
 let running = null;
 let queued = null;
+// `force`: false, true ("check now": a channel was added), or 'all' (the
+// menu's "Check now" button: every older VOD too, twitch-vods.js).
+const stronger = (a, b) => (a === 'all' || b === 'all' ? 'all' : a || b);
 let queuedForce = false, queuedKind = 'asked'; // the queued run: forced if any of its askers was
 function check(force, kind = force ? 'asked' : 'alarm') {
   if (!running) {
@@ -102,7 +105,8 @@ function check(force, kind = force ? 'asked' : 'alarm') {
     return running;
   }
   if (!force && kind !== 'end-watch') return running;
-  if (force && !queuedForce) { queuedForce = true; queuedKind = kind; }
+  if (force && !queuedForce) queuedKind = kind;
+  if (force) queuedForce = stronger(queuedForce, force);
   if (!queuedForce) queuedKind = kind;
   if (!queued) {
     queued = running.catch(() => {}).then(() => {
@@ -155,7 +159,7 @@ async function checkRun(force, kind, runId) {
   const { autoBusyUntil } = await session.get({ autoBusyUntil: 0 });
   if (autoBusyUntil > Date.now()) {
     if (await isTabStillBusy()) {
-      if (force) await session.set({ autoQueued: true });
+      if (force) await session.set({ autoQueued: stronger((await session.get({ autoQueued: false })).autoQueued, force) });
       log('info', `auto-save: skipped, the previous run is still going (given up at ${new Date(autoBusyUntil).toLocaleTimeString()} if it never reports back)${force ? '; queued a follow-up check right after it finishes' : ''}`);
       return { ok: false, busy: true, queued: !!force };
     }
@@ -171,7 +175,8 @@ async function checkRun(force, kind, runId) {
   let followed = settings.autoFollowed ? await getFollowed() : null;
   let followedLater = false;
   if (followed && followedIsStale(followed, force)) {
-    picked = await pickTab({ open: settings.autoOpenTab && followedNeedsTab(followed, force) });
+    picked = await pickTab({ open: settings.autoOpenTab && followedNeedsTab(followed, force), current: true });
+    if (picked && picked.oldPage) picked = null; // (as if none were open)
     if (picked && !picked.noAccess) followed = await refreshFollowed(picked);
     else if (!picked && !followedNeedsTab(followed, force)) {
       followedLater = true;
@@ -216,11 +221,16 @@ async function checkRun(force, kind, runId) {
     return { ok: true, work: 0 };
   }
 
-  if (!picked) picked = await pickTab({ open: settings.autoOpenTab });
+  if (!picked) picked = await pickTab({ open: settings.autoOpenTab, current: true });
   if (picked && picked.noAccess) {
     log('warn', `auto-save: ${work.length} VOD(s) to save, waiting: the extension isn't allowed on twitch.tv (Firefox: open the menu and click Allow)`);
     await updateState((state) => { state.note = 'The extension isn\'t allowed on twitch.tv: click Allow at the top of this menu'; });
     return { ok: false, noAccess: true };
+  }
+  if (picked && picked.oldPage) {
+    log('info', `auto-save: ${work.length} VOD(s) to save, waiting: the open Twitch tabs need a reload, and "Open a Twitch tab if needed" is off in the menu`);
+    await updateState((state) => { state.note = 'Reload your Twitch tab: it was open before the extension was updated'; });
+    return { ok: false, noTab: true };
   }
   if (!picked) {
     log('info', `auto-save: ${work.length} VOD(s) to save, waiting: no www.twitch.tv tab is open and "Open a Twitch tab if needed" is off in the menu`);
@@ -278,13 +288,20 @@ api.runtime.onStartup.addListener(refreshBadge);
 // forgotten with the session, nothing will use it.
 api.runtime.onStartup.addListener(() => { closeStrayWorkTabs().catch(() => {}); });
 
+// A VOD is done: the run isn't stuck (a long one, with many older VODs, can
+// take more than BUSY_MINUTES in all).
+async function stillBusy() {
+  const { autoBusyUntil } = await session.get({ autoBusyUntil: 0 });
+  if (autoBusyUntil > Date.now()) await session.set({ autoBusyUntil: Date.now() + BUSY_MINUTES * 6e4 });
+}
+
 async function finished(sender, compressing) {
   if (compressing && sender && sender.tab) await noteCompressing(sender.tab.id, BUSY_MINUTES);
   const { autoQueued } = await session.get({ autoQueued: false });
   await session.set({ autoBusyUntil: 0, autoQueued: false, autoTab: null });
   if (autoQueued) {
     log('info', 'auto-save run finished; running the queued follow-up check now');
-    const res = await check(true);
+    const res = await check(autoQueued);
     if (res && res.work > 0) return;
   }
   const { ownTab } = await session.get({ ownTab: null });
@@ -310,11 +327,12 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     const { run, vodId, ok, error, muted, restorable, saved, bytes } = msg.result || {};
     devRunUpdate(run, (r) => { (r.vods || (r.vods = [])).push({ vodId, at: Date.now(), ok: !!ok, error, muted, restorable, saved, bytes }); });
     recordResult(msg.result);
+    stillBusy().catch(() => {});
     return undefined;
   }
   if (msg.vu === VU_AUTOSAVE_FINISHED) { devRunUpdate(msg.run, (r) => { r.finishedAt = Date.now(); }); finished(sender, !!msg.compressing); return undefined; }
   if (msg.vu === VU_AUTOSAVE_COMPRESSED) { devRunUpdate(msg.run, (r) => { r.compressedAt = Date.now(); }); compressed(sender); return undefined; }
-  if (msg.vu === VU_AUTO_CHECK_NOW) { check(true).then(sendResponse); return true; }
+  if (msg.vu === VU_AUTO_CHECK_NOW) { check(msg.all ? 'all' : true).then(sendResponse); return true; }
   // The popup: saved audio (it lives in twitch.tv's storage: a Twitch tab answers).
   if (msg.vu === VU_MENU && msg.request) { askTwitchTab(msg.request, msg.open !== false).then(sendResponse); return true; }
   return undefined;

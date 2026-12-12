@@ -3,6 +3,8 @@
 // fields, so every tab works on either:
 //   { name, live, now, version, vods, stats, lines (log lines), bg, runs,
 //     selections, muteWatch, autoState, tools, settings, error,
+//     answers (the background's API replies, as trace lines),
+//     answerTexts(ids) -> { id: text },
 //     query(filter) -> { lines (newest first), more, error } }
 import { api, ask } from './shared.js';
 import { matcher } from '../src/dev/signals.js';
@@ -16,20 +18,26 @@ export function bgLines(d, f) {
   const v = vodExact && d.vodByKey && d.vodByKey.get(vodExact);
   const ids = [vodExact, v && v.vodId].filter(Boolean);
   const match = matcher(rest);
-  return d.bg.filter((l) => match(l) && (!vodExact || ids.some((id) => JSON.stringify(l.data || l.text).includes(id))));
+  return d.bg.concat(d.answers || []).filter((l) => match(l) && (!vodExact || ids.some((id) => JSON.stringify(l.data || l.text).includes(id))));
 }
 const newest = (a, b) => b.t - a.t || (b.id || 0) - (a.id || 0);
 
 export async function loadLive() {
-  const local = await api.storage.local.get({ devBgLog: [], devRuns: [], devInstall: false, devMuteWatch: {}, devSelections: [], autoState: {}, devAlertsOff: false, devFaults: null });
+  const local = await api.storage.local.get({ devBgLog: [], devAnswers: [], devRuns: [], devInstall: false, devMuteWatch: {}, devSelections: [], autoState: {}, devAlertsOff: false, devFaults: null });
   const settings = await api.storage.sync.get(null).catch(() => ({}));
   const reply = await ask(ACTION_DEVLOG, { limit: 40000 }, true);
   const ok = reply && !reply.error && !reply.noTab && !reply.noAccess;
   const d = {
     name: 'This browser', live: true, now: Date.now(), version: api.runtime.getManifest().version, userAgent: navigator.userAgent, dev: !!local.devInstall, settings,
-    bg: local.devBgLog, runs: local.devRuns, muteWatch: local.devMuteWatch, selections: local.devSelections, autoState: local.autoState, alertsOff: local.devAlertsOff, faults: local.devFaults,
+    bg: local.devBgLog, answers: local.devAnswers, runs: local.devRuns, muteWatch: local.devMuteWatch, selections: local.devSelections, autoState: local.autoState, alertsOff: local.devAlertsOff, faults: local.devFaults,
     page: ok, lines: (ok && reply.lines) || [], vods: (ok && reply.vods) || [], stats: (ok && reply.stats) || [], tools: (ok && reply.tools) || [], requests: (ok && reply.requests) || {},
     error: ok ? '' : `The Twitch page's part (log, requests, saved VODs) couldn't be read: ${reply && reply.oldPage ? OLD_PAGE : reply && reply.noAccess ? 'the extension isn\'t allowed on twitch.tv' : reply && reply.noTab ? 'no Twitch tab' : 'the Twitch tab didn\'t answer'}. Only the background's part is shown.`,
+  };
+  // (A few at a time: a long VOD's playlist is 400 KB.)
+  d.answerTexts = async (ids) => {
+    const out = {};
+    for (let i = 0; i < ids.length; i += 10) Object.assign(out, (await devAsk({ act: 'answers', ids: ids.slice(i, i + 10) })).answers);
+    return out;
   };
   d.query = async (f) => {
     const r = await ask(ACTION_DEVTRACE, { filter: f }, true);
@@ -76,5 +84,6 @@ export function fromParts(x) {
     return { lines: bgLines(d, Object.assign({ traces: true }, f)).concat(out.slice(0, limit)).sort(newest).slice(0, limit), more: out.length > limit, error: '' };
   };
   d.traces = traces;
+  d.answerTexts = async () => ({}); // (each line has its own)
   return d;
 }

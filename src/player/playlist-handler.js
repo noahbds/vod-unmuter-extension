@@ -2,7 +2,7 @@
 
 import { scope } from '../shared/scope.js';
 import { capSize, HAS_MUTED_RE, jobName, MUTED_RE } from '../shared/constants.js';
-import { INSTANCE, IS_PAGE, mp4Dirs, ORIGIN, playlists, post, realFetch, renditions, RESTRICTED, segments, settings, vodIdsByBase } from '../shared/state.js';
+import { devHooks, INSTANCE, IS_PAGE, mp4Dirs, ORIGIN, playlists, post, realFetch, renditions, RESTRICTED, segments, settings, vodIdsByBase } from '../shared/state.js';
 import { log, shortUrl, trace, tracing } from '../shared/logger.js';
 import { ranges } from '../recovery/trace-info.js';
 import { currentJob, forgetCurrent, jobs, switchVod } from '../recovery/recovery-state.js';
@@ -229,8 +229,10 @@ export function rewritePlaylist(text, playlistUrl, auto, existing) {
 const restrictedNoted = new Set();
 const unmutedNoted = new Set(); // VOD folders already logged as "no muted parts"
 export async function handleOther(input, init, url) {
+  const sentAt = Date.now();
   const res = await realFetch.call(scope, input, init);
   if (!settings.enabled || !url || !/\.m3u8(\?|$)/.test(url)) return res;
+  if (devHooks.answer) devHooks.answer(url, res, sentAt);
   if (!res.ok) {
     // e.g. 403 for a sub-only VOD: another extension may answer instead.
     log('debug', `playlist request refused (${res.status}): ${url}`);

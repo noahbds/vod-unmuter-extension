@@ -224,7 +224,15 @@ export function runsOf(d) {
     const next = real.find((x) => x.at > r.at && !/^skipped/.test(x.result || ''));
     // Before 2.2.0's dev tools a VOD's traces didn't say which run they were in: by time.
     out.phases = (out.isRun ? (r.id ? byRun.get(r.id) || [] : /^saving/.test(r.result || '') ? byTime.filter((x) => x.start >= r.at && (!next || x.start < next.at)) : []) : []).sort((a, b) => a.start - b.start);
-    const ends = [r.compressedAt, r.finishedAt, ...out.phases.map((p) => p.t)].filter(Boolean);
+    // Compressed after the run (`after`): the VOD's first compression since.
+    if (r.finishedAt) {
+      const until = (r.compressedAt || r.finishedAt + 60 * 6e4) + 2000;
+      for (const p of out.phases) {
+        const c = p.ok && p.restorable && ((d.stats.find((s) => s.vod === p.vod) || {}).compress || []).find((x) => !x.run && x.t - x.ms >= r.finishedAt - 2000 && x.t <= until);
+        if (c) p.after = { start: c.t - c.ms, ms: c.ms, changed: c.changed, freed: c.freed || 0 };
+      }
+    }
+    const ends = [r.compressedAt, r.finishedAt, ...out.phases.map((p) => Math.max(p.t, p.after ? p.after.start + p.after.ms : 0))].filter(Boolean);
     out.end = ends.length ? Math.max(...ends) : r.at + (r.ms || 0);
     if (r.gap > GAP_MS && out.isRun) out.inGap = d.runs.slice(0, i).filter((x) => !isRun(x) && x.at > r.at - r.gap);
     out.selection = ((d.selections || []).find((x) => x.run && x.run === r.id) || {}).decisions;

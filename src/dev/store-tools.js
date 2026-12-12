@@ -258,7 +258,7 @@ const devParts = (vod) => idb('parts', 'readonly', (parts, out) => {
 const { saveRecord, putRecord, noteVodCheck } = storeApi;
 Object.assign(storeApi, {
   devLogAdd, devLogRead: devDb.devLogRead, devLogQuery: devDb.devLogQuery, devLogClear: devDb.devLogClear, devRequestCounts: devDb.devRequestCounts,
-  devStats: devDb.devStats, devToolPut: devDb.devToolPut, devToolGet: devDb.devToolGet, devToolList: devDb.devToolList,
+  devStats: devDb.devStats, devToolPut: devDb.devToolPut, devToolGet: devDb.devToolGet, devToolList: devDb.devToolList, devAnswers: devDb.devAnswers,
   devSetup: (s) => { setup = Object.assign({ on: false, faults: null }, s); return true; },
   devPart, devParts, devSoundCheck, devCompareSound, devBenchmark, devHealth,
   // "Browser storage full" (failure switch).

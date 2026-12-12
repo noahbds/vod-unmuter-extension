@@ -58,7 +58,8 @@ export const devSink = { add: null };
 // Dev version: what its tools change (src/dev/hook-tools.js, not in the
 // release build). `fetch`: stands between the extension's own downloads and
 // Twitch, for the failure switches.
-export const devHooks = { fetch: null };
+// `answer(url, response, sentAt, body)`: keeps a copy of Twitch's answer.
+export const devHooks = { fetch: null, answer: null };
 export const pending = new Map();     // file URL -> Promise<boolean>
 export const segments = new Map();    // rewritten segment URL -> muted segment record
 export const playlists = new Map();   // playlist URL -> { text, job }

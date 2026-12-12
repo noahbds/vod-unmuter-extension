@@ -8,7 +8,8 @@ import { devSelection, devTrace, hoursAgo, log } from './state.js';
 // "How long Twitch keeps the original audio"). So VODs up to a week
 // old are checked once (a VOD with nothing left costs a sample of 24 parts:
 // scan-scheduler.js), at most LATE_PER_RUN of them per run (the others wait
-// for later runs), so a first run doesn't check dozens at once.
+// for later runs), so a first run doesn't check dozens at once. The menu's
+// "Check now" button (`force` 'all') takes them all.
 const WINDOW_HOURS = 7 * 24;
 const LATE_AFTER_HOURS = 36;
 const LATE_PER_RUN = 2;
@@ -182,7 +183,7 @@ export async function findWork(channels, state, force, saved = new Map(), runId 
   }
   let lateTaken = 0;
   for (const c of candidates.sort(saveFirst)) {
-    if (c.late && lateTaken >= LATE_PER_RUN) { c.note(`${c.what}: older than ${LATE_AFTER_HOURS} h, checked in a later run (${LATE_PER_RUN} such VODs per run)`); continue; }
+    if (c.late && force !== 'all' && lateTaken >= LATE_PER_RUN) { c.note(`${c.what}: older than ${LATE_AFTER_HOURS} h, checked in a later run (${LATE_PER_RUN} such VODs per run)`); continue; }
     if (c.late) lateTaken++;
     c.note(`${c.what}: to save${c.late ? ' (older VOD: Twitch may have kept "-unmuted" backups)' : c.lasting === 'short' || c.lasting === 'none' ? ' (first: this channel\'s sound goes fast)' : ''}`);
     c.rec.runMutedSeconds = c.mutedSeconds; // what this run is sent for (results.js)
@@ -200,7 +201,7 @@ export async function findWork(channels, state, force, saved = new Map(), runId 
   if (quiet.none) parts.push(`${quiet.none} with no VOD in the last ${WINDOW_HOURS / 24} days`);
   if (parts.length) log('info', `other channels: ${parts.join(', ')}`);
   devSelection(runId, decisions);
-  devTrace('auto-save', `VOD selection: ${work.length} to save of ${decisions.length} recent VOD(s)`, { force: !!force, windowHours: WINDOW_HOURS, lateAfterHours: LATE_AFTER_HOURS, latePerRun: LATE_PER_RUN, retryMinutes: RETRY_MINUTES, liveEveryMinutes: LIVE_EVERY_MINUTES, work, decisions });
+  devTrace('auto-save', `VOD selection: ${work.length} to save of ${decisions.length} recent VOD(s)`, { force: !!force, windowHours: WINDOW_HOURS, lateAfterHours: LATE_AFTER_HOURS, latePerRun: force === 'all' ? null : LATE_PER_RUN, retryMinutes: RETRY_MINUTES, liveEveryMinutes: LIVE_EVERY_MINUTES, work, decisions });
   // Forget VODs older than Twitch's 60-day limit.
   for (const [id, v] of Object.entries(state.vods)) {
     if (now - new Date(v.createdAt).getTime() > 61 * 864e5) delete state.vods[id];

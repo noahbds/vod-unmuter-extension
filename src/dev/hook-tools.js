@@ -6,15 +6,18 @@
 //   Failure switches (Dev page, Tools): made-up failures of the extension's
 //     own downloads (shared/timed-fetch.js). The player's own requests never
 //     pass here. They end by themselves (`until`).
+//   Answers: Twitch's playlists and API replies as text (dev/answers.js).
 //   Live status: what this copy of the hook is doing, when the Dev page asks.
 import { scope } from '../shared/scope.js';
 import { channel, devHooks, devSink, INSTANCE, IS_PAGE, post, realFetch, settings, WHERE } from '../shared/state.js';
-import { trace } from '../shared/logger.js';
+import { headersOf, msSince, trace } from '../shared/logger.js';
 import { callStore } from '../storage/client.js';
 import { jobs, isCurrent } from '../recovery/recovery-state.js';
 import { aboutUrl, saveBytes, saveLimited, checkLimiterState } from '../recovery/probe-resolver.js';
+import { WORK_EVENT } from '../common/protocol.js';
 import { fileOf } from './signals.js';
 import { crashOf } from './crash.js';
+import { answerId, answerKind, answerTitle, readAnswer } from './answers.js';
 
 scope.__vuDevMark = 'vod-unmuter dev tools';
 
@@ -36,12 +39,43 @@ if (scope.addEventListener) {
   scope.addEventListener('unhandledrejection', (ev) => note(ev.reason, null));
 }
 
+// ---- answers
+// The text goes to a store of its own (store/dev-db.js), the line only says
+// which one. An unchanged answer isn't kept twice, and one that keeps
+// changing (a VOD still recording) at most every ANSWER_EVERY_MS.
+const ANSWER_EVERY_MS = 2 * 60e3;
+const lastAnswers = new Map(); // request -> { same, id, t }
+devHooks.answer = (url, res, sentAt, body) => {
+  if (!answerKind(url) || !(devSink.wanted && devSink.wanted())) return;
+  let copy;
+  try { copy = res.clone(); } catch (e) { return; }
+  const ms = msSince(sentAt);
+  copy.text().then((text) => {
+    const a = readAnswer({ url, body, status: res.status, ms, headers: headersOf(res), text });
+    const t = Date.now(), before = lastAnswers.get(a.key);
+    const line = { t, where: WHERE, level: 'trace', stage: 'answer', data: a.data };
+    if (a.vod) line.vod = a.vod;
+    if (a.q) line.q = a.q;
+    let note = '';
+    if (before && before.same === a.same) { a.data.answer = before.id; note = ', same as before'; } else if (before && t - before.t < ANSWER_EVERY_MS) note = ', changed (text kept every 2 min at most)';
+    else {
+      Object.assign(a.data, { answer: answerId(t), text: a.text });
+      lastAnswers.delete(a.key);
+      lastAnswers.set(a.key, { same: a.same, id: a.data.answer, t });
+      if (lastAnswers.size > 100) lastAnswers.delete(lastAnswers.keys().next().value);
+    }
+    line.text = answerTitle(a, note);
+    devSink.add(line);
+  }).catch(() => { /* the request was stopped */ });
+};
+
 // ---- failure switches
 const faults = () => { const f = settings.dev && settings.devFaults; return f && f.until > Date.now() ? f : null; };
 devSink.faults = () => !!faults();
 export const FAULT_SLOW_MS = 3000;
 devHooks.fetch = function (url, init) {
-  const real = () => realFetch.call(scope, url, init);
+  const sentAt = Date.now();
+  const real = () => realFetch.call(scope, url, init).then((r) => { devHooks.answer(url, r, sentAt, init && init.body); return r; });
   const f = faults();
   if (!f || !fileOf(url)) return real();
   const say = (what) => trace('fault', aboutUrl(url), `made up (Dev page): ${what}: ${url}`, { url, what });
@@ -71,6 +105,21 @@ devSink.flush = () => {
 };
 
 // ---- live status
+// The compression after an auto-save run has no job: its progress is what the
+// work tab's page is told (page-bridge.js).
+// A VOD that finds the storage nearly full has the others compressed first
+// (page/auto-save.js): that comes with its own progress, `room` is that VOD.
+let compress = null, compressAt = 0;
+const COMPRESS_SILENT_MS = 60000; // it stopped without a word (storage full, a failure)
+if (IS_PAGE && scope.addEventListener) {
+  scope.addEventListener(WORK_EVENT, ({ detail: d }) => {
+    if (!d) return;
+    const set = (p, room) => { compress = p.done < p.total ? { done: p.done, total: p.total, vods: p.vods, vod: p.vod, vodDone: p.vodDone, vodTotal: p.vodTotal, room } : null; compressAt = Date.now(); };
+    if (d.type === 'compressing') set(d);
+    else if (d.type === 'parts' && d.compressing && d.compressing.total) set(d.compressing, d.vodId);
+    else if (d.type === 'finished' || (d.type === 'parts' && compress && compress.room === d.vodId)) compress = null;
+  });
+}
 if (channel) {
   channel.addEventListener('message', (ev) => {
     const m = ev.data;
@@ -78,10 +127,11 @@ if (channel) {
     post({
       type: 'dev-status', id: m.id, instance: INSTANCE, where: WHERE, path: IS_PAGE && scope.location ? scope.location.pathname : '',
       checks: checkLimiterState(), saves: saveLimited.state(), heldBytes: saveBytes.held(), waitingForRoom: saveBytes.waiting(),
+      compress: compress && Date.now() - compressAt < COMPRESS_SILENT_MS ? compress : null,
       jobs: jobs.map((j) => ({
         vod: j.vodKey, q: j.dir, channel: j.channel, title: j.title, auto: !!j.auto, current: isCurrent(j), run: j.run, paused: !!j.paused, finished: !!j.finished,
         muted: j.segs.length, checked: j.done, restorable: j.segs.filter((s) => s.source).length, saved: j.segs.filter((s) => j.saved.has(s.num)).length,
-        saving: !!j.saving, compressing: !!j.compressing, compressDone: j.compressDone, compressTotal: j.compressTotal, bytes: j.savedBytes || 0,
+        saving: !!j.saving, compressing: !!j.compressing, compressDone: j.compressDone, compressTotal: j.compressTotal, room: compress && compress.room && compress.room === j.vodId ? { done: compress.done, total: compress.total } : null, bytes: j.savedBytes || 0,
       })),
     });
   });

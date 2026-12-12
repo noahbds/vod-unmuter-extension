@@ -7,6 +7,7 @@
 import { gql } from '../src/common/twitch.js';
 import { h as el, mb } from '../src/common/dom.js';
 import { $, ago, api, ask, BACKUP_URL } from './shared.js';
+import { confirmBox } from './confirm.js';
 
 const sessionStore = api.storage.session || api.storage.local;
 let lastReply = null;
@@ -203,12 +204,14 @@ function render(reply) {
             onclick: async () => render(await change('delete', [v.vod])),
           }, '✕'))));
     }
-    if (channel !== 'Unknown channel' && list.length > 1) {
+    const unpinned = allVods.filter((v) => v.channel === channel && !v.pinned);
+    if (channel !== 'Unknown channel' && list.length > 1 && unpinned.length) {
       body.append(el('div', { class: 'group-actions' }, el('button', {
         type: 'button', class: 'link', title: `Delete all saved audio of ${channel} (pinned VODs are kept)`,
         onclick: async () => {
-          if (!confirm(`Delete all saved audio of ${channel}? Pinned VODs are kept.`)) return;
-          render(await change('delete', allVods.filter((v) => v.channel === channel && !v.pinned).map((v) => v.vod)));
+          const pinned = allVods.some((v) => v.channel === channel && v.pinned);
+          if (!await confirmBox({ title: `Delete ${channel}'s saved audio?`, text: `${amount(unpinned)}${pinned ? ' Pinned VODs are kept.' : ''} ${GONE_FOR_GOOD}`, button: 'Delete' })) return;
+          render(await change('delete', unpinned.map((v) => v.vod)));
         },
       }, `Delete all ${channel}`)));
     }
@@ -235,6 +238,10 @@ const readCopy = async () => {
 // does it), and gives the new list.
 const change = (what, vodKeys, pinned) => (vodKeys.length ? ask(what, { vodKeys, pinned: !!pinned }) : readList());
 
+// "3 VODs, 27 MB."
+const amount = (vods) => `${vods.length} VOD${vods.length === 1 ? '' : 's'}, ${mb(vods.reduce((n, v) => n + v.bytes, 0))}.`;
+const GONE_FOR_GOOD = 'If Twitch has already deleted the original sound, those VODs will be muted again.';
+
 export async function loadSaved() {
   const copy = await readCopy();
   if (copy) render(copy);
@@ -249,8 +256,10 @@ export async function loadSaved() {
 }
 
 $('deleteAll').addEventListener('click', async () => {
-  if (!confirm('Delete all saved audio? VODs whose originals Twitch already deleted will be muted again.')) return;
-  render(await change('delete', ((lastReply && lastReply.vods) || []).map((v) => v.vod)));
+  const vods = (lastReply && lastReply.vods) || [];
+  const pinned = vods.filter((v) => v.pinned).length;
+  if (!await confirmBox({ title: 'Delete all saved audio?', text: `${amount(vods)}${pinned ? ` This includes ${pinned} pinned.` : ''} ${GONE_FOR_GOOD}`, button: 'Delete all' })) return;
+  render(await change('delete', vods.map((v) => v.vod)));
 });
 
 // Export / import happen on a twitch.tv page, where the saved audio lives.

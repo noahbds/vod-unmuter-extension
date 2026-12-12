@@ -59,6 +59,7 @@ export function readExport(files, name) {
       }
     }
   }
+  for (const l of x.allLines.concat(x.bg)) if (l.stage === 'answer' && l.data && l.data.file) l.data.text = text(l.data.file);
   const state = json('background/state.json', {});
   x.muteWatch = state.muteWatch || Object.fromEntries(json('background/mute-timeline.json', []).map((m) => [m.vodId, watchOf(m)]));
   Object.assign(x, { autoState: state.autoState || {}, selections: state.selections || [], settings: state.settings || null, tools: json('page/tools.json', []), vods: json('page/saved.json') || x.vods });

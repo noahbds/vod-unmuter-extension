@@ -1,9 +1,10 @@
 // Dev page: the Log and Trace tabs, and the list of traces on a VOD's page.
 import { severity } from '../src/dev/signals.js';
-import { copy, el, link, longList, num, qualityName, select, vodName, when } from './dev-ui.js';
+import { copy, download, el, link, longList, num, qualityName, select, vodName, when } from './dev-ui.js';
 
 export const STAGES = {
   playlist: 'master and quality playlists: variants, codecs, muted parts, rewrite',
+  answer: 'Twitch\'s playlists and API replies as text, without tokens or anything about you (click one)',
   check: 'each part\'s check: files asked, answers, verdict; check plan and summary',
   request: 'each request to Twitch: URL, status, headers, time, attempt',
   limit: 'rate limiting: 429/503, Retry-After, parallel requests, waits for room',
@@ -22,12 +23,39 @@ const KINDS = ['check', 'probe', 'save', 'lead', 'trail', 'play'];
 const LEVELS = { debug: 0, log: 1, info: 1, warn: 2, error: 3 };
 export const asText = (lines) => lines.map((l) => `${new Date(l.t).toISOString().replace('T', ' ').slice(0, 23)} ${l.level === 'trace' ? l.stage : l.level} ${l.where}: ${l.text}`).join('\n');
 
+// A row's text, with what it says picked out: HTTP answers and verdicts.
+const WORDS = /(?<=\b(?:GET|HTTP) )\d{3}\b|\(\d{3}\)|\brestorable from\b|\bdeleted everywhere\b|\bfailed\b|\bnot saved\b/g;
+const toneOf = (w) => { const n = Number(w.replace(/\D/g, '')); return n ? (n < 300 ? 'ok' : [403, 404, 410].includes(n) ? 'del' : 'err') : /restorable/.test(w) ? 'ok' : /deleted/.test(w) ? 'del' : 'err'; };
+function colored(text) {
+  const out = [];
+  let at = 0;
+  for (const m of String(text).matchAll(WORDS)) { out.push(text.slice(at, m.index), el('b', { class: toneOf(m[0]) }, m[0])); at = m.index + m[0].length; }
+  out.push(text.slice(at));
+  return out.filter((x) => x !== '');
+}
+const stageName = (k) => el('span', { class: `s st-${k}` }, k);
+
+// The text of an answer (dev/answers.js), read when its line is opened.
+function answerBox(app, l) {
+  const { data: d = {} } = l, box = el('div', { class: 'answer' }, 'Reading…');
+  const show = (text) => {
+    if (text === undefined) { box.replaceChildren(el('div', { class: 'muted' }, d.answer ? 'Its text is no longer kept (the newest 300 are).' : 'Its text was not kept.')); return; }
+    const name = `${String(d.kind || 'answer').replace(/\W+/g, '-')}-${l.vod || d.vodId || ''}-${l.q || l.t}.${text.startsWith('#EXTM3U') ? 'm3u8.txt' : 'txt'}`;
+    box.replaceChildren(el('div', { class: 'row-actions' }, el('b', null, 'What Twitch answered'), link('Copy it', (e) => copy(e.target, text)), link('Save it as a file', () => download(name, text, 'text/plain'))), el('pre', { class: 'answer-text' }, text));
+  };
+  if (typeof d.text === 'string') show(d.text);
+  else if (!d.answer) show(undefined);
+  else app.d.answerTexts([d.answer]).then((r) => show(r[d.answer]), (e) => { box.textContent = `Its text couldn't be read: ${e.message}`; });
+  return box;
+}
+const withoutText = (l) => (l.stage === 'answer' && l.data ? Object.assign({}, l.data, { text: undefined }) : l.data);
+
 // Traces, one per row; the row clicked shows its data.
 export function traceList(app, label) {
   return longList({
     label,
-    row: (l) => el('div', { class: `tr ${severity(l)}` }, el('span', { class: 't' }, when(l.t)), el('span', { class: 's' }, l.stage), el('span', { class: 'w' }, l.where),
-      el('span', { class: 'w' }, [qualityName(l.q), typeof l.seg === 'number' ? `#${l.seg}` : ''].filter(Boolean).join(' ')), el('span', { class: 'x' }, l.text)),
+    row: (l) => el('div', { class: `tr ${severity(l)}` }, el('span', { class: 't' }, when(l.t)), stageName(l.stage || ''), el('span', { class: 'w' }, l.where),
+      el('span', { class: 'w' }, [qualityName(l.q), typeof l.seg === 'number' ? `#${l.seg}` : ''].filter(Boolean).join(' ')), el('span', { class: 'x' }, colored(l.text))),
     detail: (l) => [
       el('div', { class: 'detail-head' }, el('b', null, l.text)),
       el('div', { class: 'muted' }, [new Date(l.t).toLocaleString() + `.${String(l.t % 1000).padStart(3, '0')}`, l.tab && `tab ${l.tab}`, l.ver && `version ${l.ver}`, l.run && `run ${l.run}`, l.fault && 'made up by a failure switch'].filter(Boolean).join(' · ')),
@@ -36,7 +64,8 @@ export function traceList(app, label) {
         typeof l.seg === 'number' && l.vod ? link(`Everything about part ${l.seg}`, () => app.go('trace', { vod: l.vod, seg: l.seg })) : null,
         l.run ? link('Everything in this run', () => app.go('trace', { run: l.run })) : null,
         link('Copy', (e) => copy(e.target, JSON.stringify(l, null, 1)))),
-      el('pre', null, l.data === undefined ? '(no data)' : JSON.stringify(l.data, null, 2))],
+      el('pre', null, l.data === undefined ? '(no data)' : JSON.stringify(withoutText(l), null, 2)),
+      l.stage === 'answer' ? answerBox(app, l) : null].filter(Boolean),
   });
 }
 
@@ -45,7 +74,7 @@ let logState = { words: '', level: 'debug', off: [] };
 export function logTab(app) {
   const list = longList({
     label: 'Log lines',
-    row: (l) => el('div', { class: `line ${l.level}` }, el('span', { class: 't' }, when(l.t)), el('span', { class: 'l' }, l.level), el('span', { class: 'w' }, l.where), el('span', { class: 'x' }, l.text)),
+    row: (l) => el('div', { class: `line ${l.level}` }, el('span', { class: 't' }, when(l.t)), el('span', { class: 'l' }, l.level), el('span', { class: `from from-${l.where}` }, l.where), el('span', { class: 'x' }, l.text)),
     detail: (l) => [el('div', { class: 'muted' }, [new Date(l.t).toLocaleString(), l.level, l.where, l.tab && `tab ${l.tab}`, l.ver && `version ${l.ver}`].filter(Boolean).join(' · ')), el('pre', null, l.text)],
   });
   const q = el('input', { id: 'q', type: 'search', placeholder: 'Words, all must match (e.g. berlu deleted)…', autocomplete: 'off', spellcheck: 'false', value: logState.words });
@@ -69,7 +98,7 @@ export function logTab(app) {
   q.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(draw, 120); });
   [level, ...src].forEach((x) => x.addEventListener('change', draw));
   const box = el('div', null,
-    el('div', { class: 'filters' }, q, level, src.map((c) => el('label', null, c, ` ${c.value}`)), el('span', { class: 'grow' }), count, el('button', { type: 'button', onclick: (e) => copy(e.target, asText(shown.slice().reverse())) }, 'Copy shown')),
+    el('div', { class: 'filters' }, q, level, src.map((c) => el('label', null, c, ' ', el('span', { class: `from from-${c.value}` }, c.value))), el('span', { class: 'grow' }), count, el('button', { type: 'button', onclick: (e) => copy(e.target, asText(shown.slice().reverse())) }, 'Copy shown')),
     list.el);
   draw();
   return { el: box, refresh: draw, add: (lines) => { const n = lines.filter((l) => l.level !== 'trace' && match(l)).reverse(); shown = n.concat(shown); count.textContent = `${num(shown.length)} line(s), newest first`; list.prepend(n); } };
@@ -120,7 +149,7 @@ export function traceTab(app, asked) {
   const box = el('div', null,
     el('div', { class: 'filters' }, vod, seg, words, status, kind, quality, slow, run, el('label', null, bad, ' Only real problems'), limit,
       el('button', { type: 'button', onclick: () => { traceState = Object.assign({}, EMPTY); app.show('trace'); } }, 'Reset')),
-    el('div', { class: 'filters stages' }, stages.map((c) => el('label', { title: STAGES[c.value] }, c, ` ${c.value}`)), link('all', () => all(true)), link('none', () => all(false))),
+    el('div', { class: 'filters stages' }, stages.map((c) => el('label', { title: STAGES[c.value] }, c, ' ', stageName(c.value))), link('all', () => all(true)), link('none', () => all(false))),
     el('div', { class: 'filters' }, count, el('span', { class: 'grow' }), el('button', { type: 'button', onclick: (e) => copy(e.target, JSON.stringify(rows, null, 1)) }, 'Copy as JSON'), el('button', { type: 'button', onclick: (e) => copy(e.target, asText(rows.slice().reverse())) }, 'Copy as text')),
     list.el);
   load();

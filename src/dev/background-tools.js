@@ -1,17 +1,20 @@
 // Background, dev version only: the release build replaces it with an empty
 // one (build.mjs). Crashes of the background's own code, the mark on the
-// toolbar icon for new serious problems, and the end of the failure switches.
+// toolbar icon for new serious problems, the end of the failure switches, and
+// Twitch's API replies as text.
 //
 // storage.local: devAlerts { key: { at, kind, text, vod } } (from the page
 // through bridge.js, or from here), devAlertsSeen (when the Dev page was last
 // opened), devAlertsOff (the Dev page's switch), devFaults { busy, slow,
-// silent, full, until } (set by the Dev page).
-import { api, devRun, devTrace, isDevMode, log } from '../extension/state.js';
+// silent, full, until } (set by the Dev page), devAnswers (the newest API
+// replies, as trace lines: apart from devBgLog, which is written often).
+import { api, devRun, devTrace, isDevMode, log, VERSION } from '../extension/state.js';
 import { badgeHooks, refreshBadge } from '../extension/results.js';
 import { relayHooks } from '../extension/menu-relay.js';
-import { pickTab, send, TWITCH_TABS } from '../extension/tabs.js';
+import { pickTab, runsThisBuild, send, TWITCH_TABS } from '../extension/tabs.js';
 import { ACTION_DEV, ACTION_DEVLOG, ACTION_DEVLOG_CLEAR, ACTION_DEVTRACE, VU_STORAGE } from '../common/protocol.js';
 import { crashOf } from './crash.js';
+import { answerId, answerKind, answerTitle, readAnswer } from './answers.js';
 
 globalThis.__vuDevMark = 'vod-unmuter dev tools';
 const FAULTS_ALARM = 'vu-dev-faults';
@@ -45,6 +48,7 @@ const current = new Set(); // tabs known to be right (a tab's page can only get 
 const HELLO_MS = 5000;
 async function isCurrent(tab) {
   if (current.has(tab.id)) return true;
+  if (!(await runsThisBuild(tab))) return false;
   const hello = { vu: VU_STORAGE, action: ACTION_DEV, dev: { act: 'hello' } };
   for (let i = 0; i < 2; i++) {
     const asked = tab.status === 'loading' ? send(tab.id, hello) : api.tabs.sendMessage(tab.id, hello, { frameId: 0 }).catch(() => null);
@@ -64,6 +68,33 @@ relayHooks.dev = async (request, picked, open) => {
   return own && own.tab && await isCurrent(own.tab) ? own : { oldPage: true };
 };
 api.tabs.onRemoved.addListener((id) => current.delete(id));
+
+// ---- answers (dev/answers.js): the same reply to the same question is kept
+// once, with how often it came again.
+const ANSWERS_KEPT = 60, ANSWERS_CHARS = 1.2e6; // (storage.local holds 10 MB in all)
+const realFetch = globalThis.fetch;
+let answersWrite = Promise.resolve();
+async function keepAnswer(url, body, res, ms) {
+  const a = readAnswer({ url, body, status: res.status, ms, text: await res.text() });
+  if (!isDevMode()) return;
+  const t = Date.now();
+  const line = { t, where: 'background', level: 'trace', ver: VERSION, stage: 'answer', text: answerTitle(a), data: Object.assign(a.data, { answer: answerId(t), key: a.key, same: a.same, text: a.text }) };
+  answersWrite = answersWrite.then(async () => {
+    const { devAnswers } = await api.storage.local.get({ devAnswers: [] });
+    const old = devAnswers.findIndex((l) => l.data.key === a.key && l.data.same === a.same);
+    if (old >= 0) Object.assign(line.data, { firstAt: devAnswers[old].data.firstAt || devAnswers[old].t, times: (devAnswers[old].data.times || 1) + 1 });
+    if (line.data.times) line.text += `, same ${line.data.times} times`;
+    const all = devAnswers.filter((l, i) => i !== old).concat(line).slice(-ANSWERS_KEPT);
+    for (let n = all.reduce((m, l) => m + l.data.text.length, 0); n > ANSWERS_CHARS && all.length > 1;) n -= all.shift().data.text.length;
+    await api.storage.local.set({ devAnswers: all });
+  }).catch(() => {});
+}
+globalThis.fetch = async function (url, init) {
+  const sentAt = Date.now();
+  const r = await realFetch.call(globalThis, url, init);
+  if (typeof url === 'string' && answerKind(url)) try { keepAnswer(url, init && init.body, r.clone(), Date.now() - sentAt).catch(() => {}); } catch (e) { /* not kept */ }
+  return r;
+};
 
 const endFaults = () => api.storage.local.set({ devFaults: null });
 api.storage.onChanged.addListener((changes, area) => {

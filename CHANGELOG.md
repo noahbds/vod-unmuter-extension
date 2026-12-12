@@ -1,5 +1,25 @@
 # Changelog
 
+## 2.2.1 (not released yet)
+
+- **Fewer useless requests on old VODs.** Once Source has lost a muted part,
+  the extension no longer looks for it in 480p and 160p: they never had it
+  either (0 of 865 and 0 of 872 parts on 69 VODs). It still looks in 720p,
+  1080p, 360p and audio-only, which do have some. 480p is still used to save
+  with smaller downloads, and to borrow sound when you watch in another
+  quality than Source.
+- **"Check now" checks everything in one go.** It took only 2 VODs older than
+  36 hours per click, so after deleting many you had to click again and
+  again. The automatic checks keep that limit.
+- **After an update, auto-save no longer works in a Twitch tab that still runs
+  the old version.** It uses another tab, or its own, until you reload it.
+- **Auto-save says when it is making room.** Near the storage limit it
+  compresses what is already saved before the next VOD, which can take
+  minutes: its tab now shows how far that is.
+- **The menu's "Delete all" questions fit in the menu.** The browser's own box
+  was wider than the menu, so its text and OK button were cut off. The new one
+  also says how many VODs and MB would be deleted.
+
 ## 2.2.0 (2026-12-12)
 
 - **Auto-save downloads much less.** It now asks for a muted part's

@@ -167,3 +167,14 @@ details.group .body .item { padding: 5px 0; }
 .links { margin: 12px 0 0; padding: 0; list-style: none; display: grid; gap: 6px; font-size: 12.5px; }
 .links a { color: var(--saved); text-decoration: none; }
 .links a:hover { text-decoration: underline; }
+
+/* "Are you sure?" (confirm.js) */
+.confirm { width: min(300px, calc(100vw - 28px)); max-height: calc(100vh - 16px); overflow: auto; padding: 0; border: 1px solid var(--track, var(--line)); border-radius: 12px; background: var(--bg); color: var(--fg); box-shadow: 0 12px 40px rgb(0 0 0 / .35); }
+.confirm::backdrop { background: rgb(0 0 0 / .5); }
+.confirm-body { padding: 14px 16px; }
+.confirm b { font-size: 14px; overflow-wrap: anywhere; }
+.confirm p { margin: 6px 0 14px; color: var(--muted); }
+.confirm-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.confirm-actions button { padding: 6px 14px; font-weight: 600; }
+.confirm-actions .danger-fill { background: #dc2626; border-color: #dc2626; color: #fff; }
+.confirm-actions .danger-fill:hover { background: #b91c1c; border-color: #b91c1c; }
