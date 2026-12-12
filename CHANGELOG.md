@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.2.0 (not released yet)
+## 2.2.0 (2026-12-12)
 
 - **Auto-save downloads much less.** It now asks for a muted part's
   audio-only file first (its "-unmuted" backup, then its original), about

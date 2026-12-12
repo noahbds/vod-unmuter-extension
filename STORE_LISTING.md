@@ -200,6 +200,24 @@ Why some code looks unusual:
 - No remote code, no eval, no analytics. Data stays in the browser (see the privacy policy).
 ```
 
+### Release notes for version 2.2.0
+
+```
+Auto-save:
+• Downloads much less. It asks for the small audio-only file of a muted part first (about 250 KB) instead of the Source video file (up to about 10 MB). The sound is the same.
+• VODs no longer wait for each other: every VOD is saved first, and made smaller afterwards.
+• The most urgent VODs go first. How long Twitch keeps the sound depends on the channel, so auto-save starts with the channels that lose it fast.
+• Fixed: one dead connection could block auto-save for up to an hour.
+
+Saved audio:
+• Opening a saved VOD no longer reads and compresses again the parts that are already as small as they can be.
+• Firefox: auto-save's background tab can compress two muted stretches at once.
+• Uses less memory when saving in Source quality and when making backup files.
+
+Also:
+• The extension now says that how long Twitch keeps the sound depends on the channel: from minutes to several weeks, not always "13 to 32 hours".
+```
+
 ### Release notes for version 2.1.3
 
 ```
