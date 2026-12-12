@@ -2,12 +2,15 @@
 // optional notifications.
 import { api, EMPTY_STATE, log, session, updateState } from './state.js';
 import { currentAutoList } from './followed.js';
-import { MUTE_LATE_HOURS } from './twitch-vods.js';
+import { isLagging, MUTE_LATE_HOURS, MUTE_SLACK_SECONDS } from './twitch-vods.js';
 import { noteMuteResult } from './mute-watch.js';
 
 // Nothing muted yet, in the MUTE_LATE_HOURS after the stream: the tab
 // checks again this often (only when Twitch's API doesn't say: twitch-vods.js).
 const MUTE_LATE_EVERY_MINUTES = 60;
+// The API says more is muted than the playlist shows yet: at the end watch's
+// next look (every 2 minutes; a little less here, not to miss it).
+const LAG_RETRY_MINUTES = 1;
 
 // The toolbar icon shows "…" while auto-save runs and "!" when something
 // needs attention (an error on a channel or VOD).
@@ -84,12 +87,19 @@ export function recordResult(result) {
     // stream, so keep looking for a while (one small playlist request).
     // All of it saved: remembered with Twitch's muted total at the time, so
     // the next runs skip it until Twitch mutes more (twitch-vods.js).
-    rec.checkedMutedSeconds = result.ok && rec.saved >= rec.restorable ? rec.mutedSeconds ?? null : null;
+    // (The total when the run started: Twitch may have muted more since.)
+    const sentFor = rec.runMutedSeconds ?? null;
+    const shown = result.mutedSeconds ?? (rec.muted ? Infinity : 0); // in the playlist (a tab from before an update doesn't say)
+    const notShownYet = !!result.ok && sentFor > shown + (shown ? MUTE_SLACK_SECONDS : 0);
+    rec.lagChecks = notShownYet ? (rec.lagChecks || 0) + 1 : 0;
+    if (notShownYet) log('info', `VOD ${result.vodId}: Twitch's API says ${sentFor} s are muted, but the VOD's playlist shows ${Math.round(shown)} s so far: checked again ${isLagging(rec) ? 'in 2 min' : `in ${MUTE_LATE_EVERY_MINUTES} min`}`);
     const justEnded = rec.endedAt && Date.now() - rec.endedAt < MUTE_LATE_HOURS * 36e5;
-    if (result.ok && !rec.live && rec.saved >= rec.restorable && !(rec.muted === 0 && justEnded)) rec.done = true;
+    if (result.ok && !rec.live && rec.saved >= rec.restorable && !((rec.muted === 0 || notShownYet) && justEnded)) rec.done = true;
+    rec.checkedMutedSeconds = result.ok && (!notShownYet || rec.done) && rec.saved >= rec.restorable ? sentFor : null;
     // Subscriber-only without a subscription: retrying every 15 minutes won't
     // change that. Try again only every 3 hours (in case you subscribe).
     rec.retryAfter = !result.ok && SUB_ONLY.test(result.error || '') ? Date.now() + 3 * 36e5
-      : result.ok && !rec.done && rec.muted === 0 && !rec.live ? Date.now() + MUTE_LATE_EVERY_MINUTES * 6e4 : 0;
+      : isLagging(rec) && !rec.done ? Date.now() + LAG_RETRY_MINUTES * 6e4
+      : result.ok && !rec.done && (rec.muted === 0 || notShownYet) && !rec.live ? Date.now() + MUTE_LATE_EVERY_MINUTES * 6e4 : 0;
   });
 }

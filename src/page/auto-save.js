@@ -184,6 +184,7 @@ async function autoSave(vodId, meta) {
     // renames them to "-muted" for its player, do the same here.
     if (viaTns) text = text.replace(/-unmuted\./g, '-muted.');
     out.muted = (text.match(/-muted\.(ts|mp4)/g) || []).length;
+    out.mutedSeconds = 0;
     if (!out.muted) { out.ok = true; out.restorable = 0; out.saved = 0; return out; }
 
     job = rewritePlaylist(text, mediaUrl, true).job;
@@ -192,6 +193,7 @@ async function autoSave(vodId, meta) {
     if (info.channel) job.channel = String(info.channel);
     if (info.streamedAt) job.streamedAt = Number(info.streamedAt);
     out.vodKey = job.vodKey;
+    out.mutedSeconds = job.segs.reduce((sum, s) => sum + s.duration, 0);
     // Parts saved so far, for our own tab's page (ui/work-page.js).
     let compressing = false;
     const progress = () => {

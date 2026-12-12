@@ -213,7 +213,7 @@ function renderMute() {
     const o = c.outcome;
     if (!o) return `${when(c.at)}: ${c.result}${/^saving/.test(c.result) ? ', waiting for its result' : ''}`;
     if (!o.ok) return `${when(o.at)}: not saved: ${o.error}`;
-    return `${when(o.at)}${o.minutesAfterMuted !== null ? `, ${o.minutesAfterMuted} min after the muting was seen` : ''}: ${o.restorable} of ${o.muted} still there, ${o.deleted} already deleted`;
+    return `${when(o.at)}${o.minutesAfterMuted !== null ? `, ${o.minutesAfterMuted} min after the muting was seen` : ''}: ${o.muted ? `${o.restorable} of ${o.muted} still there, ${o.deleted} already deleted` : 'not in the playlist yet'}`;
   };
   $('mute').replaceChildren(list.length
     ? el('table', null, el('thead', null, el('tr', null, ['VOD', 'State', 'Muted now', 'Muted first seen', 'Its check', 'Last look'].map((t) => el('th', null, t)))),

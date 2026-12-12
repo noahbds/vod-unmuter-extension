@@ -1,6 +1,18 @@
 # Changelog
 
-## 2.1.2 (unreleased)
+## 2.1.3 (unreleased)
+
+- **Fixed: parts Twitch muted later were never saved.** Twitch can mute a
+  VOD in several steps, sometimes hours apart (one had 24 minutes muted when
+  it was saved, and 1 h 48 in the end). Auto-save counted the VOD as done
+  after the first step. It now looks again each time Twitch mutes more, also
+  at VODs of the last 7 days that were already counted as done.
+- **Fixed: newly muted parts could wait an hour.** Twitch's API can say parts
+  are muted before the VOD's playlist shows them. A check in between found
+  nothing, and the VOD waited an hour. It's now checked again 2 minutes
+  later.
+
+## 2.1.2 (2026-12-12)
 
 - **Fixed: saving right after a stream ends didn't work with many
   channels.** Every 2 minutes, auto-save asks Twitch how much of each
