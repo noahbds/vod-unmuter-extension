@@ -121,10 +121,12 @@ function check(force, kind = force ? 'asked' : 'alarm') {
 async function checkLogged(force, kind) {
   if (!isDevMode()) return checkRun(force, kind);
   const at = Date.now();
-  const last = (await devLastRuns()).filter((r) => r.kind === 'alarm' || r.kind === 'asked').pop();
-  const gap = last ? at - last.at : null;
+  // (Since the last run of any kind was over, not only started.)
+  const before = (await devLastRuns()).filter((r) => ['alarm', 'asked', 'end-watch'].includes(r.kind)).map((r) => Math.max(r.at, r.finishedAt || 0, r.compressedAt || 0));
+  const last = before.length ? Math.max(...before) : null;
+  const gap = last === null ? null : Math.max(0, at - last);
   if (gap !== null && gap > GAP_MINUTES * 6e4) {
-    log('info', `dev: no auto-save run for ${(gap / 36e5).toFixed(1)} h (since ${new Date(last.at).toLocaleString()}): the computer was asleep or off, or the browser closed`);
+    log('info', `dev: no auto-save run for ${(gap / 36e5).toFixed(1)} h (since ${new Date(last).toLocaleString()}): the computer was asleep or off, or the browser closed`);
   }
   // The run, noted when it starts; what became of it is added as it's known:
   // `ms` (choosing and sending), `vods`, finishedAt (all saved), compressedAt.

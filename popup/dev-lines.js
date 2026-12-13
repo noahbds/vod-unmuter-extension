@@ -15,6 +15,7 @@ export const STAGES = {
   compress: 'AAC re-encoding in the storage worker, each stretch and encoder',
   'auto-save': 'auto-save: VOD selection (background), token, playlists, timings',
   'mute-watch': 'mute watch (background): Twitch\'s muted seconds every 2 min, the runs it asked for, what their checks found',
+  sleep: 'the computer asleep, as noted by the storage worker',
   crash: 'uncaught errors in the extension\'s own code',
   tool: 'what was asked from this page: checks, benchmark, sound and storage checks',
   fault: 'failures made up with the failure switches',
@@ -55,7 +56,7 @@ export function traceList(app, label) {
   return longList({
     label,
     row: (l) => el('div', { class: `tr ${severity(l)}` }, el('span', { class: 't' }, when(l.t)), stageName(l.stage || ''), el('span', { class: 'w' }, l.where),
-      el('span', { class: 'w' }, [qualityName(l.q), typeof l.seg === 'number' ? `#${l.seg}` : ''].filter(Boolean).join(' ')), el('span', { class: 'x' }, colored(l.text))),
+      el('span', { class: 'w' }, [qualityName(l.q), typeof l.seg === 'number' ? `#${l.seg}` : ''].filter(Boolean).join(' ')), el('span', { class: 'x' }, colored(l.text), l.since ? el('span', { class: 'muted' }, ` ×${l.times}, since ${when(l.since)}`) : null)),
     detail: (l) => [
       el('div', { class: 'detail-head' }, el('b', null, l.text)),
       el('div', { class: 'muted' }, [new Date(l.t).toLocaleString() + `.${String(l.t % 1000).padStart(3, '0')}`, l.tab && `tab ${l.tab}`, l.ver && `version ${l.ver}`, l.run && `run ${l.run}`, l.fault && 'made up by a failure switch'].filter(Boolean).join(' · ')),

@@ -13,6 +13,8 @@ import { decodeFrames, encoderDelay, encoderName, reencode } from '../media/aac-
 import { partEntry } from '../storage/records.js';
 import { alertsIn } from './aggregate.js';
 import { crashOf } from './crash.js';
+import { sleepBetween, TICK_MS } from './sleep.js';
+import { span } from './findings.js';
 import { compareSound, holeAt, peaks, rms, toPcm16 } from './sound.js';
 
 scope.__vuDevMark = 'vod-unmuter dev tools';
@@ -40,6 +42,20 @@ function note(error, ev) {
 if (scope.addEventListener) {
   scope.addEventListener('error', (ev) => note(ev.error, ev));
   scope.addEventListener('unhandledrejection', (ev) => note(ev.reason, null));
+}
+
+// ---- sleep
+const look = () => ({ wall: Date.now(), mono: performance.now() });
+let lastLook = null;
+function watchSleep() {
+  if (lastLook) return;
+  lastLook = look();
+  const timer = setInterval(() => {
+    const now = look(), s = sleepBetween(lastLook, now, setup.own);
+    lastLook = now;
+    if (s && setup.on) devLogAdd([{ t: s.to, where: 'storage', tab: setup.tab, ver: setup.version, level: 'trace', stage: 'sleep', text: `the computer was asleep for ${span(s.to - s.from)}`, data: s }]).catch(() => {});
+  }, TICK_MS);
+  if (timer.unref) timer.unref(); // (tests)
 }
 
 // ---- sound
@@ -259,7 +275,7 @@ const { saveRecord, putRecord, noteVodCheck } = storeApi;
 Object.assign(storeApi, {
   devLogAdd, devLogRead: devDb.devLogRead, devLogQuery: devDb.devLogQuery, devLogClear: devDb.devLogClear, devRequestCounts: devDb.devRequestCounts,
   devStats: devDb.devStats, devToolPut: devDb.devToolPut, devToolGet: devDb.devToolGet, devToolList: devDb.devToolList, devAnswers: devDb.devAnswers,
-  devSetup: (s) => { setup = Object.assign({ on: false, faults: null }, s); return true; },
+  devSetup: (s) => { setup = Object.assign({ on: false, faults: null }, s); if (setup.on) watchSleep(); return true; },
   devPart, devParts, devSoundCheck, devCompareSound, devBenchmark, devHealth,
   // "Browser storage full" (failure switch).
   saveRecord: (...a) => (faults() && faults().full ? Promise.resolve({ record: { quotaExceeded: true } }) : saveRecord(...a)),

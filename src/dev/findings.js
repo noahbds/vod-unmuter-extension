@@ -6,12 +6,13 @@
 // tools (what the Dev page's tools found) }
 import { allGone, percentile, requestsOf } from './aggregate.js';
 import { folderInfo, parseRanges } from './signals.js';
+import { addSleep, asleepMs, sleepsIn } from './sleep.js';
 
 export const GAP_MS = 50 * 6e4; // auto-save runs every 20 min: a longer silence is a gap
 const HUNG_RUN_MS = 2 * 36e5;
 const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 export const span = (ms) => (ms == null ? '' : ms < 1000 ? `${Math.round(ms)} ms` : ms < 6e4 ? `${(ms / 1000).toFixed(ms < 1e4 ? 1 : 0)} s` : ms < 36e5 ? `${Math.round(ms / 6e4)} min` : ms < 48 * 36e5 ? `${(ms / 36e5).toFixed(1)} h` : `${(ms / 864e5).toFixed(1)} days`);
-export const isRun = (r) => !['installed', 'browser-start', 'failure switches'].includes(r.kind) && !r.reason;
+export const isRun = (r) => !['installed', 'browser-start', 'browser started', 'failure switches'].includes(r.kind) && !r.reason;
 
 // Every rule: { id, title, what it means, find(d) -> [{ level, at, vod,
 // text, filter }] }. level 3: serious, 2: worth a look, 1: good to know.
@@ -36,7 +37,7 @@ export const RULES = [
     const bad = s.auto.filter((a) => !a.ok);
     return bad.length ? [{ level: 2, at: bad[bad.length - 1].t, vod: s.vod, count: bad.length, text: `${plural(bad.length, 'time')}: ${bad[bad.length - 1].error || 'no reason given'}`, filter: { vod: s.vod, stages: ['auto-save'] } }] : [];
   }) },
-  { id: 'gap', title: 'No auto-save for a while', about: 'Nothing ran for over 50 min: the computer was asleep or off, or the browser closed.', find: (d) => d.runs.filter((r) => isRun(r) && r.gap > GAP_MS)
+  { id: 'gap', title: 'No auto-save for a while', about: 'Nothing ran for over 50 min: the computer was asleep or off, or the browser closed.', find: (d) => runsOf(d).filter((r) => r.isRun && r.gap > GAP_MS)
     .map((r) => ({ level: r.gap > 6 * 36e5 ? 2 : 1, at: r.at, text: `nothing ran for ${span(r.gap)}`, tab: 'runs' })) },
   { id: 'skipped-run', title: 'A run was skipped', about: 'The one before wasn\'t over.', find: (d) => {
     const list = d.runs.filter((r) => /^skipped/.test(r.result || ''));
@@ -212,10 +213,49 @@ export function timeline(v, traces = [], bg = []) {
   return out.sort((a, b) => a.t - b.t);
 }
 
+// ---- auto-save's decisions about one VOD
+// Each look at the channels leaves one trace about every recent VOD ("VOD
+// selection: 0 to save of 203"). On a VOD's page: what was decided about that
+// VOD, the same decision several times in a row as one line.
+export const isSelection = (l) => l.stage === 'auto-save' && /^VOD selection: /.test(l.text);
+function decisionIn(l, selections, vodId) {
+  // Stored apart for the last runs, a moment after the trace.
+  const near = selections.filter((s) => Math.abs(s.at - l.t) < 5000).sort((a, b) => Math.abs(a.at - l.t) - Math.abs(b.at - l.t))[0];
+  const own = near && near.decisions.find((x) => String(x.vodId) === vodId);
+  if (own) return Object.assign({ run: near.run }, own);
+  const d = l.data || {};
+  if (d.decisions) { const x = d.decisions.find((y) => String(y.vodId) === vodId); return x && { why: x.decision, muted: x.mutedSecondsApi, live: x.live, endedAt: x.endedAt }; }
+  // Too long for a trace: the start of its JSON.
+  const from = d.truncated ? d.json.indexOf(`"vodId":"${vodId}"`) : -1;
+  if (from < 0) return null;
+  const m = /"decision":("(?:[^"\\]|\\.)*")/.exec(d.json.slice(from + 1).split('"vodId":')[0]);
+  return m && { why: JSON.parse(m[1]) };
+}
+// (Not the hour or "2.1 h ago": they change each time.)
+const sameWhy = (why) => why.replace(/[\d.]+ h ago/g, '').replace(/checked again at .*/, '');
+export function decisionLines(d, vodId) {
+  const out = [];
+  if (!vodId) return out;
+  for (const l of d.bg.filter(isSelection).sort((a, b) => a.t - b.t)) {
+    const x = decisionIn(l, d.selections || [], String(vodId));
+    if (!x) continue;
+    const look = Object.assign({ at: new Date(l.t).toISOString() }, x), last = out[out.length - 1];
+    if (last && last.key === sameWhy(x.why)) { last.looks.push(look); last.l = l; } else out.push({ key: sameWhy(x.why), first: l.t, looks: [look], l });
+  }
+  return out.map(({ first, looks, l }) => {
+    const { why } = looks[looks.length - 1], n = looks.length;
+    const what = /^to save/.test(why) ? 'chosen: ' : /^(done|no new|nothing muted)/.test(why) ? 'nothing to do: ' : 'not now: ';
+    return Object.assign({}, l, { text: `${what}${why}`, since: n > 1 ? first : undefined, times: n, data: { decision: why, times: n, looks: looks.slice().reverse() } });
+  });
+}
+
 // ---- runs
 // Auto-save runs, oldest first, each with its VODs' phases, its real length
 // and what happened in the gap before it.
+export const sleepsOf = (d) => d.stats.flatMap((s) => s.sleeps || []).reduce(addSleep, []);
 export function runsOf(d) {
+  const sleeps = sleepsOf(d);
+  let over = null; // when the runs before were over
   const byRun = new Map(), byTime = [];
   for (const s of d.stats) for (const a of s.auto) { const x = Object.assign({ vod: s.vod, channel: s.channel, title: s.title }, a); if (a.run) { if (!byRun.has(a.run)) byRun.set(a.run, []); byRun.get(a.run).push(x); } else byTime.push(x); }
   const real = d.runs.filter(isRun);
@@ -234,7 +274,18 @@ export function runsOf(d) {
     }
     const ends = [r.compressedAt, r.finishedAt, ...out.phases.map((p) => Math.max(p.t, p.after ? p.after.start + p.after.ms : 0))].filter(Boolean);
     out.end = ends.length ? Math.max(...ends) : r.at + (r.ms || 0);
-    if (r.gap > GAP_MS && out.isRun) out.inGap = d.runs.slice(0, i).filter((x) => !isRun(x) && x.at > r.at - r.gap);
+    out.sleeps = sleepsIn(sleeps, r.at, out.end);
+    out.asleep = asleepMs(sleeps, r.at, out.end);
+    if (out.isRun) {
+      // From the runs themselves: what was noted (`gap`) left out, before
+      // 2.2.1, those started by end-watch.js. The first run has only that.
+      if (over !== null) out.gap = Math.max(0, r.at - over);
+      over = Math.max(over || 0, out.end, r.closedAt || 0);
+      if (out.gap > GAP_MS) {
+        out.inGap = d.runs.slice(0, i).filter((x) => !isRun(x) && x.at > r.at - out.gap);
+        out.gapAsleep = asleepMs(sleeps, r.at - out.gap, r.at);
+      }
+    }
     out.selection = ((d.selections || []).find((x) => x.run && x.run === r.id) || {}).decisions;
     return out;
   });

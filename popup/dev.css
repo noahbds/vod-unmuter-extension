@@ -108,6 +108,7 @@ pre { margin: 6px 0; padding: 8px 10px; background: var(--field); border-radius:
 .st-mute-watch { color: var(--st-mute-watch); }
 .st-tool { color: var(--st-tool); }
 .st-fault { color: var(--st-fault); }
+.st-sleep { color: var(--muted); }
 .st-crash { color: var(--bad); }
 .from-background { color: var(--st-auto-save); } .from-page { color: var(--st-request); } .from-player { color: var(--st-play); } .from-auto-save { color: var(--st-save); } .from-storage { color: var(--st-compress); }
 .row .x b { font-weight: 600; } .x .ok { color: var(--good); } .x .del { color: var(--warn); } .x .err { color: var(--bad); }
@@ -129,6 +130,7 @@ pre { margin: 6px 0; padding: 8px 10px; background: var(--field); border-radius:
 .whole { margin: 10px 0 12px; }
 .whole .track { position: relative; height: 18px; background: var(--field); border-radius: 4px; overflow: hidden; margin-bottom: 2px; }
 .whole .track i { position: absolute; top: 0; height: 100%; min-width: 1px; border-right: 1px solid var(--bg); cursor: pointer; }
+.whole .track i.sleep { cursor: default; border: 0; min-width: 0; }
 .whole .track i:hover { filter: brightness(1.2); }
 .ticks { position: relative; height: 16px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .ticks span { position: absolute; top: 1px; white-space: nowrap; }
@@ -147,6 +149,7 @@ pre { margin: 6px 0; padding: 8px 10px; background: var(--field); border-radius:
 .gone-list { display: flex; flex-wrap: wrap; gap: 4px 18px; padding: 6px 0 2px; }
 @media (max-width: 760px) { .gantt { grid-template-columns: minmax(7em, 1fr) minmax(4em, 1fr) max-content max-content; } }
 .sw.other { background: var(--other); } .sw.check { background: var(--s1); } .sw.save { background: var(--s2); } .sw.compress { background: var(--s3); }
+.sw.sleep { background: repeating-linear-gradient(135deg, var(--line) 0 3px, var(--bg) 3px 7px); }
 .legend { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; margin-bottom: 8px; }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
 .legend .sw { width: 12px; height: 12px; border-radius: 3px; }

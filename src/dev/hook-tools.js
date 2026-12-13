@@ -101,7 +101,7 @@ devSink.flush = () => {
   const now = JSON.stringify([!!settings.dev, settings.devFaults || null]);
   if (now === told) return;
   told = now;
-  callStore('devSetup', [{ on: !!settings.dev, version: settings.version, tab: scope.__vodUnmuterTab || '', faults: settings.devFaults || null }]).catch(() => {});
+  callStore('devSetup', [{ on: !!settings.dev, version: settings.version, tab: scope.__vodUnmuterTab || '', own: !!scope.location && scope.location.pathname === '/robots.txt', faults: settings.devFaults || null }]).catch(() => {});
 };
 
 // ---- live status

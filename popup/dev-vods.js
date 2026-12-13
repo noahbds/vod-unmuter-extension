@@ -1,6 +1,6 @@
 // Dev page: every VOD traced, and one VOD's whole story: timeline, part map,
 // downloads, checks, its saved sound, its traces, and what can be done to it.
-import { findings, PART_STATES, partMap, RESULTS, soundProblems, timeline, vodList } from '../src/dev/findings.js';
+import { decisionLines, findings, isSelection, PART_STATES, partMap, RESULTS, soundProblems, timeline, vodList } from '../src/dev/findings.js';
 import { requestsOf } from '../src/dev/aggregate.js';
 import { testFileOf } from '../src/dev/vod-test.js';
 import { badge, bars, card, clock, download, el, link, muted, num, qualityName, size, span, table, vodName, when } from './dev-ui.js';
@@ -131,7 +131,7 @@ export function vodPage(app, key) {
     parts = partMap(traces.slice().sort((a, b) => a.t - b.t), stored, v.result === 'saved');
     drawMap();
     drawTime();
-    list.set(traces);
+    list.set(traces.filter((l) => !isSelection(l)).concat(decisionLines(d, v.vodId)).sort((a, b) => b.t - a.t));
     if (r.error) says.textContent = r.error;
   })();
   return { el: box, say: (t) => { says.textContent = t; } };

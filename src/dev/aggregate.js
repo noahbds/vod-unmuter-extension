@@ -5,10 +5,11 @@
 // log. An opened export gets the same summaries from its lines (foldAll).
 // Lines about no VOD are summed up under the key ''.
 import { fileOf, HANG_MS, isAborted, isBusyStatus, isGoneStatus, severity } from './signals.js';
+import { addSleep } from './sleep.js';
 
 // Changed whenever what is kept changes: the summaries are then rebuilt.
-export const AGG = 1;
-const KEEP = { slow: 40, errors: 25, crashes: 25, checks: 40, saves: 40, compress: 40, auto: 40 };
+export const AGG = 2;
+const KEEP = { slow: 40, errors: 25, crashes: 25, checks: 40, saves: 40, compress: 40, auto: 40, sleeps: 300 };
 
 // Times are counted in buckets (each 25% longer than the one before):
 // enough for a median, a few numbers per VOD instead of every request's.
@@ -25,7 +26,7 @@ export function percentile(hist, p) {
 export const emptyStat = (vod) => ({
   vod, first: null, last: null, reqFirst: null, reqLast: null, lines: 0, stages: {}, versions: {}, kinds: {}, hist: {}, bytes: 0, bytesBy: {}, handed: 0,
   busy: 0, netErrors: 0, unknown: 0, notSaved: 0, aborted: 0, downloads: {}, slow: [], errors: [], errorCount: 0, crashes: [],
-  checks: [], saves: [], compress: [], auto: [], play: { total: 0, how: {} }, gate: { n: 0, ms: 0, max: 0 }, despiteAudio: 0, savedFrom: {}, faults: 0,
+  checks: [], saves: [], compress: [], auto: [], play: { total: 0, how: {} }, gate: { n: 0, ms: 0, max: 0 }, despiteAudio: 0, savedFrom: {}, faults: 0, sleeps: [],
 });
 
 // The VOD a line is about: its folder, or the one in its request's URL.
@@ -44,6 +45,7 @@ export function fold(s, l) {
   const d = l.data && typeof l.data === 'object' ? l.data : {};
   if (d.vodId && !s.vodId) s.vodId = String(d.vodId);
   if (l.stage === 'fault') s.faults++;
+  if (l.stage === 'sleep' && d.to > d.from) { s.sleeps = addSleep(s.sleeps, d).slice(-KEEP.sleeps); return s; }
   if (l.stage === 'crash') { push(s, 'crashes', Object.assign(brief(l), { file: d.file, line: d.line, stack: String(d.stack || '').slice(0, 1500) })); return s; }
   // Made up with the Dev page's failure switches: not a problem of the extension.
   if (severity(l) === 'bad' && !l.fault) { s.errorCount++; push(s, 'errors', brief(l)); }
