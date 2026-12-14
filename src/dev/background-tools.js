@@ -14,7 +14,7 @@ import { currentAutoList } from '../extension/followed.js';
 import { findWork } from '../extension/twitch-vods.js';
 import { badgeHooks, refreshBadge } from '../extension/results.js';
 import { relayHooks } from '../extension/menu-relay.js';
-import { watchedVods } from '../extension/leave-alone.js';
+import { noteWanted, watchedVods } from '../extension/leave-alone.js';
 import { pickTab, runsThisBuild, send, TWITCH_TABS } from '../extension/tabs.js';
 import { ACTION_DEV, ACTION_DEVLOG, ACTION_DEVLOG_CLEAR, ACTION_DEVTRACE, VU_STORAGE } from '../common/protocol.js';
 import { crashOf } from './crash.js';
@@ -156,6 +156,12 @@ async function preview(force) {
   return { at: Date.now(), ms: Date.now() - t0, channels: channels.length, work, errors: Object.entries(state.channels).filter(([c, x]) => x.error && channels.includes(c)).map(([c, x]) => ({ channel: c, error: x.error })),
     decisions: decisions.map((d) => ({ channel: d.channel, vodId: d.vodId, live: d.live, endedAt: d.endedAt, muted: d.mutedSecondsApi, why: d.decision, saved: d.rec.saved, restorable: d.rec.restorable })) };
 }
+// "Allow again": a VOD auto-save leaves alone.
+api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (!msg || msg.vu !== 'devWanted' || !isDevMode()) return undefined;
+  noteWanted(msg.vodId, true).then(() => sendResponse({ ok: true }), (e) => sendResponse({ error: String((e && e.message) || e) }));
+  return true;
+});
 api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg || msg.vu !== 'devPreview' || !isDevMode()) return undefined;
   preview(msg.all ? 'all' : !!msg.force).then(sendResponse, (e) => sendResponse({ error: String((e && e.message) || e) }));

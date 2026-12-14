@@ -7,6 +7,9 @@
 //
 // Counted in short looks rather than by the clock: a computer that slept
 // for hours only missed one of them.
+// `trouble`: told what happened by the encoder and compress-db.js, for the dev
+// version (dev/store-tools.js), which records it.
+export const watchers = { trouble: null };
 export const limits = { lookMs: 5000, looks: 6 }; // 30 s of silence (tests: less)
 
 // `work`, or an error with `stuck: true` once `progress()` (anything that

@@ -4,6 +4,7 @@
 // d: { now, vods (saved list, with dev.checks), stats (dev/aggregate.js, one
 // per VOD), runs (storage.local devRuns), bg (the background's lines),
 // tools (what the Dev page's tools found) }
+import { playedSeconds, watchedWhole } from '../common/watched.js';
 import { allGone, percentile, requestsOf } from './aggregate.js';
 import { folderInfo, parseRanges } from './signals.js';
 import { addSleep, asleepMs, sleepsIn } from './sleep.js';
@@ -69,6 +70,10 @@ export const RULES = [
   { id: 'compress-stall', title: 'Compression stood still', about: 'The same part, at the same step, for over a minute. A part takes well under a second.', find: (d) => d.stats.filter((s) => (s.stalls || []).length).map((s) => {
     const x = s.stalls.reduce((a, b) => (b.ms > a.ms ? b : a));
     return { level: x.ms >= 5 * 6e4 ? 3 : 2, at: s.stalls[s.stalls.length - 1].t, vod: s.vod, count: s.stalls.length, text: `${x.num == null ? '' : `part ${x.num}, `}${x.step}: ${span(x.ms)} or more`, filter: { vod: s.vod, stages: ['compress'], words: 'stalled' } };
+  }) },
+  { id: 'encoder-restart', title: 'The encoder was started again', about: 'It stopped answering for 30 s, or crashed. The part is encoded again; after three failures in a row compressing waits for the next run.', find: (d) => d.stats.filter((s) => (s.restarts || []).length).map((s) => {
+    const n = (k) => s.restarts.filter((x) => x.kind === k).length, failed = n('failed'), gaveUp = n('gaveUp');
+    return { level: gaveUp ? 2 : 1, at: s.restarts[s.restarts.length - 1].t, vod: s.vod || undefined, count: s.restarts.length, text: [`${plural(n('restart'), 'time')}`, failed && `${plural(failed, 'part')} left lossless`, gaveUp && `given up ${plural(gaveUp, 'time')}`].filter(Boolean).join(', '), tab: 'compression' };
   }) },
   { id: 'compress-failed', title: 'Some parts could not be compressed', about: 'They stay as they were downloaded: they play, but take more room.', find: (d) => d.stats.flatMap((s) => {
     const x = s.compress[s.compress.length - 1];
@@ -197,6 +202,22 @@ export function vodList(d) {
   });
   for (const w of watches.values()) out.push({ key: '', vodId: String(w.vodId), channel: w.channel, title: '', stat: null, saved: null, watch: w, checks: [], lost: 0, muted: 0, restorable: null, savedParts: 0, endedAt: w.endedAt, last: w.lastAt, streamedAt: null, result: 'unknown' });
   return out.sort((a, b) => b.last - a.last);
+}
+
+// What auto-save leaves alone because you don't need it (extension/
+// leave-alone.js), and the VODs you are partway through: [{ vodId, key,
+// channel, title, reason ('deleted', 'watched', ''), at, played, length }].
+export const LEFT_ALONE = { deleted: 'You deleted it', watched: 'You watched it whole', '': 'Not yet' };
+export function leftAlone(d, vods = vodList(d)) {
+  const state = d.autoState || {}, recs = state.vods || {}, deleted = state.deleted || {}, watched = d.watched || {};
+  const byId = new Map(vods.filter((v) => v.vodId).map((v) => [String(v.vodId), v]));
+  const ids = new Set([...Object.keys(deleted), ...Object.keys(watched), ...Object.keys(recs).filter((id) => recs[id].skip)]);
+  return [...ids].map((id) => {
+    const rec = recs[id] || {}, v = byId.get(id) || {}, w = watched[id];
+    const length = rec.length || 0, played = w ? playedSeconds(w.played, length || Infinity) : 0;
+    const reason = deleted[id] ? 'deleted' : rec.skip === 'watched' || (w && !rec.live && watchedWhole(w.played, length)) ? 'watched' : '';
+    return { vodId: id, key: v.key || '', channel: v.channel || rec.channel || '', title: v.title || rec.title || '', reason, at: deleted[id] || (w && w.at) || 0, played, length, live: !!rec.live, stretches: w ? w.played : [] };
+  }).sort((a, b) => !a.reason - !b.reason || b.at - a.at);
 }
 
 // Each muted part of a VOD, from its traces: [{ num, start, state, from,

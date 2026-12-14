@@ -17,7 +17,7 @@
 // raw AAC: each gets its 7-byte ADTS header here.
 import { log } from '../store/log.js';
 import { wrapAdts } from './adts-muxer.js';
-import { unlessStuck } from './stuck.js';
+import { unlessStuck, watchers } from './stuck.js';
 
 const IDLE_MS = 30000; // the worker (and its memory) goes after this long unused
 
@@ -67,6 +67,7 @@ async function start() {
   const w = await makeWorker(encoderUrl);
   const waiting = new Map();
   let next = 0, broken = null, answers = 0;
+  const since = performance.now();
   const fail = (e) => {
     broken = e;
     for (const p of waiting.values()) p.reject(e);
@@ -95,6 +96,8 @@ async function start() {
     call,
     answers: () => answers,
     broken: () => !!broken,
+    parts: 0, // encoded so far
+    about() { return { ranMs: Math.round(performance.now() - since), parts: this.parts, answers, unanswered: waiting.size }; },
     ctxs: new Map(), // "rate|channels|bitrate" -> Promise of { ctx, frameSize }
     // One encode at a time: a ctx holds one stream.
     queue(fn) {
@@ -127,11 +130,11 @@ export async function wasmEncodePcm(chans, info, kbps) {
   try { return await encodeOnce(chans, info, kbps); } catch (e) {
     if (!e || !e.replaced) throw e;
     log('info', `${e.message}: started again`);
-    return encodeOnce(chans, info, kbps);
+    return encodeOnce(chans, info, kbps, true);
   }
 }
 
-async function encodeOnce(chans, info, kbps) {
+async function encodeOnce(chans, info, kbps, again = false) {
   const slot = pool.reduce((best, s) => (s.busy < best.busy ? s : best));
   slot.busy++;
   let mine = null, enc = null;
@@ -141,6 +144,8 @@ async function encodeOnce(chans, info, kbps) {
     return await unlessStuck(mine.then((x) => { enc = x; return encodeWith(x, chans, info, kbps); }), 'the AAC encoder', () => (enc ? enc.answers() + 1 : 0));
   } catch (e) {
     if (e && (e.stuck || (enc && enc.broken()))) {
+      // (Before it's stopped: that empties what it hadn't answered.)
+      if (watchers.trouble) watchers.trouble(Object.assign({ kind: 'restart', why: e.message, silent: !!e.stuck, again }, enc ? enc.about() : {}));
       if (slot.running === mine) stopOne(slot);
       e.replaced = true;
     }
@@ -182,6 +187,7 @@ function encodeWith(enc, chans, info, kbps) {
         if (f) frames.push(f);
       }
     }
+    enc.parts++;
     return frames;
   });
 }

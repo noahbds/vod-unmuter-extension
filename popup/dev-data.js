@@ -24,13 +24,13 @@ export function bgLines(d, f) {
 const newest = (a, b) => b.t - a.t || (b.id || 0) - (a.id || 0);
 
 export async function loadLive() {
-  const local = await api.storage.local.get({ devBgLog: [], devAnswers: [], devRuns: [], devInstall: false, devMuteWatch: {}, devSelections: [], autoState: {}, devAlertsOff: false, devFaults: null, devLife: null });
+  const local = await api.storage.local.get({ devBgLog: [], devAnswers: [], devRuns: [], devInstall: false, devMuteWatch: {}, devSelections: [], autoState: {}, devAlertsOff: false, devFaults: null, devLife: null, watchedVods: {} });
   const settings = await api.storage.sync.get(null).catch(() => ({}));
   const reply = await ask(ACTION_DEVLOG, { limit: 40000 }, true);
   const ok = reply && !reply.error && !reply.noTab && !reply.noAccess;
   const d = {
     name: 'This browser', live: true, now: Date.now(), version: api.runtime.getManifest().version, userAgent: navigator.userAgent, dev: !!local.devInstall, settings,
-    bg: local.devBgLog, answers: local.devAnswers, runs: local.devRuns, muteWatch: local.devMuteWatch, selections: local.devSelections, autoState: local.autoState, alertsOff: local.devAlertsOff, faults: local.devFaults, life: local.devLife || {}, history: {},
+    bg: local.devBgLog, answers: local.devAnswers, runs: local.devRuns, muteWatch: local.devMuteWatch, selections: local.devSelections, autoState: local.autoState, alertsOff: local.devAlertsOff, faults: local.devFaults, life: local.devLife || {}, history: {}, watched: local.watchedVods || {},
     page: ok, lines: (ok && reply.lines) || [], vods: (ok && reply.vods) || [], stats: (ok && reply.stats) || [], tools: (ok && reply.tools) || [], requests: (ok && reply.requests) || {},
     error: ok ? '' : `The Twitch page's part (log, requests, saved VODs) couldn't be read: ${reply && reply.oldPage ? OLD_PAGE : reply && reply.noAccess ? 'the extension isn\'t allowed on twitch.tv' : reply && reply.noTab ? 'no Twitch tab' : 'the Twitch tab didn\'t answer'}. Only the background's part is shown.`,
   };
@@ -76,7 +76,7 @@ export async function runTool(dev, onstate) {
 // An opened export (dev-import.js): everything is in memory.
 export function fromParts(x) {
   const lines = x.allLines;
-  const d = Object.assign({ live: false, page: true, dev: true, error: '', tools: [], selections: [], muteWatch: {}, autoState: {}, settings: null, requests: {}, life: {}, history: {} }, x, {
+  const d = Object.assign({ live: false, page: true, dev: true, error: '', tools: [], selections: [], muteWatch: {}, autoState: {}, settings: null, requests: {}, life: {}, history: {}, watched: {} }, x, {
     lines: lines.filter((l) => l.level !== 'trace'), stats: [...foldAll(lines).values()],
   });
   const traces = lines.filter((l) => l.level === 'trace').sort(newest);

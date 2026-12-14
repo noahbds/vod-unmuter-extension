@@ -9,14 +9,15 @@ const stepFor = (total, most) => STEPS.find((s) => total / s <= most) || total;
 
 // Rows of bars over one time axis. rows: [{ label, bars: [{ cls, from, to,
 // tip, onclick, text }] }]. `clock`: the axis says the time of day, else the
-// time since `from`.
-export function lanes(rows, { from, to, clock = false, marks = [] }) {
+// time since `from` (`place`: the axis is a place in the VOD, `from` included).
+export function lanes(rows, { from, to, clock = false, place = false, marks = [] }) {
   const total = Math.max(1, to - from), x = (t) => (100 * (t - from)) / total;
   const ticks = [], step = stepFor(total, 8);
   if (clock) {
     const off = new Date(from).getTimezoneOffset() * 6e4; // (round times of day here, not in UTC)
     for (let t = Math.ceil((from - off) / step) * step + off; t < to; t += step) ticks.push([x(t), step >= 864e5 || new Date(t).getHours() + new Date(t).getMinutes() === 0 ? new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false })]);
-  } else for (let t = 0; t <= total; t += step) ticks.push([(100 * t) / total, t ? hms(t) : '0']);
+  } else if (place) for (let t = Math.ceil(from / step) * step; t < to; t += step) ticks.push([x(t), hms(t)]);
+  else for (let t = 0; t <= total; t += step) ticks.push([(100 * t) / total, t ? hms(t) : '0']);
   const line = ([p]) => el('i', { class: 'gridline', style: `left:${p}%` });
   return el('div', { class: 'lanes' }, rows.map((r) => [
     el('div', { class: 'lane-label' }, r.label),

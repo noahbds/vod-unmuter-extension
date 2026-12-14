@@ -1,12 +1,13 @@
 // Dev page: the Compression tab. What it's doing now, down to the part and
 // the step, what waits for it, how it ended after each run, where it stood
-// still, and every VOD compressed.
+// still, the encoder's restarts, and every VOD compressed.
 import { COMPRESS, runsOf } from '../src/dev/findings.js';
 import { STALL_MS } from '../src/dev/stall.js';
 import { compressBadge, runFacts, runKey, squeezed } from './dev-runs.js';
 import { devAsk, runTool } from './dev-data.js';
 import { badge, card, el, fill, link, long, muted, num, plural, size, span, table, when } from './dev-ui.js';
 
+const TROUBLE = { restart: ['Started again', 'warn'], failed: ['Part left lossless', 'bad'], gaveUp: ['Given up until the next run', 'bad'] };
 export const stepTable = (app, steps) => table([
   ['VOD', (x) => link((app.vodByKey.get(x.vod) || {}).channel || x.vod, () => app.openVod(x.vod))], ['Part', (x) => (typeof x.num === 'number' ? x.num : ''), 'num'], ['Step', (x) => x.step],
   ['For', (x) => span(x.ms), 'num'], ['', (x) => (!/^wait/.test(x.lane) && x.ms >= STALL_MS[0] ? badge('Stands still', 'bad') : '')],
@@ -45,13 +46,19 @@ export function compressTab(app) {
     const runs = runsOf(app.d).filter((r) => r.compression).map((r) => ({ r, f: runFacts(r, app) })).filter((x) => x.f.compression.kind !== 'none').reverse();
     const done = app.d.stats.flatMap((s) => s.compress.map((c) => Object.assign({ vod: s.vod }, c))).filter((c) => c.changed || c.failed).sort((a, b) => b.t - a.t);
     const stalls = app.d.stats.flatMap((s) => (s.stalls || []).map((x) => Object.assign({ vod: s.vod }, x))).sort((a, b) => b.t - a.t);
+    const restarts = app.d.stats.flatMap((s) => (s.restarts || []).map((x) => Object.assign({ vod: s.vod }, x))).sort((a, b) => b.t - a.t), times = (k) => restarts.filter((x) => x.kind === k).length;
     const of = (k) => runs.filter((x) => x.f.compression.kind === k).length;
     const parts = done.reduce((n, c) => n + (c.changed || 0), 0), ms = done.reduce((n, c) => n + (c.changed ? c.ms : 0), 0);
     const name = (x) => (app.vodByKey.get(x.vod) || {}).channel || x.vod;
     fill(past,
       el('section', { class: 'cards' }, card('After runs', `${num(of('done'))} of ${num(runs.length)} finished`, ['timeout', 'failed', 'closed', 'silent'].filter(of).map((k) => `${num(of(k))} ${COMPRESS[k].toLowerCase()}`).join(', '), of('timeout') || of('failed') ? 'bad' : ''),
-        card('Compressed', plural(parts, 'part'), `${plural(done.length, 'time')}, ${size(done.reduce((n, c) => n + (c.freed || 0), 0))} freed`), card('Per part', parts ? span(ms / parts) : '–', 'with its neighbours read and written')),
+        card('Compressed', plural(parts, 'part'), `${plural(done.length, 'time')}, ${size(done.reduce((n, c) => n + (c.freed || 0), 0))} freed`), card('Per part', parts ? span(ms / parts) : '–', 'with its neighbours read and written'),
+        card('Encoder restarts', num(times('restart')), restarts.length ? `${plural(times('failed'), 'part')} left lossless, given up ${plural(times('gaveUp'), 'time')}` : 'none recorded', times('gaveUp') || times('failed') ? 'bad' : times('restart') ? 'warn' : '')),
       stalls.length ? [el('h2', null, 'Where it stood still'), table([['When', (x) => when(x.t)], ['VOD', name], ['Part', (x) => (x.num == null ? '' : x.num), 'num'], ['Step', (x) => x.step], ['For at least', (x) => span(x.ms), 'num']], stalls, { onrow: (x) => app.go('trace', { vod: x.vod, stages: ['compress'] }) })] : '',
+      restarts.length ? [el('h2', null, 'Encoder restarts'), el('p', { class: 'muted' }, 'The encoder is started again when it says nothing for 30 s, or crashes, and its part is encoded once more.'),
+        table([['When', (x) => when(x.t)], ['What', (x) => badge(x.kind === 'restart' && x.again ? 'Started again, 2nd time' : TROUBLE[x.kind][0], TROUBLE[x.kind][1])], ['VOD', (x) => (x.vod ? name(x) : 'a measurement')], ['Part', (x) => (x.num == null ? '' : x.num), 'num'], ['Why', (x) => x.why + (x.left ? `, ${plural(x.left, 'part')} left to do` : '')],
+          ['Had run for', (x) => (x.ranMs == null ? '' : long(x.ranMs)), 'num'], ['Parts it had done', (x) => (x.parts == null ? '' : num(x.parts)), 'num'], ['Frames unanswered', (x) => (x.unanswered == null ? '' : num(x.unanswered)), 'num'], ['Its tab', (x) => (x.hidden === undefined ? '' : x.hidden ? 'In the background' : 'In front')]],
+        restarts, { onrow: (x) => app.go('trace', { vod: x.vod, stages: ['compress'] }), can: (x) => !!x.vod })] : '',
       el('h2', null, 'After each run'),
       runs.length ? table([['Run', (x) => when(x.r.at)], ['Parts saved', (x) => num(x.f.parts), 'num'], ['Ended', (x) => [compressBadge(x.f.compression), x.f.compression.more ? el('span', { class: 'muted' }, ' another run went on') : '']], ['Took', (x) => long(x.f.compression.ms), 'num'], ['VODs recorded', (x) => num(x.r.phases.filter((p) => p.after).length), 'num'], ['Freed', (x) => (x.f.compression.freed ? size(x.f.compression.freed) : ''), 'num'], ['Why', (x) => x.f.compression.error || (x.f.compression.inferred ? 'worked out from its length' : '')]], runs, { onrow: (x) => app.openRun(runKey(x.r)) }) : muted('No run saved anything yet.'),
       el('h2', null, 'Each VOD'),

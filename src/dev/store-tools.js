@@ -14,6 +14,7 @@ import { partEntry } from '../storage/records.js';
 import { alertsIn } from './aggregate.js';
 import { crashOf } from './crash.js';
 import { sleepBetween, TICK_MS } from './sleep.js';
+import { limits, watchers } from '../media/stuck.js';
 import { stallsIn } from './stall.js';
 import { span } from './findings.js';
 import { compareSound, holeAt, peaks, rms, toPcm16 } from './sound.js';
@@ -62,6 +63,24 @@ function watchStalls(slept) {
     devLogAdd([line]).catch(() => {});
   }
 }
+// The encoder stopped answering, or crashed, and was started again; a part
+// failed for it; compressing given up. The encoder doesn't know its part:
+// the one longest at this step (the others take far less than a second).
+const blamed = new WeakSet();
+watchers.trouble = (x) => {
+  if (!setup.on) return;
+  let { vod, num } = x;
+  if (!vod) {
+    const at = [...compressAt.values()].filter((p) => /encoder|encoding/.test(p.step)).sort((a, b) => blamed.has(a) - blamed.has(b) || a.at - b.at)[0];
+    if (at) { blamed.add(at); ({ vod, num } = at); }
+  }
+  const line = { t: Date.now(), where: 'storage', tab: setup.tab, ver: setup.version, level: 'trace', stage: 'compress', text: '', data: Object.assign({}, x, { trouble: x.kind, vod, num, hidden: setup.hidden, silentFor: x.silent ? limits.lookMs * limits.looks : undefined }) };
+  delete line.data.kind;
+  line.text = x.kind === 'restart' ? `encoder started again${x.again ? ' (second time for this part)' : ''}: ${x.why}${x.ranMs >= 0 ? `, after ${span(x.ranMs)} and ${x.parts} part(s)` : ''}` : x.kind === 'failed' ? `part ${num} left lossless: ${x.why}` : `compressing given up until the next run: ${x.why}`;
+  if (vod) line.vod = vod;
+  if (typeof num === 'number') line.seg = num;
+  devLogAdd([line]).catch(() => {});
+};
 // "Compression stops answering" (failure switch): until it's off.
 async function heldUp(vod) {
   if (!faults() || !faults().hang) return;
@@ -305,6 +324,7 @@ Object.assign(storeApi, {
   devStats: devDb.devStats, devToolPut: devDb.devToolPut, devToolGet: devDb.devToolGet, devToolList: devDb.devToolList, devAnswers: devDb.devAnswers, devHistory: devDb.devHistory,
   devCompressState: compressState,
   compressVod: async (...a) => { await heldUp(a[0]); return compressVod(...a); },
+  devHidden: (hidden) => { setup.hidden = !!hidden; return true; },
   devSetup: (s) => { setup = Object.assign({ on: false, faults: null }, s); if (setup.on) watchSleep(); return true; },
   devPart, devParts, devSoundCheck, devCompareSound, devBenchmark, devHealth,
   // "Browser storage full" (failure switch).

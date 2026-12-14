@@ -40,10 +40,12 @@ was thrown away.
 | One run (`#run=`) | Facts, true timeline with sleep cut out, VODs, requests, time per part, compression, decisions, traces |
 | Race | Delays from the stream's end to saved, and how long sound survives |
 | Speed | Where time goes, latency by kind, trends by day and version |
-| Compression | What it is doing now, what waits, every past one, stalls |
+| Compression | What it is doing now, what waits, every past one, stalls, encoder restarts |
+| VODs | Every VOD, and those auto-save leaves alone: why, how much was watched, "Allow again" |
+| One VOD | As before, with its playback: each part given and how, quality changes, jumps, waits, pauses, errors |
 | State | Alarms, locks, tabs, queues, background restarts |
 
-VODs, Channels, Log, Trace, Storage, Tools and Compare stay.
+Channels, Log, Trace, Storage, Tools and Compare stay.
 
 **Rules for the runs page.** One scale per chart, always labelled. Saving and
 compressing are separate numbers: only saving is a race. Plain words for what
@@ -58,8 +60,11 @@ started a run. Nothing inferred is drawn as measured.
 
 ## Not here
 
-Fixing the stuck compression. It changes the release, and the cause isn't known:
-the stall record is what will show it.
+Why the encoder goes silent in Firefox. 2.2.1 starts it again after 30 s (a
+release change); the encoder restarts record when, and after how much work.
+
+Ideas left out: automatic sound checks, missed VODs, memory over time, "copy for
+a bug report".
 
 ## Tests
 

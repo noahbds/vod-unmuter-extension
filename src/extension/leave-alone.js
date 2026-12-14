@@ -29,11 +29,13 @@ export async function noteDeleted(vodIds) {
   log('info', `auto-save: ${ids.length} VOD(s) whose saved audio you deleted won't be auto-saved again (${ids.join(', ')})`);
 }
 
-// "Save it again", on the VOD's page.
-export async function noteWanted(vodId) {
+// "Save it again", on the VOD's page. `watched`: forget what was played of it
+// too (the dev version's "Allow again").
+export async function noteWanted(vodId, watched = false) {
   const id = String(vodId);
   const { autoState } = await api.storage.local.get({ autoState: {} });
-  if (!((autoState && autoState.deleted) || {})[id]) return;
+  if (watched) await changePlayed((all) => { delete all[id]; });
+  else if (!((autoState && autoState.deleted) || {})[id]) return;
   await updateState((state) => {
     state.deleted = Object.assign({}, state.deleted);
     delete state.deleted[id];
@@ -44,10 +46,13 @@ export async function noteWanted(vodId) {
 let writes = Promise.resolve(); // (one at a time: two tabs can play)
 export function notePlayed(vodId, from, to) {
   if (!isVodId(vodId) || !Number.isFinite(from) || !Number.isFinite(to) || from < 0 || to <= from || to > LONGEST_VOD) return writes;
+  return changePlayed((all) => { all[vodId] = { at: Date.now(), played: addPlayed((all[vodId] || {}).played, from, to) }; });
+}
+function changePlayed(change) {
   writes = writes.then(async () => {
     const { watchedVods } = await api.storage.local.get({ watchedVods: {} });
     dropOld(watchedVods, WATCHED_DAYS, (x) => x.at);
-    watchedVods[vodId] = { at: Date.now(), played: addPlayed((watchedVods[vodId] || {}).played, from, to) };
+    change(watchedVods);
     await api.storage.local.set({ watchedVods });
   }).catch(() => {});
   return writes;

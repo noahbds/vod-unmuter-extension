@@ -9,9 +9,11 @@
 //   Answers: Twitch's playlists and API replies as text (dev/answers.js).
 //   Player errors: the page sees the video stop ("Error #3000"), the copy of
 //     the hook that served its parts says which ones, and how (below).
+//   Playback: the parts that aren't muted, and what the video did with them
+//     (jumps, waits, pauses), for the VOD's page (dev/playback.js).
 //   Live status: what this copy of the hook is doing, when the Dev page asks.
 import { scope } from '../shared/scope.js';
-import { channel, devHooks, devSink, INSTANCE, IS_PAGE, post, realFetch, settings, WHERE } from '../shared/state.js';
+import { channel, devHooks, devSink, INSTANCE, IS_PAGE, post, realFetch, segments, settings, vodIdsByBase, WHERE } from '../shared/state.js';
 import { headersOf, msSince, trace } from '../shared/logger.js';
 import { callStore, storeStatus } from '../storage/client.js';
 import { jobs, isCurrent } from '../recovery/recovery-state.js';
@@ -53,6 +55,7 @@ devHooks.answer = (url, res, sentAt, body) => {
   try { copy = res.clone(); } catch (e) { return; }
   const ms = msSince(sentAt);
   copy.text().then((text) => {
+    readStarts(url, text);
     const a = readAnswer({ url, body, status: res.status, ms, headers: headersOf(res), text });
     const t = Date.now(), before = lastAnswers.get(a.key);
     const line = { t, where: WHERE, level: 'trace', stage: 'answer', data: a.data };
@@ -115,9 +118,95 @@ if (IS_PAGE && scope.document && scope.document.addEventListener) {
     post({ type: 'dev-player-error', id, error: e });
     setTimeout(() => {
       channel.removeEventListener('message', on);
-      if (!noted) trace('play', null, `the player stopped with an error at ${Math.round(e.atSec)} s: ${e.message}`, Object.assign({ playerError: true, how: 'no muted part of this VOD is known' }, e));
+      if (!noted) trace('play', vodOf(e.vodId), `the player stopped with an error at ${Math.round(e.atSec)} s: ${e.message}`, Object.assign({ playerError: true, how: 'no muted part of this VOD is known' }, e));
     }, ANSWER_MS);
   }, true);
+}
+
+// ---- playback
+// The parts that aren't muted pass untouched: noted here, with where they
+// start (from the quality's playlist). The muted ones have their own trace.
+const starts = new Map(); // quality's folder URL -> Map(part -> [start, seconds])
+function readStarts(url, text) {
+  if (!text.includes('#EXTINF')) return;
+  const at = new Map();
+  let time = 0, sec = 0;
+  for (const raw of text.split('\n')) {
+    const line = raw.trim();
+    if (line.startsWith('#EXTINF:')) sec = parseFloat(line.slice(8)) || 0;
+    else if (line && line[0] !== '#') { const m = /^(\d+)/.exec(line); if (m) at.set(+m[1], [+time.toFixed(3), sec]); time += sec; sec = 0; }
+  }
+  const key = url.split('?')[0].replace(/[^/]*$/, '');
+  starts.delete(key);
+  starts.set(key, at);
+  if (starts.size > 12) starts.delete(starts.keys().next().value);
+}
+const folderOf = (base) => base.split('/').slice(-2)[0];
+const playerFetch = scope.fetch; // (player/segment-handler.js)
+scope.fetch = function (input, init) {
+  const answer = playerFetch.call(this, input, init);
+  if (settings.version && !settings.dev) return answer;
+  const url = typeof input === 'string' ? input : (input && (input.href || input.url)) || '';
+  const f = fileOf(url);
+  if (!f || segments.has(url)) return answer;
+  const t0 = Date.now();
+  const say = (how, more) => { const [start, sec] = (starts.get(`${f.base}${f.q}/`) || new Map()).get(f.num) || []; trace('play', { vodKey: folderOf(f.base), dir: f.q, num: f.num }, `part ${f.num}: ${how} in ${Date.now() - t0} ms`, Object.assign({ given: how, quality: f.q, container: f.ext, start, sec, ms: Date.now() - t0 }, more)); };
+  answer.then((r) => say(`Twitch's own file, not muted (${r.status})`, { status: r.status, bytes: Number(r.headers.get('content-length')) || undefined }),
+    (e) => (init && init.signal && init.signal.aborted) || (e && e.name === 'AbortError') ? say('the player aborted the request', { stopped: true }) : say(`Twitch's own file, no answer (${(e && e.message) || e})`, { status: 'error' }));
+  return answer;
+};
+
+// The page sees the video. Its events wait until its VOD's folder is known.
+const vodOf = (id) => { for (const [base, x] of vodIdsByBase) if (String(x) === String(id)) return { vodKey: folderOf(base) }; const j = jobs.find((x) => x.vodId && String(x.vodId) === String(id)); return j ? { vodKey: j.vodKey } : null; };
+if (IS_PAGE && scope.document && scope.document.addEventListener) {
+  const WAIT_MIN_MS = 250, HELD = 50;
+  const pathId = () => (/\/videos\/(\d+)/.exec(scope.location.pathname) || [])[1] || '';
+  const openedOn = pathId();
+  let id = '', since = 0, last = null, seek = null, wait = null, pause = null, held = [];
+  const at = (sec) => Math.round(sec * 100) / 100;
+  const send = (x) => trace('play', vodOf(x.id), x.text, Object.assign({ vodId: x.id }, x.data));
+  const say = (text, data) => {
+    held.push({ id, text, data: Object.assign({ hidden: scope.document.hidden }, data) });
+    if (vodOf(id)) { held.forEach(send); held = []; } else if (held.length > HELD) held.shift();
+  };
+  const endSeek = () => { const s = seek; seek = null; if (s) say(`jumped from ${at(s.from)} to ${at(s.to)} s, playing again after ${Date.now() - s.t} ms`, { player: 'jump', at: at(s.to), from: at(s.from), to: at(s.to), ms: Date.now() - s.t }); };
+  const endWait = (over) => {
+    const w = wait, ms = w && Date.now() - w.t;
+    wait = null;
+    if (w && ms >= WAIT_MIN_MS) say(`stood still at ${at(w.at)} s for ${ms} ms${over ? '' : ', and never went on'}`, { player: 'wait', at: at(w.at), ms, over });
+  };
+  const endPause = (over) => { const p = pause; pause = null; if (p && Date.now() - p.t >= WAIT_MIN_MS) /* (Twitch pauses for a moment to jump) */ say(`paused at ${at(p.at)} s for ${Date.now() - p.t} ms`, { player: 'pause', at: at(p.at), ms: Date.now() - p.t, over }); };
+  // From opening the page to the first picture that moves. (Twitch loads its video before it is in the page: no event of that.)
+  const start = (over, sec) => say(over ? `started at ${at(sec)} s, after ${Date.now() - since} ms` : 'never started', { player: 'start', at: sec === undefined ? undefined : at(sec), ms: Date.now() - since, over });
+  // Leaving the page, or another VOD.
+  const end = () => { if (last === null) start(false); endSeek(); endWait(false); endPause(false); last = null; };
+  const on = {
+    seeking: (v) => { if (last === null) return; if (wait) endWait(true); if (seek) seek.to = v.currentTime; else seek = { t: Date.now(), from: last, to: v.currentTime }; },
+    seeked: (v) => { if (seek) seek.to = v.currentTime; if (v.paused) endSeek(); },
+    waiting: (v) => { if (last !== null && !seek && !wait) wait = { t: Date.now(), at: v.currentTime }; },
+    playing: () => { endSeek(); endWait(true); endPause(true); },
+    pause: (v) => { if (last !== null && !v.ended) pause = { t: Date.now(), at: v.currentTime }; },
+    ended: (v) => say(`played to the end (${at(v.currentTime)} s)`, { player: 'end', at: at(v.currentTime) }),
+    ratechange: (v) => { if (last !== null) say(`speed ${v.playbackRate} at ${at(v.currentTime)} s`, { player: 'speed', at: at(v.currentTime), rate: v.playbackRate }); },
+    timeupdate: (v) => {
+      if (v.seeking || v.paused) return;
+      if (last === null) start(true, v.currentTime);
+      if (wait && v.currentTime > wait.at + 0.05) endWait(true);
+      if (seek && v.currentTime > seek.to + 0.05) endSeek();
+      last = v.currentTime;
+    },
+  };
+  for (const [name, fn] of Object.entries(on)) {
+    scope.document.addEventListener(name, (ev) => {
+      if (settings.version && !settings.dev) return; // (not known yet: the log holds the lines)
+      const now = pathId();
+      if (now !== id) { if (id) end(); held = []; since = !id && now === openedOn ? performance.timeOrigin : Date.now(); id = now; }
+      const v = ev.target;
+      if (id && v && v.tagName === 'VIDEO' && v === scope.document.querySelector('video')) fn(v);
+    }, true);
+  }
+  scope.addEventListener('pagehide', () => { if (id) { end(); devSink.flush(); } });
+  scope.document.addEventListener('visibilitychange', () => { if (settings.dev) callStore('devHidden', [scope.document.hidden]).catch(() => {}); });
 }
 
 // ---- failure switches
@@ -152,7 +241,7 @@ devSink.flush = () => {
   const now = JSON.stringify([!!settings.dev, settings.devFaults || null]);
   if (now === told) return;
   told = now;
-  callStore('devSetup', [{ on: !!settings.dev, version: settings.version, tab: scope.__vodUnmuterTab || '', own: !!scope.location && scope.location.pathname === '/robots.txt', faults: settings.devFaults || null }]).catch(() => {});
+  callStore('devSetup', [{ on: !!settings.dev, version: settings.version, tab: scope.__vodUnmuterTab || '', own: !!scope.location && scope.location.pathname === '/robots.txt', faults: settings.devFaults || null, hidden: !!(scope.document && scope.document.hidden) }]).catch(() => {});
 };
 
 // ---- live status

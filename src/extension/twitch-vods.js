@@ -147,7 +147,7 @@ export async function findWork(channels, state, force, saved = new Map(), runId 
         const note = (text) => { notes.push(text); decisions.push({ channel: login, vodId: v.id, live, endedAt: live ? null : new Date(endedAt).toISOString(), lengthSec: v.lengthSeconds, mutedSecondsApi: mutedSecondsOf(v), decision: text.slice(what.length + 2), rec: { lastRun: rec.lastRun || null, retryAfter: rec.retryAfter || null, saved: rec.saved, restorable: rec.restorable, checkedMutedSeconds: rec.checkedMutedSeconds, error: rec.error || null } }); };
         if (!live && now - endedAt > WINDOW_HOURS * 36e5) continue;
         const rec = state.vods[v.id] || (state.vods[v.id] = { channel: login, createdAt: v.createdAt });
-        Object.assign(rec, { channel: login, createdAt: v.createdAt, title: v.title, live, endedAt: live ? null : endedAt });
+        Object.assign(rec, { channel: login, createdAt: v.createdAt, title: v.title, live, endedAt: live ? null : endedAt, length: v.lengthSeconds });
         // Yours to decide, so even for "Check now" and whatever Twitch mutes later.
         rec.skip = leaveAlone(v.id, { deleted: state.deleted, watched, live, length: v.lengthSeconds }) || null;
         if (rec.skip) {

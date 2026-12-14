@@ -8,8 +8,8 @@ import { fileOf, HANG_MS, isAborted, isBusyStatus, isGoneStatus, severity } from
 import { addSleep } from './sleep.js';
 
 // Changed whenever what is kept changes: the summaries are then rebuilt.
-export const AGG = 3;
-const KEEP = { slow: 40, errors: 25, crashes: 25, checks: 40, saves: 40, compress: 40, auto: 40, sleeps: 300, stalls: 40, playerErrors: 25 };
+export const AGG = 4;
+const KEEP = { slow: 40, errors: 25, crashes: 25, checks: 40, saves: 40, compress: 40, auto: 40, sleeps: 300, stalls: 40, restarts: 40, playerErrors: 25 };
 
 // Times are counted in buckets (each 25% longer than the one before):
 // enough for a median, a few numbers per VOD instead of every request's.
@@ -26,7 +26,7 @@ export function percentile(hist, p) {
 export const emptyStat = (vod) => ({
   vod, first: null, last: null, reqFirst: null, reqLast: null, lines: 0, stages: {}, versions: {}, kinds: {}, hist: {}, bytes: 0, bytesBy: {}, handed: 0,
   busy: 0, netErrors: 0, unknown: 0, notSaved: 0, aborted: 0, downloads: {}, slow: [], errors: [], errorCount: 0, crashes: [],
-  checks: [], saves: [], compress: [], auto: [], play: { total: 0, how: {} }, gate: { n: 0, ms: 0, max: 0 }, despiteAudio: 0, savedFrom: {}, faults: 0, sleeps: [], stalls: [], playerErrors: [], days: {},
+  checks: [], saves: [], compress: [], auto: [], play: { total: 0, how: {} }, gate: { n: 0, ms: 0, max: 0 }, despiteAudio: 0, savedFrom: {}, faults: 0, sleeps: [], stalls: [], restarts: [], playerErrors: [], days: {},
 });
 
 // The VOD a line is about: its folder, or the one in its request's URL.
@@ -55,6 +55,7 @@ export function fold(s, l) {
   if (severity(l) === 'bad' && !l.fault) { s.errorCount++; push(s, 'errors', brief(l)); }
   if (!l.fault) foldDay(s, l, d);
   if (l.stage === 'compress' && d.stalled) { if (!d.waiting && !l.fault) push(s, 'stalls', { t: l.t, ms: d.stalledMs, step: d.step, num: d.num }); return s; }
+  if (l.stage === 'compress' && d.trouble) { push(s, 'restarts', { t: l.t, kind: d.trouble, num: d.num ?? l.seg, why: d.why, again: d.again, ranMs: d.ranMs, parts: d.parts, unanswered: d.unanswered, hidden: d.hidden, left: d.left, tab: l.tab }); return s; }
   if (d.playerError) push(s, 'playerErrors', { t: l.t, seg: l.seg, atSec: d.atSec, message: d.message, how: d.how, quality: d.quality, container: d.container });
   if (l.stage === 'request' && d.kind && d.status !== undefined) foldRequest(s, l, d);
   else if (l.stage === 'request' && /no answer after/.test(l.text) && !l.fault) s.unknown++;
@@ -104,7 +105,7 @@ function foldDay(s, l, d) {
       add('timedParts');
       for (const k of Object.keys(PART_STEPS)) add(k, Number(d.timing[k] ?? d[k]) || 0);
     }
-  } else if (l.stage === 'compress' && d.stalled) { if (!d.waiting) add('stalls'); } else if (l.stage === 'compress' && l.vod && d.ms !== undefined) {
+  } else if (l.stage === 'compress' && d.stalled) { if (!d.waiting) add('stalls'); } else if (l.stage === 'compress' && d.trouble) { if (d.trouble === 'restart') add('restarts'); } else if (l.stage === 'compress' && l.vod && d.ms !== undefined) {
     add('compressed', d.changed || 0);
     if (d.changed) add('compressMs', d.ms);
     add('freed', d.freedBytes || 0);

@@ -1,13 +1,38 @@
 // Dev page: every VOD traced, and one VOD's whole story: timeline, part map,
 // downloads, checks, its saved sound, its traces, and what can be done to it.
-import { decisionLines, findings, isSelection, PART_STATES, partMap, RESULTS, soundProblems, timeline, vodList } from '../src/dev/findings.js';
+import { decisionLines, findings, LEFT_ALONE, leftAlone, isSelection, PART_STATES, partMap, RESULTS, soundProblems, timeline, vodList } from '../src/dev/findings.js';
+import { NUDGE_SEC, GIVEN, countsOf, sittings, stretches } from '../src/dev/playback.js';
 import { requestsOf } from '../src/dev/aggregate.js';
 import { testFileOf } from '../src/dev/vod-test.js';
-import { badge, bars, card, clock, download, el, link, muted, num, qualityName, size, span, table, vodName, when } from './dev-ui.js';
-import { bgLines, devAsk, runTool } from './dev-data.js';
+import { badge, bars, card, clock, download, el, fold, legend, link, muted, num, plural, qualityName, size, span, table, vodName, when } from './dev-ui.js';
+import { lanes } from './dev-charts.js';
+import { askBackground, bgLines, devAsk, runTool } from './dev-data.js';
 import { traceList } from './dev-lines.js';
 
 const KIND = { saved: 'good', partly: 'warn', removed: '', notsaved: 'warn', failed: 'bad', gone: 'gone', unmuted: '', unknown: '' };
+
+// ---- what auto-save leaves alone
+const opened = new Set();
+const share = (x) => (x.length ? `${Math.floor(Math.min(100, (100 * x.played) / x.length))}% of ${clock(x.length)}` : x.played ? `${clock(x.played)} of a length not known yet` : '');
+const allowAgain = (app, x, then) => el('button', { type: 'button', class: 'allow', title: 'Forgets that you deleted it, and what you watched of it', onclick: async (e) => {
+  e.stopPropagation();
+  const b = e.currentTarget;
+  b.disabled = true;
+  const r = await askBackground({ vu: 'devWanted', vodId: x.vodId });
+  if (r && r.ok) return app.reload(then);
+  b.disabled = false;
+  b.textContent = 'It failed: try again';
+  b.title = (r && r.error) || '';
+  return undefined;
+} }, 'Allow again');
+function leftAloneList(app) {
+  const rows = leftAlone(app.d, app.vods), left = rows.filter((x) => x.reason).length;
+  if (!rows.length) return null;
+  return fold(opened, 'alone', `Auto-save leaves ${plural(left, 'VOD')} alone${rows.length > left ? `, and you're partway through ${num(rows.length - left)}` : ''}`,
+    el('p', { class: 'muted' }, 'A VOD whose saved sound you deleted, or that you watched to 90%, isn\'t saved again. What you watch is only noted while auto-save is on, and forgotten after 14 days. Once allowed, a VOD is looked at in the next run, if it ended less than 7 days ago.'),
+    el('div', { id: 'leftAlone' }, table([['Left alone', (x) => badge(LEFT_ALONE[x.reason], x.reason ? 'warn' : '')], ['Channel', (x) => x.channel || '?'], ['Title', (x) => x.title || `VOD ${x.vodId}`, 'title'], ['Watched', share, 'num'], ['When', (x) => when(x.at)], ['', (x) => (x.reason && app.d.live ? allowAgain(app, x, () => app.go('vods')) : '')]],
+      rows, { onrow: (x) => app.openVod(x.key), can: (x) => !!x.key })));
+}
 
 // ---- the list
 let state = { words: '', result: '' };
@@ -33,7 +58,7 @@ export function vodsTab(app, result, words) {
   };
   q.addEventListener('input', draw);
   draw();
-  return { el: el('div', null, el('div', { class: 'filters' }, q, chips, el('span', { class: 'grow' }), count), out), refresh: draw };
+  return { el: el('div', null, el('div', { class: 'filters' }, q, chips, el('span', { class: 'grow' }), count), leftAloneList(app), out), refresh: draw };
 }
 
 // ---- one VOD
@@ -43,7 +68,7 @@ export function vodPage(app, key) {
   const v = app.vodByKey.get(key) || vodList(d).find((x) => x.key === key);
   if (!v) return { el: muted('This VOD isn\'t in this log any more.') };
   const s = v.stat;
-  const box = el('div', { id: 'vod' }), map = el('div', { id: 'partmap' }, muted('Reading its traces…')), part = el('div', { class: 'detail', id: 'part', hidden: '' }), time = el('div', { id: 'timeline' }), says = el('span', { class: 'muted', role: 'status', id: 'vodState' });
+  const box = el('div', { id: 'vod' }), map = el('div', { id: 'partmap' }, muted('Reading its traces…')), part = el('div', { class: 'detail', id: 'part', hidden: '' }), time = el('div', { id: 'timeline' }), played = el('div', { id: 'playback' }, muted('Reading its traces…')), says = el('span', { class: 'muted', role: 'status', id: 'vodState' });
   const list = traceList(app, 'This VOD\'s traces');
   let traces = [], parts = [];
   const about = { vod: key, vodId: v.vodId, title: v.title, channel: v.channel, streamedAt: v.streamedAt };
@@ -101,6 +126,8 @@ export function vodPage(app, key) {
     time.replaceChildren(rows.length ? el('ol', { class: 'timeline' }, rows.map((r) => el('li', { class: r.bad ? 'bad' : null }, el('span', { class: 't' }, when(r.t)), el('span', null, r.text), el('span', { class: 'muted' }, r.ms ? span(r.ms) : '')))) : muted('Nothing recorded.'));
   };
 
+  const alone = v.vodId && leftAlone(d, [v]).find((x) => x.vodId === v.vodId);
+
   const last = (name) => (s && s[name].length ? s[name][s[name].length - 1] : null);
   const auto = last('auto'), mine = findings(Object.assign({}, d, { runs: [] })).filter((f) => f.vod === key);
   box.append(
@@ -113,8 +140,10 @@ export function vodPage(app, key) {
       link('Open in Trace', () => app.go('trace', { vod: key })), v.vodId ? el('a', { href: `https://www.twitch.tv/videos/${v.vodId}`, target: '_blank', rel: 'noreferrer' }, 'Open on Twitch') : null, says),
     el('section', { class: 'cards' }, card('Muted parts', num(v.muted), v.restorable == null ? '' : `${num(v.restorable)} restorable`), card('Saved', num(v.savedParts), v.saved && v.saved.bytes ? size(v.saved.bytes) : '', v.savedParts ? 'good' : ''), card('Lost', num(v.lost), 'deleted between two checks', v.lost ? 'bad' : ''),
       s ? card('Downloaded', size(s.bytes), `${num(requestsOf(s))} requests`) : null, auto ? card('Last auto-save', span(auto.ms), `checking ${span(auto.check)}, saving ${span(auto.save)}`) : null),
+    alone && alone.reason ? el('div', { class: 'notice info', id: 'alone' }, `Auto-save leaves this VOD alone: ${alone.reason === 'deleted' ? 'you deleted its saved sound' : 'you watched it whole'} (${[when(alone.at), share(alone) && `${share(alone)} watched`].filter(Boolean).join(', ')}). `, d.live ? allowAgain(app, alone, () => app.openVod(key)) : '') : '',
     mine.length ? el('ul', { class: 'findings' }, mine.map((f) => el('li', null, badge(f.level === 3 ? 'Serious' : f.level === 2 ? 'Look' : 'Note', f.level === 3 ? 'bad' : f.level === 2 ? 'warn' : ''), el('div', null, el('b', null, f.title), ` ${f.text}`), f.filter ? link('Show', () => app.go('trace', f.filter)) : null))) : '',
     el('h2', null, 'Muted parts'), part, map,
+    el('h2', null, 'Playback'), played,
     el('div', { class: 'cols' }, el('section', null, el('h2', null, 'Timeline'), time),
       s && s.bytes ? el('section', null, el('h2', null, 'Downloaded, by quality'), bars(Object.entries(s.bytesBy).sort((a, b) => b[1] - a[1]).map(([q, b]) => ({ label: qualityName(q), value: b, text: size(b) }))),
         el('h2', null, 'Requests'), table([['Kind', ([k]) => k], ['Answers', ([, x]) => Object.entries(x).map(([st, n]) => `${st} × ${num(n)}`).join(', ')]], Object.entries(s.kinds))) : null),
@@ -132,10 +161,51 @@ export function vodPage(app, key) {
     parts = partMap(traces.slice().sort((a, b) => a.t - b.t), stored, v.result === 'saved', known);
     drawMap();
     drawTime();
+    drawPlayback(played, traces, (l) => list.set(l));
     list.set(traces.filter((l) => !isSelection(l)).concat(decisionLines(d, v.vodId)).sort((a, b) => b.t - a.t));
     if (r.error) says.textContent = r.error;
   })();
   return { el: box, say: (t) => { says.textContent = t; } };
+}
+
+// ---- playback: one sitting at a time
+const GIVEN_CLS = { untouched: 'other', original: 'check', other: 'save', saved: 'compress', muted: 'sleep' };
+const ROWS = 400;
+const eventText = (e) => ({
+  quality: () => `Quality: ${qualityName(e.from)} to ${qualityName(e.to)}`,
+  jump: () => `${Math.abs(e.to - e.from) < NUDGE_SEC ? 'The player moved itself' : 'Jumped'} from ${clock(e.from)} to ${clock(e.to)}`,
+  start: () => (e.over === false ? 'Never started' : 'Started'),
+  wait: () => (e.over === false ? 'Stood still, and never went on' : 'Stood still, waiting for data'),
+  pause: () => 'Paused', speed: () => `Speed ${e.rate}`, end: () => 'Played to the end', error: () => `Error: ${e.message}`,
+}[e.kind] || (() => e.kind))();
+function drawPlayback(box, traces, show) {
+  const all = sittings(traces);
+  if (!all.length) { box.replaceChildren(muted('Not played since this was recorded.')); return; }
+  const body = el('div');
+  const draw = (s) => {
+    const n = countsOf(s), per = [...stretches(s)], of = (k) => s.events.filter((e) => e.kind === k);
+    const kinds = Object.keys(GIVEN).filter((k) => s.parts.some((p) => p.kind === k));
+    const places = per.flatMap(([, b]) => b.flatMap((x) => [x.from, x.to])).concat(s.events.map((e) => e.at)).filter((x) => x >= 0);
+    const from = Math.min(...places), to = Math.max(...places, from + 60);
+    const thin = (e, cls) => ({ cls, from: e.at * 1000, to: e.at * 1000 + 1, tip: `${when(e.t)}, at ${clock(e.at)}: ${eventText(e)}${e.ms ? ` (${span(e.ms)})` : ''}` });
+    const lane = (label, list, cls = 'ink') => (list.length ? [{ label, bars: list.filter((e) => e.at >= 0).map((e) => thin(e, cls)) }] : []);
+    body.replaceChildren(
+      el('section', { class: 'cards' },
+        card('Parts given', num(n.parts), `${num(n.changed)} with sound put in, ${num(n.muted)} played muted`),
+        card('Stood still', plural(n.waits, 'time'), n.waits ? `${span(n.waitMs)} in all, longest ${span(n.longest)}` : '', n.longest > 5000 ? 'warn' : ''),
+        card('Jumps', num(n.jumps), n.nudges ? `and ${num(n.nudges)} small ones by the player` : ''), card('Quality changes', num(n.qualities)), card('Errors', num(n.errors), '', n.errors ? 'bad' : '')),
+      places.length ? el('div', { id: 'playChart' }, legend(kinds.map((k) => [GIVEN_CLS[k], GIVEN[k]])),
+        lanes([...per.map(([q, b]) => ({ label: qualityName(q), bars: b.map((x) => ({ cls: GIVEN_CLS[x.kind], from: x.from * 1000, to: x.to * 1000, tip: `${x.parts[0] === x.parts[1] ? `Part ${x.parts[0]}` : `Parts ${x.parts[0]} to ${x.parts[1]}`}, ${clock(x.from)} to ${clock(x.to)}: ${GIVEN[x.kind]}` })) })),
+          ...lane('Jumps', of('jump')), ...lane('Stood still', of('wait')), ...lane('Errors', of('error'), 'badbar thin')], { from: from * 1000, to: to * 1000, place: true })) : '',
+      table([['When', (r) => when(r.t)], ['At', (r) => (r.at >= 0 ? clock(r.at) : ''), 'num'],
+        ['What', (r) => (r.kind === 'parts' ? `${r.n > 1 ? `Parts ${r.parts[0]} to ${r.parts[1]}` : `Part ${r.parts[0]}`}: ${r.stopped ? 'the player stopped asking' : r.bad ? `${GIVEN[r.part]}, answer ${r.status}` : GIVEN[r.part]}` : r.kind === 'error' ? el('b', { class: 'bad' }, eventText(r)) : eventText(r))],
+        ['Quality', (r) => (r.kind === 'parts' ? qualityName(r.q) : '')], ['Took', (r) => (r.ms >= 0 && r.ms !== undefined ? span(r.ms) : ''), 'num'], ['How', (r) => (r.kind === 'error' || (r.kind === 'parts' && r.part !== 'untouched') ? r.how : [r.kind === 'start' && 'since the page was opened', r.hidden && 'tab in the background'].filter(Boolean).join(', ')), 'title'],
+      ], s.rows.slice(-ROWS).reverse(), { onrow: (r) => show(traces.filter((l) => l.stage === 'play' && l.seg >= r.parts[0] && l.seg <= r.parts[1])), can: (r) => r.kind === 'parts' }),
+      s.rows.length > ROWS ? muted(`The last ${num(ROWS)} of ${num(s.rows.length)} lines.`) : '');
+  };
+  const pick = el('select', { id: 'sitting', 'aria-label': 'Sitting', onchange: () => draw(all[pick.value]) }, all.map((s, i) => el('option', { value: i }, `${when(s.from)}, ${span(s.to - s.from)}, ${plural(s.parts.length, 'part')}${s.events.some((e) => e.kind === 'error') ? ', with an error' : ''}`)));
+  box.replaceChildren(el('p', { class: 'muted' }, 'What the player was given, by place in the VOD, and what it did with it. The newest first below; click parts for their traces.'), all.length > 1 ? el('div', { class: 'filters' }, pick) : el('p', null, `${when(all[0].from)}, for ${span(all[0].to - all[0].from)}`), body);
+  draw(all[0]);
 }
 
 // ---- sound

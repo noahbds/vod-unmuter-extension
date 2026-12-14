@@ -17,6 +17,7 @@ import { adtsInfo, splitAdts } from '../media/adts-muxer.js';
 import { decodeFrames, encoderDelay, encoderName, reencode } from '../media/aac-encode.js';
 import { pickAacConfig } from '../media/aac-config.js';
 import { MAX_ENCODERS } from '../media/aac-wasm.js';
+import { watchers } from '../media/stuck.js';
 import { inflate } from '../media/deflate.js';
 import { partEntry, recBytes } from '../storage/records.js';
 
@@ -154,8 +155,10 @@ async function compressOne(vod, kbps, lanes, onProgress) {
       } catch (e) {
         count.failed++;
         log('warn', `compressing part ${num} of VOD ${vod} to AAC ${kbps} kbps failed, it stays lossless`, e);
+        if (e && (e.stuck || e.replaced) && watchers.trouble) watchers.trouble({ kind: 'failed', vod, num, why: e.message });
         if (e && e.stuck && ++stuckNow >= STUCK_IN_A_ROW && !gaveUp) {
           gaveUp = true;
+          if (watchers.trouble) watchers.trouble({ kind: 'gaveUp', vod, num, why: `${stuckNow} parts in a row got stuck`, left: parts.size - done });
           log('warn', `compressing VOD ${vod}: given up for now (${stuckNow} parts in a row got stuck), the rest stays lossless until the next time`);
         }
         continue;

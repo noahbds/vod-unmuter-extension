@@ -120,6 +120,9 @@ pre { margin: 6px 0; padding: 8px 10px; background: var(--field); border-radius:
 .answer { margin-top: 10px; }
 .answer-text { max-height: 50vh; overflow: auto; }
 
+/* (an event on an axis: a thin line) */
+.bar.ink { background: var(--fg); min-width: 2px; border-radius: 0; } .bar.badbar.thin { min-width: 4px; border-radius: 0; }
+
 /* Runs, and the charts on one time axis (dev-charts.js) */
 .going { color: var(--accent); }
 p.bad, span.bad { color: var(--bad); }
