@@ -18,6 +18,7 @@ import { noteWanted, watchedVods } from '../extension/leave-alone.js';
 import { pickTab, runsThisBuild, send, TWITCH_TABS } from '../extension/tabs.js';
 import { ACTION_DEV, ACTION_DEVLOG, ACTION_DEVLOG_CLEAR, ACTION_DEVTRACE, VU_STORAGE } from '../common/protocol.js';
 import { noteAwake } from './background-watch.js';
+import './background-export.js';
 import { crashOf } from './crash.js';
 import { answerId, answerKind, answerTitle, readAnswer } from './answers.js';
 

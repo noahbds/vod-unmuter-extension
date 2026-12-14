@@ -6,10 +6,11 @@
 // Lines about no VOD are summed up under the key ''.
 import { fileOf, HANG_MS, isAborted, isBusyStatus, isGoneStatus, severity } from './signals.js';
 import { addSleep, asleepMs, SLEPT_MS } from './sleep.js';
+import { brokenRules, NEVER_TITLE } from './never.js';
 
 // Changed whenever what is kept changes: the summaries are then rebuilt.
-export const AGG = 6;
-const KEEP = { slow: 200, long: 400, errors: 25, crashes: 25, checks: 40, saves: 40, compress: 40, auto: 40, sleeps: 300, stalls: 40, restarts: 40, playerErrors: 25, messages: 60, conflicts: 20, removed: 60, sounds: 40, paces: 40 };
+export const AGG = 7;
+const KEEP = { slow: 200, long: 400, errors: 25, crashes: 25, checks: 40, saves: 40, compress: 40, auto: 40, sleeps: 300, stalls: 40, restarts: 40, playerErrors: 25, messages: 60, conflicts: 20, removed: 60, sounds: 40, paces: 40, broken: 40, strange: 40 };
 
 // Times are counted in buckets (each 25% longer than the one before):
 // enough for a median, a few numbers per VOD instead of every request's.
@@ -26,7 +27,7 @@ export function percentile(hist, p) {
 export const emptyStat = (vod) => ({
   vod, first: null, last: null, reqFirst: null, reqLast: null, lines: 0, stages: {}, versions: {}, kinds: {}, hist: {}, bytes: 0, bytesBy: {}, handed: 0,
   busy: 0, netErrors: 0, unknown: 0, notSaved: 0, aborted: 0, downloads: {}, slow: [], errors: [], errorCount: 0, crashes: [],
-  checks: [], saves: [], compress: [], auto: [], play: { total: 0, how: {} }, gate: { n: 0, ms: 0, max: 0, short: 0 }, long: [], despiteAudio: 0, savedFrom: {}, faults: 0, sleeps: [], stalls: [], restarts: [], playerErrors: [], messages: [], conflicts: [], removed: [], sounds: [], paces: [], files: {}, hours: {}, days: {},
+  checks: [], saves: [], compress: [], auto: [], play: { total: 0, how: {} }, gate: { n: 0, ms: 0, max: 0, short: 0 }, long: [], despiteAudio: 0, savedFrom: {}, faults: 0, sleeps: [], stalls: [], restarts: [], playerErrors: [], messages: [], broken: [], strange: [], devCost: { lines: 0, ms: 0, writes: 0, from: null, to: null }, conflicts: [], removed: [], sounds: [], paces: [], files: {}, hours: {}, days: {},
 });
 
 // The VOD a line is about: its folder, or the one in its request's URL.
@@ -54,6 +55,9 @@ export function fold(s, l) {
   // Made up with the Dev page's failure switches: not a problem of the extension.
   if (severity(l) === 'bad' && !l.fault) { s.errorCount++; push(s, 'errors', brief(l)); }
   if (!l.fault) foldDay(s, l, d);
+  if (d.devCost) { const c = s.devCost; c.lines += d.devCost.lines; c.ms += d.devCost.ms; c.writes += d.devCost.writes; c.from = c.from === null ? d.devCost.since : Math.min(c.from, d.devCost.since); c.to = Math.max(c.to || 0, l.t); }
+  for (const b of brokenRules(l)) push(s, 'broken', { t: l.t, id: b.id, text: b.text, seg: l.seg, stage: l.stage });
+  if (Array.isArray(d.strange)) for (const what of d.strange) if (!s.strange.some((x) => x.what === what)) push(s, 'strange', { t: l.t, what, q: l.q });
   foldLong(s, l, d);
   if (d.stalled) { if (!d.waiting && !l.fault) push(s, 'stalls', Object.assign({ t: l.t, ms: d.stalledMs, step: d.step, num: d.num }, l.stage === 'compress' ? null : { what: d.what || l.stage })); return s; }
   if (d.partTimes) { const c = paceOf(d.partTimes.map((p) => p[1])); push(s, 'paces', { t: l.t, start: d.startedAt, n: d.partTimes.length, pace: c }); return s; }
@@ -214,6 +218,7 @@ export function alertsIn(lines, sleeps = []) {
   const out = [];
   for (const l of lines) {
     if (l.fault) continue;
+    for (const b of brokenRules(l)) out.push({ key: `never ${b.id} ${l.vod || ''}`, at: l.t, kind: 'never', text: `${NEVER_TITLE[b.id]}: ${b.text}`, vod: l.vod || '' });
     if (l.stage === 'crash') out.push({ key: `crash ${String(l.text).slice(0, 120)}`, at: l.t, kind: 'crash', text: String(l.text).slice(0, 200), vod: l.vod || '' });
     else if (l.data && l.data.playerError) out.push({ key: `player ${l.vod} ${Math.floor(l.t / 36e5)}`, at: l.t, kind: 'player', text: String(l.text).slice(0, 200), vod: l.vod || '' });
     else if (l.data && l.data.stalled && !l.data.waiting) out.push({ key: `stall ${l.vod} ${Math.floor(l.t / 36e5)}`, at: l.t, kind: 'stall', text: String(l.text).slice(0, 200), vod: l.vod || '' });

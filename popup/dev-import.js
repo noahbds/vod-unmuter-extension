@@ -33,13 +33,17 @@ const watchOf = (m) => ({
 });
 
 // files: Map(name -> text), with or without a folder around them.
+export const FORMAT = 2; // (dev-export.js EXPORT_FORMAT)
 export function readExport(files, name) {
   const summaryName = [...files.keys()].find((n) => /(^|\/)summary\.json$/.test(n));
   if (!summaryName) throw new Error('this isn\'t an export of the Dev page (no summary.json in it)');
   const root = summaryName.slice(0, -'summary.json'.length);
   const text = (n) => files.get(root + n);
-  const json = (n, or) => { const t = text(n); if (t === undefined) return or; try { return JSON.parse(t); } catch (e) { throw new Error(`${n} can't be read: ${e.message}`); } };
-  const summary = json('summary.json', {});
+  const broken = [];
+  // (One file cut short doesn't keep the others from being read.)
+  const json = (n, or) => { const t = text(n); if (t === undefined) return or; try { return JSON.parse(t); } catch (e) { if (n === 'summary.json') throw new Error(`${n} can't be read: ${e.message}`); broken.push({ what: n, why: `can't be read: ${e.message}` }); return or === undefined ? [] : or; } };
+  const summary = json('summary.json', {}), missing = (summary.missing || []).slice();
+  if (summary.format > FORMAT) missing.unshift({ what: 'A newer format', why: `this export is of format ${summary.format}, this page knows up to ${FORMAT}: some of it may be missing or wrong. Open it with version ${summary.version} or later` });
   const x = { name, version: summary.version, userAgent: summary.userAgent, now: Date.parse(summary.exportedAt) || Date.now(), format: summary.format || 1, bg: json('background/log.json') || parseLog(text('background/log.txt')), runs: json('background/runs.json', []), allLines: json('page/log.json') || parseLog(text('page/log.txt')), vods: [], parts: {} };
   for (const n of files.keys()) {
     if (!n.startsWith(root) || !n.endsWith('.json')) continue;
@@ -65,6 +69,8 @@ export function readExport(files, name) {
   Object.assign(x, { autoState: state.autoState || {}, selections: state.selections || [], settings: state.settings || null, life: state.life || {}, history: state.history || {}, watched: state.watched || {}, liveState: json('background/live-state.json', null), tools: json('page/tools.json', []), vods: json('page/saved.json') || x.vods });
   const kept = json('background/history.json', {});
   Object.assign(x, { archive: kept.archive || {}, space: kept.space || [], awake: kept.awake || [], snapshots: kept.snapshots || [], lastExport: kept.lastExport || null });
+  missing.push(...broken);
+  Object.assign(x, { missing, note: summary.note || '', scope: summary.scope || null, safe: summary.names === 'made up', apart: summary.differentFromLive || [], notes: json('notes.json', {}) });
   x.allLines.sort((a, b) => a.t - b.t);
   x.bg.sort((a, b) => a.t - b.t);
   return x;

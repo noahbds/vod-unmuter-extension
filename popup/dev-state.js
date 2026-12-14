@@ -4,7 +4,7 @@
 import { badge, card, el, fill, link, muted, num, plural, size, span, table, when } from './dev-ui.js';
 import { sleepsOf } from '../src/dev/findings.js';
 import { asleepMs } from '../src/dev/sleep.js';
-import { twitchsOwn } from '../src/dev/contexts.js';
+import { secondCopy, twitchsOwn } from '../src/dev/contexts.js';
 import { backgroundState, devAsk, session } from './dev-data.js';
 import { lanes } from './dev-charts.js';
 import { stepTable } from './dev-compress.js';
@@ -93,7 +93,7 @@ function conflicts(app) {
   const by = new Map();
   for (const x of app.d.stats.flatMap((s) => s.conflicts || []).sort((a, b) => a.t - b.t)) { const k = `${x.what}|${x.when}|${x.where}|${x.code}`, y = by.get(k); if (y) { y.n++; y.last = x.t; } else by.set(k, Object.assign({ n: 1, last: x.t }, x)); }
   return [el('h2', null, 'Other extensions on the page'), by.size ? [muted('Another script put its own function in place of one that is changed here too. That is only a problem if it drops what it is given.'),
-    table([['Last seen', (x) => when(x.last)], ['Function', (x) => x.what], ['Changed', (x) => (x.when === 'before' ? 'before this extension' : 'after it')], ['In the', (x) => x.where], ['By', (x) => (twitchsOwn(x) ? 'Twitch itself' : 'not known')], ['Times', (x) => num(x.n), 'num'], ['Its code begins with', (x) => el('code', null, x.code || '')]], [...by.values()].reverse())] : muted('None replaces the browser functions this extension changes.')];
+    table([['Last seen', (x) => when(x.last)], ['Function', (x) => x.what], ['Changed', (x) => (x.when === 'before' ? 'before this extension' : 'after it')], ['In the', (x) => x.where], ['By', (x) => (twitchsOwn(x) ? 'Twitch itself' : secondCopy(x) ? 'another copy of VOD Unmuter' : 'not known')], ['Times', (x) => num(x.n), 'num'], ['Its code begins with', (x) => el('code', null, x.code || '')]], [...by.values()].reverse())] : muted('None replaces the browser functions this extension changes.')];
 }
 function stuck(app) {
   const WHAT = { check: 'A check', save: 'A download to save', storage: 'A storage call', lock: 'A lock' };

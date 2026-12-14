@@ -225,6 +225,50 @@ async function bundle(entry, define = {}, dev) {
   return { code: result.outputFiles[0].text, inputs };
 }
 
+// Dev page: where each text of a log line is written: every string of the
+// sources that could be one, as a pattern ([file, line, pattern]).
+function stringsOf(code) {
+  const out = [], esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  let i = 0, before = '';
+  const quoted = (q) => { const at = i++; let text = ''; for (; i < code.length && code[i] !== q && code[i] !== '\n'; i++) { if (code[i] === '\\') i++; text += code[i]; } i++; out.push({ at, pattern: esc(text), words: text }); };
+  const template = () => {
+    const at = i++;
+    let pattern = '', words = '';
+    while (i < code.length && code[i] !== '`') {
+      if (code[i] === '$' && code[i + 1] === '{') { i += 2; scan('}'); pattern += pattern.endsWith('.*') ? '' : '.*'; continue; }
+      if (code[i] === '\\') i++;
+      pattern += esc(code[i]);
+      words += code[i++];
+    }
+    i++;
+    out.push({ at, pattern, words });
+  };
+  function scan(end) {
+    for (let deep = 0; i < code.length;) {
+      const c = code[i];
+      if (c === '/' && code[i + 1] === '/') { while (i < code.length && code[i] !== '\n') i++; continue; }
+      if (c === '/' && code[i + 1] === '*') { i = code.indexOf('*/', i) + 2; continue; }
+      if (c === '\'' || c === '"') { quoted(c); before = 'x'; continue; }
+      if (c === '`') { template(); before = 'x'; continue; }
+      if (c === '/' && (!before || /[(,=:[!&|?{};>+]/.test(before) || /\breturn\s*$/.test(code.slice(i - 8, i)))) { for (let set = false, k = ++i; k < code.length; k++, i = k) { if (code[k] === '\\') k++; else if (code[k] === '[') set = true; else if (code[k] === ']') set = false; else if ((code[k] === '/' && !set) || code[k] === '\n') break; } i++; before = 'x'; continue; }
+      if (end && c === '{') deep++;
+      if (end && c === '}' && deep-- === 0) { i++; before = 'x'; return; }
+      if (!/\s/.test(c)) before = c;
+      i++;
+    }
+  }
+  scan('');
+  return out;
+}
+function codeMap() {
+  const out = [];
+  for (const file of listFiles(path.join(ROOT, 'src')).map((f) => path.relative(ROOT, f).split(path.sep).join('/')).filter((f) => f.endsWith('.js'))) {
+    const code = readText(file);
+    for (const x of stringsOf(code)) if (/\s/.test(x.words) && x.words.replace(/[^a-z]/gi, '').length >= 5 && !/[<>{};]/.test(x.words)) out.push([file, code.slice(0, x.at).split('\n').length, x.pattern]);
+  }
+  return out;
+}
+
 // Bundles the page scripts in memory. Returns the files to write in dist/.
 // `dev`: true (dev build), false (release) or undefined (as the sources:
 // the install type decides, for tests).
@@ -250,7 +294,7 @@ export async function buildBundles(dev) {
   const inputs = { worker: worker.inputs, page: page.inputs, ui: ui.inputs, store: store.inputs };
   for (const [rel, entry] of Object.entries(SCRIPTS)) {
     if (dev === false && DEV_ONLY.includes(rel)) continue;
-    const b = await bundle(entry, dev === undefined ? {} : { __VU_DEV_BUILD__: String(dev) }, dev);
+    const b = await bundle(entry, Object.assign(dev === undefined ? {} : { __VU_DEV_BUILD__: String(dev) }, rel === 'popup/dev.js' ? { __VU_CODE_MAP__: JSON.stringify(codeMap()) } : null), dev);
     out[rel] = b.code;
     inputs[rel] = b.inputs;
   }

@@ -21,7 +21,7 @@ export function lanes(rows, { from, to, clock = false, place = false, marks = []
   const line = ([p]) => el('i', { class: 'gridline', style: `left:${p}%` });
   return el('div', { class: 'lanes' }, rows.map((r) => [
     el('div', { class: 'lane-label' }, r.label),
-    el('div', { class: 'lane-track' }, ticks.map(line),
+    el('div', { class: 'lane-track', 'data-from': clock ? from : null, 'data-to': clock ? to : null }, ticks.map(line),
       r.bars.map((b) => el(b.onclick ? 'button' : 'i', { type: b.onclick ? 'button' : null, class: `bar ${b.cls}`, style: `left:${Math.max(0, x(b.from)).toFixed(3)}%;width:${(Math.min(100, x(b.to)) - Math.max(0, x(b.from))).toFixed(3)}%`, 'data-tip': b.tip, 'aria-label': b.onclick ? b.tip : null, onclick: b.onclick || null })),
       marks.map((m) => el('i', { class: 'mark', style: `left:${x(m.at)}%`, 'data-tip': m.tip })))]),
   el('div'), el('div', { class: 'lane-ticks' }, ticks.filter(([p]) => p < 97).map(([p, t]) => el('span', { style: `left:${p}%` }, t))));

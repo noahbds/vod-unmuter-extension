@@ -38,8 +38,14 @@ if (channel) channel.addEventListener('message', ({ data: m }) => {
   if (compressAt.size || now.calls.length || now.locks.length) channel.postMessage(Object.assign({ type: 'dev-steps', id: m.id, tab: setup.tab, steps: compressState() }, now));
 });
 
+let cost = { ms: 0, lines: 0, writes: 0, since: Date.now() };
 async function devLogAdd(lines) {
-  const n = await devDb.devLogAdd(lines);
+  const t0 = performance.now(), n = await devDb.devLogAdd(lines);
+  // What the log itself costs: noted every 3000 lines.
+  cost.ms += performance.now() - t0;
+  cost.lines += n;
+  cost.writes++;
+  if (cost.lines >= 3000) { const c = cost; cost = { ms: 0, lines: 0, writes: 0, since: Date.now() }; addOwn({ level: 'trace', stage: 'tool', text: `the dev log: ${c.lines} lines written in ${Math.round(c.ms)} ms, ${c.writes} writes`, data: { devCost: { lines: c.lines, ms: Math.round(c.ms), writes: c.writes, since: c.since } } }); }
   alert(alertsIn(lines, sleepsNow()));
   return n;
 }

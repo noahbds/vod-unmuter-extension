@@ -58,7 +58,9 @@ function queues(lines, from, to, marks) {
   }
   const line = (cls, name, f) => ({ cls, name, dots: looks.length < 4, points: looks.map((x) => ({ x: x.t, y: x[f], tip: `${when(x.t)}: ${num(Math.round(x[f] * 10) / 10)} ${name}` })) });
   const chart = (title, pair, most, limit) => el('section', null, el('h2', null, title), pair.length > 1 ? legend(pair.map((p) => [p.cls, p.name[0].toUpperCase() + p.name.slice(1)])) : '', lineChart(pair, { x: axis, y: { most: Math.max(most, ...pair.flatMap((p) => p.points.map((q) => q.y))), limit }, marks, label: title }));
-  return [chart('Checks', [line('check', 'running', 'checks'), line('other', 'waiting', 'checksWaiting')], 4), chart('Downloads to save', [line('save', 'running', 'saves'), line('other', 'waiting', 'savesWaiting')], 4), chart('Memory held, in MB', [line('save', 'MB held', 'mb')], 48, { at: 45, text: 'The limit: 45 MB' })];
+  const heaps = lines.filter((l) => l.stage === 'queue' && l.data && l.data.heapMb).sort((x, y) => x.t - y.t), tabs = [...new Set(heaps.map((l) => l.tab))].slice(-3), HEAP = ['check', 'save', 'compress'];
+  const heap = heaps.length > 1 ? el('section', { id: 'heap' }, el('h2', null, 'The page\'s memory, in MB'), tabs.length > 1 ? legend(tabs.map((t, i) => [HEAP[i], `Tab ${t}`])) : '', lineChart(tabs.map((t, i) => ({ cls: HEAP[i], name: `tab ${t}`, points: heaps.filter((l) => l.tab === t).map((l) => ({ x: l.t, y: l.data.heapMb, tip: `${when(l.t)}: ${l.data.heapMb} MB, tab ${t}` })) })), { x: axis, y: { most: Math.max(50, ...heaps.map((l) => l.data.heapMb)) }, marks, label: 'Memory of the Twitch page' }), muted('Twitch and the extension together: Chrome doesn\'t tell them apart. A line that only climbs is a leak.')) : '';
+  return [chart('Checks', [line('check', 'running', 'checks'), line('other', 'waiting', 'checksWaiting')], 4), chart('Downloads to save', [line('save', 'running', 'saves'), line('other', 'waiting', 'savesWaiting')], 4), chart('Memory held, in MB', [line('save', 'MB held', 'mb')], 48, { at: 45, text: 'The limit: 45 MB' }), heap];
 }
 function locks(app, lines, from, to) {
   const list = lockHistory(lines), head = el('h2', null, 'Locks');

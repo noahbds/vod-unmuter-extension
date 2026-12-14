@@ -15,12 +15,20 @@
 //   dev-export.js / dev-import.js   everything as a ZIP, and back
 // What counts as a problem: src/dev/findings.js, the same on both.
 import { $, api, ask } from './shared.js';
-import { backgroundState, devAsk, fromParts, loadLive, setStats } from './dev-data.js';
-import { exportFiles } from './dev-export.js';
+import { devAsk, fromParts, loadLive, readPage, setStats } from './dev-data.js';
+import { allTraces } from './dev-gather.js';
+import { exportBox, exportFacts, timeInput, timeOf } from './dev-exportbox.js';
+import { exportsTab } from './dev-exports.js';
+import { forget, keep, listKept, setOpen, zipOf } from './dev-library.js';
+import { notesTab } from './dev-notes.js';
+import { palette, paletteItems } from './dev-palette.js';
+import { dragToZoom, pictureButton } from './dev-chart-tools.js';
+import { failuresTab } from './dev-failures.js';
+import { momentPage } from './dev-moment.js';
 import { filesOf, readExport } from './dev-import.js';
-import { makeZip } from './zip.js';
+import { makeZip, readZip } from './zip.js';
 import { confirmBox } from './confirm.js';
-import { download, el, link, num, size, when } from './dev-ui.js';
+import { el, fill, link, num, plural, size, span, when } from './dev-ui.js';
 import { channelsTab, compareTab, FAULTS, overviewTab, storageTab, toolsTab } from './dev-tabs.js';
 import { runsTab, squeezed } from './dev-runs.js';
 import { runPage } from './dev-run.js';
@@ -41,13 +49,14 @@ import { archiveOf } from '../src/dev/archive.js';
 import { marksOf } from '../src/dev/compare.js';
 import { vodPage, vodsTab } from './dev-vods.js';
 import { markSleep } from '../src/dev/awake.js';
-import { findings, sleepsOf, vodList } from '../src/dev/findings.js';
+import { findings, runsOf, sleepsOf, vodList } from '../src/dev/findings.js';
+import { sliceOf } from '../src/dev/slice.js';
 import { matcher } from '../src/dev/signals.js';
-import { ACTION_DEVLOG_CLEAR, ACTION_DEVTRACE } from '../src/common/protocol.js';
+import { ACTION_DEVLOG_CLEAR } from '../src/common/protocol.js';
 
 const TABS = {
-  overview: ['Overview', overviewTab], story: ['Story', storyTab], vods: ['VODs', vodsTab], runs: ['Auto-save runs', runsTab], race: ['Race', raceTab], coverage: ['Coverage', coverageTab], requests: ['Requests', requestsTab], compression: ['Compression', compressTab], speed: ['Speed', speedTab], channels: ['Channels', channelsTab],
-  log: ['Log', logTab], trace: ['Trace', traceTab], timeline: ['Timeline', timelineTab], storage: ['Storage', storageTab], sound: ['Sound', soundTab], state: ['State', stateTab], rules: ['Rules', rulesTab], tools: ['Tools', toolsTab], compare: ['Compare', compareTab],
+  overview: ['Overview', overviewTab], failures: ['Failures', failuresTab], story: ['Story', storyTab], vods: ['VODs', vodsTab], runs: ['Auto-save runs', runsTab], race: ['Race', raceTab], coverage: ['Coverage', coverageTab], requests: ['Requests', requestsTab], compression: ['Compression', compressTab], speed: ['Speed', speedTab], channels: ['Channels', channelsTab],
+  log: ['Log', logTab], trace: ['Trace', traceTab], timeline: ['Timeline', timelineTab], storage: ['Storage', storageTab], sound: ['Sound', soundTab], state: ['State', stateTab], rules: ['Rules', rulesTab], notes: ['Notes', notesTab], exports: ['Exports', exportsTab], tools: ['Tools', toolsTab], compare: ['Compare', compareTab],
 };
 const sources = []; // [0]: this browser; then the opened exports
 let shown = { tab: 'overview', view: null };
@@ -63,11 +72,21 @@ const app = {
   openVod(key, say) { show('vod', key); scrollTo(0, 0); if (say && shown.view.say) shown.view.say(say); },
   openRun(key) { show('run', key); scrollTo(0, 0); },
   show: (tab) => show(tab, null),
-  compared: () => { const at = sources.indexOf(app.d); return at > 0 ? [sources[0], app.d] : [sources[1], sources[0]]; },
+  compared: () => { const at = sources.indexOf(whole()); return at > 0 ? [sources[0], app.d] : [sources[1], app.d]; },
+  // Another open log, to draw behind this one.
+  behind: () => { const x = sources.length > 1 ? app.compared()[0] : null; return x && { name: x.name, traces: x.traces, archive: x.live ? archiveOf(x) : (x.archiveList || (x.archiveList = archiveOf(x))) }; },
+  filters: {},
+  canNote: () => whole().live,
+  noted: (notes) => { whole().notes = app.d.notes = notes; },
+  exportOnly: (asked) => exportBox(app, whole(), asked, exported),
+  openKept: async (x) => { await openExport(x.name, await readZip(await zipOf(x.id))); await setOpen(x.id, true); },
+  setPeriod: (p) => setPeriod(p),
   async reload(then) { await load(false); if (then) then(); },
   banner: faultBanner,
 };
 
+// The whole log behind what is shown, when only a period of it is.
+const whole = () => (app.d && app.d.base) || app.d;
 function use(d) {
   app.d = d;
   d.vodByKey = app.vodByKey = new Map();
@@ -77,7 +96,7 @@ function use(d) {
 }
 
 // ---- tabs. The address keeps the one shown (and the VOD or run), for a reload.
-const PAGES = { vod: ['vods', vodPage], run: ['runs', runPage], rundiff: ['runs', runDiffPage], channel: ['channels', channelPage] }; // pages of one thing: the tab they belong to
+const PAGES = { vod: ['vods', vodPage], run: ['runs', runPage], rundiff: ['runs', runDiffPage], channel: ['channels', channelPage], moment: ['timeline', momentPage] }; // pages of one thing: the tab they belong to
 function show(tab, arg = null, extra) {
   if (!PAGES[tab] && !TABS[tab]) tab = 'overview';
   if (tab === 'compare' && sources.length < 2) tab = 'overview';
@@ -85,16 +104,24 @@ function show(tab, arg = null, extra) {
   shown = { tab, arg, view };
   $('main').replaceChildren(view.el);
   if (view.refresh && (tab === 'log' || tab === 'trace')) requestAnimationFrame(() => dispatchEvent(new Event('resize')));
-  const hash = PAGES[tab] ? `#${tab}=${encodeURIComponent(arg)}` : `#${tab}`;
+  const hash = PAGES[tab] ? `#${tab}=${encodeURIComponent(arg)}` : tab === 'trace' && arg ? `#trace=${encodeURIComponent(JSON.stringify(arg))}` : `#${tab}`;
   if (location.hash !== hash) history.pushState(null, '', hash);
   tabs();
+  covered();
 }
 function tabs() {
   const on = PAGES[shown.tab] ? PAGES[shown.tab][0] : shown.tab;
   $('tabs').replaceChildren(...Object.entries(TABS).filter(([k]) => k !== 'compare' || sources.length > 1).map(([k, [title]]) => el('button', { type: 'button', 'data-tab': k, class: k === on ? 'on' : '', 'aria-current': k === on ? 'page' : null, onclick: () => app.go(k) }, title)));
 }
+// What time the page is about, on every tab.
+function covered() {
+  const { d } = app, c = d.cut, first = Math.min(...d.stats.map((s) => s.first).filter(Boolean), ...d.bg.slice(0, 1).map((l) => l.t)), to = c ? c.to === Infinity ? d.now : c.to : d.live ? Date.now() : d.now, from = c && c.from ? c.from : first;
+  fill($('covered'), Number.isFinite(from) ? `${when(from)} to ${d.live && !c ? 'now' : when(to)}, ${span(Math.max(0, to - from))}` : 'Nothing recorded');
+}
 function fromHash() {
   const h = decodeURIComponent(location.hash.slice(1));
+  // (A search has an address of its own.)
+  if (/^trace=\{/.test(h)) { try { show('trace', JSON.parse(h.slice(6))); return; } catch (e) { /* not one of ours */ } }
   const [page, ...rest] = h.split('='), arg = rest.join('=');
   if (!PAGES[page]) show(h || 'overview'); else if (page === 'vod' && !app.vodByKey.has(arg)) show('vods'); else show(page, arg);
 }
@@ -109,10 +136,12 @@ function header() {
   $('meta').textContent = `${d.version || ''} · ${d.live ? `loaded ${when(d.now)}` : `exported ${new Date(d.now).toLocaleString()}`}`;
   $('source').hidden = sources.length < 2;
   $('source').replaceChildren(...sources.map((s, i) => el('option', { value: String(i) }, s.name)));
-  $('source').value = String(sources.indexOf(d));
-  $('notLive').hidden = d.live;
-  if (!d.live) $('notLive').replaceChildren(`You are looking at an export (${d.name}), not at this browser. `, link('Close it', closeExport), ' · ', link('Compare it', () => app.go('compare')));
-  for (const id of ['refresh', 'export', 'clear']) $(id).hidden = !d.live;
+  $('source').value = String(sources.indexOf(whole()));
+  const live = whole().live;
+  $('notLive').hidden = live;
+  if (!live) fill($('notLive'), `You are looking at an export (${whole().name}), not at this browser. `, link('Close it', closeExport), ' · ', link('Compare it', () => app.go('compare')), exportFacts(whole()));
+  periodBar();
+  for (const id of ['refresh', 'clear', 'clearAll', 'record']) $(id).hidden = !live;
   $('liveLabel').hidden = !d.live;
   if (!d.live) $('livebar').hidden = true;
   faultBanner();
@@ -134,25 +163,31 @@ async function load(redraw = true) {
   const d = await loadLive();
   const was = sources[0];
   sources[0] = d;
-  if (!app.d || app.d === was) { use(d); header(); if (redraw) { if (shown.view) show(shown.tab, shown.arg); else fromHash(); } }
+  if (app.d && app.d.base === was) { await setPeriod({ from: app.d.cut.from, to: app.d.cut.to === Infinity ? 0 : app.d.cut.to }, d); } else if (!app.d || app.d === was) { use(d); header(); if (redraw) { if (shown.view) show(shown.tab, shown.arg); else fromHash(); } }
   $('refresh').disabled = false;
   $('refresh').textContent = 'Refresh';
   api.storage.local.set({ devAlertsSeen: Date.now() }); // (clears the toolbar icon's mark)
 }
 
 // ---- exports
+async function openExport(name, files) {
+  const d = fromParts(readExport(files, name));
+  sources.push(d);
+  use(d);
+  shown.view = null;
+  header();
+  show('overview');
+}
 async function openExports(items) {
   for (const item of items) {
     const name = (item.name || 'export').replace(/\.zip$/, '');
     $('open').disabled = true;
     $('open').textContent = 'Opening…';
     try {
-      const d = fromParts(readExport(await filesOf(item), name));
-      sources.push(d);
-      use(d);
-      shown.view = null;
-      header();
-      show('overview');
+      const files = await filesOf(item);
+      await openExport(name, files);
+      // Kept, so it is still there after a reload.
+      try { await keep({ name, zip: item.arrayBuffer ? new Uint8Array(await item.arrayBuffer()) : await makeZip([...files].map(([n, data]) => ({ name: n, data }))), kind: 'opened', open: true }); } catch (e) { /* no room: only open now */ }
     } catch (e) {
       $('pageError').hidden = false;
       $('pageError').textContent = `${name} can't be opened: ${e.message}`;
@@ -161,8 +196,15 @@ async function openExports(items) {
     $('open').textContent = 'Open an export…';
   }
 }
+// Those open when the page was closed.
+async function reopen() {
+  for (const x of await listKept().catch(() => [])) if (x.open && !sources.some((d) => d && d.name === x.name)) try { sources.push(fromParts(readExport(await readZip(await zipOf(x.id)), x.name))); } catch (e) { setOpen(x.id, false).catch(() => {}); }
+  if (sources.length > 1) { header(); tabs(); }
+}
 function closeExport() {
-  sources.splice(sources.indexOf(app.d), 1);
+  const d = whole();
+  sources.splice(sources.indexOf(d), 1);
+  listKept().then((all) => Promise.all(all.filter((x) => x.name === d.name && x.open).map((x) => setOpen(x.id, false)))).catch(() => {});
   use(sources[0]);
   header();
   show('overview');
@@ -177,60 +219,109 @@ addEventListener('drop', (e) => {
 });
 $('source').addEventListener('change', () => { use(sources[Number($('source').value)]); header(); show('overview'); });
 
-// Every trace, a page at a time (newest first), so no single message carries
-// all of them; then how every saved part is stored.
-const EXPORT_PAGE = 10000;
-const EXPORT_MAX = 200000; // as many as the persistent log keeps (store/dev-db.js)
-async function allTraces(progress) {
-  const pages = [];
-  for (let beforeId = 0, n = 0; n < EXPORT_MAX;) {
-    const reply = await ask(ACTION_DEVTRACE, { filter: { limit: EXPORT_PAGE, beforeId } }, true);
-    if (!reply || !Array.isArray(reply.lines)) throw new Error('the Twitch tab didn\'t answer');
-    pages.unshift(reply.lines);
-    n += reply.lines.length;
-    progress(n);
-    if (reply.lines.length < EXPORT_PAGE || !reply.lines[0].id) break;
-    beforeId = reply.lines[0].id; // oldest of this page
-  }
-  return pages.flat();
-}
-$('export').addEventListener('click', async () => {
-  const b = $('export');
-  b.disabled = true;
+// ---- only a period, or the log as it was at some time: cut from the whole
+// (src/dev/slice.js), so every tab works on it.
+let cutTurn = 0;
+async function setPeriod(p, base = whole()) {
+  const mine = ++cutTurn;
+  if (!p || !(p.from || p.to)) { use(base); header(); show(shown.tab, shown.arg); return; }
+  $('periodSay').textContent = 'Reading…';
   try {
-    await load(false); // the newest log, runs and saved VODs
-    const d = sources[0];
-    const traces = d.page ? await allTraces((n) => { b.textContent = `Reading… ${num(n)}`; }) : [];
-    b.textContent = 'Twitch\'s answers…';
-    const answers = d.page ? await d.answerTexts([...new Set(traces.filter((l) => l.stage === 'answer' && l.data && l.data.answer).map((l) => l.data.answer))]) : {};
-    const parts = {};
-    const saved = d.page ? d.vods.filter((v) => v.segments > 0) : [];
-    for (const [i, v] of saved.entries()) { b.textContent = `Saved parts… ${i + 1}/${saved.length}`; try { parts[v.vod] = (await devAsk({ act: 'parts', vod: v.vod })).parts; } catch (e) { /* that VOD goes without */ } }
-    b.textContent = 'What runs now…';
-    const liveState = { at: Date.now(), background: await backgroundState(), page: d.page ? await devAsk({ act: 'state' }, { open: false, quiet: true }).catch(() => null) : null };
-    b.textContent = 'Zipping…';
-    await new Promise((r) => setTimeout(r, 30));
-    const files = exportFiles({ now: d.now, version: d.version, userAgent: d.userAgent, bg: d.bg.concat(d.answers).sort((a, b) => a.t - b.t), answers, runs: d.runs, muteWatch: d.muteWatch, selections: d.selections, autoState: d.autoState, settings: d.settings, tools: d.tools, life: d.life, history: d.history, watched: d.watched, archive: d.archive, space: d.space, awake: d.awake, snapshots: d.snapshots, lastExport: d.lastExport, liveState, parts, page: d.page ? { lines: d.lines, vods: d.vods, requests: d.requests } : null, pageError: d.error, traces });
-    download(files[0].name.split('/')[0] + '.zip', await makeZip(files, new Date(d.now)), 'application/zip');
-    d.lastExport = { at: d.now, version: d.version, problems: marksOf(findings(d)) };
-    await api.storage.local.set({ devLastExport: d.lastExport });
-    show(shown.tab, shown.arg);
-  } catch (e) {
-    $('pageError').hidden = false;
-    $('pageError').textContent = `The export failed: ${e.message}`;
-  } finally {
-    b.disabled = false;
-    b.textContent = 'Export…';
-  }
+    if (!base.everything) base.everything = base.live ? (await allTraces(readPage, (n) => { $('periodSay').textContent = `Reading… ${num(n)}`; })).concat(base.lines) : base.traces.concat(base.lines);
+    if (mine !== cutTurn) return;
+    const d = fromParts(sliceOf(base, base.everything, { from: p.from || 0, to: p.to || Infinity }));
+    Object.assign(d, { base, dev: base.dev, parts: base.live ? null : d.parts, missing: [], page: base.page, error: base.error });
+    if (base.live) d.answerTexts = base.answerTexts;
+    use(d);
+    header();
+    show(PAGES[shown.tab] && shown.tab === 'vod' && !app.vodByKey.has(shown.arg) ? 'vods' : shown.tab, shown.arg);
+    $('periodSay').textContent = '';
+  } catch (e) { $('periodSay').textContent = `This time can't be shown: ${e.message}`; }
+}
+let periodOpen = false;
+function periodBar() {
+  const c = app.d.cut, on = !!c, base = whole(), end = base.live ? Date.now() : base.now;
+  $('period').hidden = !on && !periodOpen;
+  $('time').setAttribute('aria-pressed', String(on));
+  if ($('period').hidden) return;
+  const from = timeInput('From', on ? c.from : end - 36e5), to = timeInput('To', on && c.to !== Infinity ? c.to : end), go = () => setPeriod({ from: timeOf(from), to: timeOf(to) + 59999 }), quick = (h) => link(h < 24 ? plural(h, 'hour') : plural(h / 24, 'day'), () => setPeriod({ from: end - h * 36e5 }));
+  // As it was: everything up to a moment, moved with a slider.
+  const first = Math.min(...base.stats.map((s) => s.first).filter(Boolean), end - 6e4), back = el('input', { type: 'range', min: '0', max: '1000', value: String(on && !c.from && c.to !== Infinity ? Math.round((1000 * (c.to - first)) / (end - first)) : 1000), 'aria-label': 'The log as it was at' }), at = el('output'), timeAt = () => first + (Number(back.value) / 1000) * (end - first);
+  const tell = () => { at.textContent = when(timeAt()); };
+  back.addEventListener('input', tell);
+  back.addEventListener('change', () => setPeriod(back.value === '1000' ? null : { to: Math.round(timeAt()) }));
+  tell();
+  fill($('period'), el('b', null, !on ? 'Pick a time' : c.from ? 'Only a period' : `As it was at ${when(c.to)}`), el('span', { class: 'row-actions' }, from, 'to', to, el('button', { type: 'button', onclick: go }, 'Show'), 'or the last', quick(1), quick(6), quick(24), quick(72)), el('label', { class: 'back', title: 'What was known at that time. Settings, and what was never dated, are today\'s.' }, 'As it was at', back, at),
+    el('span', { class: 'row-actions' }, on ? link('Back to everything', () => { periodOpen = false; setPeriod(null); }) : link('Close', () => { periodOpen = false; periodBar(); }), on ? link('Export it', () => app.exportOnly({ from: c.from, to: c.to === Infinity ? undefined : c.to, title: 'This period' })) : null), el('span', { id: 'periodSay', role: 'status', class: 'muted' }));
+}
+$('time').addEventListener('click', () => { if (app.d.cut) setPeriod(null); else { periodOpen = !periodOpen; periodBar(); } });
+dragToZoom((what, p) => { if (what === 'period') setPeriod(p); else if (what === 'lines') app.go('trace', { since: p.from, until: p.to }); else app.exportOnly(Object.assign({ title: 'The time picked' }, p)); });
+pictureButton();
+
+// ---- the export box, and recording: from the button to its second click
+const exported = async (x) => {
+  const d = sources[0];
+  if (!x.whole || !whole().live) return;
+  d.lastExport = { at: d.now, version: d.version, problems: marksOf(findings(d)) };
+  await api.storage.local.set({ devLastExport: d.lastExport });
+  show(shown.tab, shown.arg);
+};
+$('export').addEventListener('click', async () => {
+  if (whole().live) { $('export').disabled = true; await load(false); $('export').disabled = false; } // the newest log, runs and saved VODs
+  app.exportOnly(app.d.cut ? { from: app.d.cut.from, to: app.d.cut.to === Infinity ? undefined : app.d.cut.to, title: 'The period shown' } : {});
 });
+let recording = 0, recordTimer = null;
+function recordButton() {
+  clearInterval(recordTimer);
+  const draw = () => { $('record').textContent = recording ? `Stop recording (${span(Date.now() - recording)})` : 'Record'; };
+  $('record').classList.toggle('on', !!recording);
+  draw();
+  if (recording) recordTimer = setInterval(draw, 1000);
+}
+$('record').addEventListener('click', async () => {
+  if (!recording) { recording = Date.now(); await api.storage.local.set({ devRecord: recording }); recordButton(); return; }
+  const from = recording;
+  recording = 0;
+  await api.storage.local.set({ devRecord: 0 });
+  recordButton();
+  $('record').disabled = true;
+  await new Promise((ok) => setTimeout(ok, 1500)); // (the last lines are on their way)
+  await load(false);
+  $('record').disabled = false;
+  app.exportOnly({ from, to: Date.now(), title: `What was recorded, ${span(Date.now() - from)}` });
+});
+api.storage.local.get({ devRecord: 0, devFilters: {} }).then((x) => { recording = x.devRecord; app.filters = x.devFilters; recordButton(); });
+const openPalette = palette(() => paletteItems(app, Object.entries(TABS).filter(([k]) => k !== 'compare' || sources.length > 1).map(([k, [t]]) => [k, t]), [
+  { kind: 'Do', text: 'Export', run: () => $('export').click() }, { kind: 'Do', text: 'Open an export', run: () => $('open').click() }, { kind: 'Do', text: recording ? 'Stop recording' : 'Record', run: () => $('record').click() }, { kind: 'Do', text: 'Show only a period, or the log as it was', run: () => $('time').click() }, { kind: 'Do', text: 'Refresh', run: () => load() },
+  ...(whole().live ? [] : [{ kind: 'Do', text: 'Close this export', run: closeExport }]),
+], runsOf(app.d).filter((r) => r.isRun && r.phases.length).reverse().slice(0, 200)));
+$('find').addEventListener('click', openPalette);
 
 $('refresh').addEventListener('click', () => load());
 $('clear').addEventListener('click', async () => {
   if (!await confirmBox({ title: 'Clear the logs?', text: 'This empties the log, the traces, Twitch\'s answers, the auto-save run history, the mute watch\'s timelines and what the tools found. Saved audio, the VODs\' check history, and what the graphs over weeks are made of stay.', button: 'Clear logs' })) return;
-  await api.storage.local.set({ devBgLog: [], devAnswers: [], devRuns: [], devMuteWatch: {}, devSelections: [], devAlerts: {}, devLife: null, devSnapshots: [], devLastExport: null });
+  await api.storage.local.set({ devBgLog: [], devAnswers: [], devRuns: [], devMuteWatch: {}, devSelections: [], devAlerts: {}, devLife: null, devSnapshots: [], devLastExport: null, devKnown: {}, devRecord: 0 });
   const r = await ask(ACTION_DEVLOG_CLEAR, null, true);
   await load();
   if (!r || r.error) { $('pageError').hidden = false; $('pageError').textContent = 'Only the background\'s part was emptied: the Twitch tab didn\'t answer.'; }
+});
+
+// The page as on the first day. What the user set up (rules, saved searches,
+// alerts and automatic exports on or off) stays, and nothing of the
+// extension itself is touched.
+$('clearAll').addEventListener('click', async () => {
+  if (!await confirmBox({ title: 'Clear everything on this page?', text: 'This empties all the logs, and also the VODs\' check history, the graphs over weeks, your notes and the exports kept here. It can\'t be undone: export first if you may need it. Saved audio, the extension\'s settings, and your rules and saved searches stay.', button: 'Clear everything' })) return;
+  $('clearAll').disabled = true;
+  const failed = [];
+  await api.storage.local.set({ devBgLog: [], devAnswers: [], devRuns: [], devMuteWatch: {}, devSelections: [], devAlerts: {}, devLife: null, devSnapshots: [], devLastExport: null, devKnown: {}, devRecord: 0, devArchive: {}, devSpace: [], devAwake: [], devNotes: {}, devFaults: null });
+  try { for (const x of await listKept()) await forget(x.id); } catch (e) { failed.push('the kept exports'); }
+  const r = await ask(ACTION_DEVLOG_CLEAR, null, true);
+  if (!r || r.error) failed.push('the log and the traces (the Twitch tab didn\'t answer)');
+  $('clearAll').disabled = false;
+  if (!failed.length) { history.replaceState(null, '', '#overview'); location.reload(); return; }
+  await load();
+  $('pageError').hidden = false;
+  $('pageError').textContent = `Not everything was emptied. Still there: ${failed.join(', ')}.`;
 });
 
 // ---- live view: new lines every 2 s, only while this page is in front. It
@@ -284,7 +375,7 @@ $('live').addEventListener('change', () => { lastId = 0; $('livebar').hidden = !
 document.addEventListener('visibilitychange', poll);
 
 // The background's lines and runs show as they come.
-const FIELDS = { devBgLog: ['bg', []], devAnswers: ['answers', []], devRuns: ['runs', []], devMuteWatch: ['muteWatch', {}], devSelections: ['selections', []], autoState: ['autoState', {}], devFaults: ['faults', null], devLife: ['life', {}], watchedVods: ['watched', {}], devArchive: ['archive', {}], devSpace: ['space', []], devAwake: ['awake', []], devSnapshots: ['snapshots', []] };
+const FIELDS = { devBgLog: ['bg', []], devAnswers: ['answers', []], devRuns: ['runs', []], devMuteWatch: ['muteWatch', {}], devSelections: ['selections', []], autoState: ['autoState', {}], devFaults: ['faults', null], devLife: ['life', {}], watchedVods: ['watched', {}], devArchive: ['archive', {}], devSpace: ['space', []], devAwake: ['awake', []], devSnapshots: ['snapshots', []], devNotes: ['notes', {}], devKnown: ['known', {}] };
 let drawTimer = null;
 api.storage.onChanged.addListener((changes, area) => {
   const d = sources[0];
@@ -300,4 +391,4 @@ api.storage.onChanged.addListener((changes, area) => {
   if (changes.devBgLog && shown.view && shown.view.add) { const from = old.length ? old[old.length - 1].t : 0; shown.view.add(d.bg.filter((l) => l.t > from), matcher); } else if (shown.view && shown.view.live && (changes.devRuns || changes.devBgLog)) { clearTimeout(drawTimer); drawTimer = setTimeout(() => { if (shown.view.live) shown.view.refresh(); }, 400); }
 });
 
-load();
+load().then(reopen);

@@ -7,6 +7,9 @@ import { join, relative, sep } from 'node:path';
 import { readExport } from '../popup/dev-import.js';
 import { fromParts } from '../popup/dev-parts.js';
 import { readZip } from '../popup/zip.js';
+import { CAUSES, lossCauses, offTime } from '../src/dev/causes.js';
+import { errorGroups, outcomes, sharedTraits } from '../src/dev/failures.js';
+import { summaryReport } from '../src/dev/report.js';
 import { archiveOf } from '../src/dev/archive.js';
 import { marksOf, runDiff, sinceThen } from '../src/dev/compare.js';
 import { suspiciousJoins } from '../src/dev/contexts.js';
@@ -33,6 +36,9 @@ What to show (several can be given; --overview when none is):
   --coverage            when the extension could work, and its holes
   --storage             the room saved sound takes, and when it is full
   --joins               every suspicious join
+  --lost                why sound was lost, VOD by VOD
+  --failures            each distinct failure once, and what the failed ones share
+  --summary             the whole export on a page, in Markdown
   --live                what ran when the export was made
   --traces              the traces that match the filters
   --rule '<json>'       try a problem rule: {"title":"...","level":2,"filter":{...},"atLeast":3,"per":"vod"}
@@ -43,7 +49,7 @@ Filters:
   --status <403, error, bad>   --min-ms <n>   --run <id>   --only-problems
   --from "2026-12-14 18:00"   --to "..."   (your time zone)   --limit <n> (default 200)
 `;
-const FLAGS = new Set(['overview', 'problems', 'story', 'vods', 'channels', 'runs', 'requests', 'coverage', 'storage', 'joins', 'live', 'traces', 'json', 'only-problems', 'help']);
+const FLAGS = new Set(['overview', 'problems', 'story', 'vods', 'channels', 'runs', 'requests', 'coverage', 'storage', 'joins', 'lost', 'failures', 'summary', 'live', 'traces', 'json', 'only-problems', 'help']);
 const VALUES = new Set(['rule', 'since', 'vod', 'part', 'stage', 'words', 'status', 'min-ms', 'run', 'from', 'to', 'limit']);
 const fail = (text) => { console.error(text); process.exit(1); };
 
@@ -102,10 +108,21 @@ const filter = { stages: opt.stage ? opt.stage.split(',') : undefined, seg: numb
 const lines = async () => (await d.query(Object.assign({}, filter, { limit: Infinity }))).lines.filter((l) => !opt.vod || ownKeys.has(l.vod));
 const level = { 3: 'SERIOUS', 2: 'LOOK', 1: 'note' };
 const problem = [['', (f) => level[f.level]], ['When', (f) => when(f.at)], ['VOD', (f) => nameOf(f.vod)], ['What', (f) => `${f.title}: ${f.text}`]];
-const given = ['problems', 'story', 'vods', 'channels', 'runs', 'run-diff', 'requests', 'coverage', 'storage', 'joins', 'live', 'traces', 'rule', 'since'].some((k) => opt[k]);
+const given = ['problems', 'story', 'vods', 'channels', 'runs', 'run-diff', 'requests', 'coverage', 'storage', 'joins', 'lost', 'failures', 'summary', 'live', 'traces', 'rule', 'since'].some((k) => opt[k]);
 
 // ---- what was asked
 const list = findings(d).filter((f) => !opt.vod || ownKeys.has(f.vod)), archive = archiveOf(d, d.vodList), runs = runsOf(d).filter((r) => r.isRun), idOf = (r) => String(r.id || r.at);
+for (const [k, t] of [['note', 'Note'], ['missing', 'Missing from it']]) if (d[k] && d[k].length && !opt.json) console.log(`${t}: ${typeof d[k] === 'string' ? plain(d[k]) : d[k].map((m) => plain(`${m.what} (${m.why})`)).join('; ')}\n`);
+if (opt.lost) {
+  const causes = lossCauses(archive.filter((r) => !opt.vod || ownKeys.has(r.key)), offTime(d));
+  const rows = causes.flatMap((c) => c.list.map((x) => ({ cause: CAUSES[c.cause], ended: x.r.endedAt, channel: x.r.channel, vodId: x.r.vodId, parts: x.r.goneFirst + x.r.lost, why: x.why })));
+  say('lost', 'WHY SOUND WAS LOST', rows, () => `${causes.map((c) => `  ${CAUSES[c.cause]}: ${num(c.parts)} parts, ${num(c.n)} VODs`).join('\n') || '  none'}\n${table([['Ended', (x) => when(x.ended)], ['Channel', (x) => x.channel], ['VOD', (x) => x.vodId], ['Parts', (x) => num(x.parts)], ['Why', (x) => x.why]], rows.slice(0, limit))}`);
+}
+if (opt.failures) {
+  const got = d.traces.concat(d.lines, d.bg).filter((l) => !opt.vod || ownKeys.has(l.vod)), groups = errorGroups(got), shared = sharedTraits(outcomes(got, 'parts', (k) => d.vodByKey.get(k)));
+  say('failures', 'DISTINCT FAILURES', { groups, shared }, () => `${table([['Times', (g) => num(g.n)], ['Stage', (g) => g.stage], ['What', (g) => g.pattern], ['First', (g) => when(g.first)], ['Last', (g) => when(g.last)]], groups.slice(0, limit))}\n\nMUTED PARTS ALREADY DELETED: ${num(shared.bad)} of ${num(shared.all)}. What they share:\n${table([['Trait', (x) => x.trait], ['Value', (x) => x.value], ['Deleted', (x) => `${num(x.bad)} of ${num(x.n)}`], ['Others', (x) => pct(x.usual)]], shared.rows)}`);
+}
+if (opt.summary) { const text = summaryReport(d, d.traces.concat(d.lines, d.bg)); say('summary', '', text, () => text); }
 if (opt.overview || !given) {
   const t = totals(d);
   say('overview', `VOD Unmuter ${d.version}, exported ${when(d.now)}`, { version: d.version, at: d.now, totals: t }, () => [`  Saved ${num(t.saved.parts)} parts of ${num(t.saved.vods)} VODs, ${size(t.saved.bytes)}`, `  Muted ${num(t.sound.muted)} parts: ${num(t.sound.goneFirst)} gone before the first check, ${num(t.sound.lost)} lost between two`, `  Sent ${num(t.requests)} requests, downloaded ${size(t.bytes)}`, `  Half the requests under ${span(t.ms.median)}, 5% over ${span(t.ms.slow)}`].join('\n'));

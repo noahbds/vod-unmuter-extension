@@ -231,3 +231,24 @@ button.hc:hover, .hc[data-tip]:hover { box-shadow: 0 0 0 2px var(--fg); }
 .lane-track.tall { height: 20px; } .msg { position: absolute; top: -2px; bottom: -2px; width: 8px; margin-left: -4px; padding: 0; border: 0; border-radius: 0; background: none; border-left: 3px solid var(--bad); }
 .rule { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 12px; align-items: center; max-width: 760px; } .rule input[type=text] { font: inherit; color: var(--fg); background: var(--field); border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; width: 100%; }
 .jobparts { max-height: 340px; overflow: auto; }
+
+/* Export box, period, notes, charts' own tools */
+.exportbox { width: min(640px, calc(100vw - 28px)); } .exportbox .choices { display: grid; gap: 6px; margin: 10px 0; } .exportbox .choices > div { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; } .exportbox select { max-width: 100%; min-width: 0; flex: 1 1 200px; }
+.exportbox .field { display: grid; gap: 4px; margin: 10px 0; } .exportbox p { margin: 8px 0; } .exportbox .preview:not(:empty) { max-height: 38vh; overflow: auto; border-top: 1px solid var(--line); margin-bottom: 10px; }
+textarea, input[type=text], input[type=datetime-local] { font: inherit; color: var(--fg); background: var(--field); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; } textarea { width: 100%; resize: vertical; }
+.period { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; } .period .back { display: flex; align-items: center; gap: 8px; } .period input[type=range] { width: 180px; accent-color: var(--accent); }
+.their-note { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0; } .notice details { margin-top: 4px; } .notice ul { margin: 4px 0; padding-left: 18px; }
+#record.on { background: var(--badbg); color: var(--bad); border-color: currentColor; font-variant-numeric: tabular-nums; } #time[aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
+.noteon { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; } .noteon .mine { background: var(--warnbg); color: var(--warn); border-radius: 4px; padding: 1px 6px; overflow-wrap: anywhere; }
+.findings li.group { grid-template-columns: 5em 1fr; } .findings .findings { margin: 4px 0 0; }
+.palette { width: min(620px, calc(100vw - 28px)); margin-top: 12vh; padding: 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); color: var(--fg); box-shadow: 0 12px 40px rgb(0 0 0 / .35); } .palette::backdrop { background: rgb(0 0 0 / .4); }
+.palette input { width: 100%; padding: 8px 10px; } .palette ul { list-style: none; margin: 8px 0 0; padding: 0; max-height: 46vh; overflow: auto; } .palette li { display: grid; grid-template-columns: 5em 1fr; gap: 8px; padding: 5px 8px; border-radius: 6px; cursor: pointer; } .palette li span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .palette li.on, .palette li:hover { background: var(--infobg); }
+[data-from] { cursor: crosshair; touch-action: pan-y; user-select: none; -webkit-user-select: none; } .picked { position: absolute; top: 0; bottom: 0; background: color-mix(in srgb, var(--accent) 25%, transparent); border: 1px solid var(--accent); pointer-events: none; z-index: 3; }
+.picked-menu { position: fixed; z-index: 20; display: flex; flex-wrap: wrap; gap: 6px 14px; padding: 8px 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px rgb(0 0 0 / .3); }
+.picture-button { position: absolute; z-index: 5; padding: 0 6px; font-size: 11px; opacity: .75; } .picture-button:hover { opacity: 1; } .picture { background: var(--bg); color: var(--fg); font: 13px/1.45 system-ui, sans-serif; } .picture-title { font-weight: 600; font-size: 14px; height: 26px; }
+.bar.dotbar { border-radius: 2px; min-width: 5px; } .line.behind { stroke: var(--fg); opacity: .45; stroke-dasharray: 5 4; } .pt.behind, .sw.behind { background: var(--fg); opacity: .45; }
+
+/* Closer looks */
+.spectro { width: 100%; max-width: 720px; height: 192px; border-radius: 6px; border: 1px solid var(--line); } .spectro-box { margin: 8px 0; } .spectro-box figcaption { font-size: 12px; }
+.link.mono { font: 12px ui-monospace, monospace; } .exportbox .choices > div { min-width: 0; } .exportbox .choices select { width: 0; } #savedSearches input { width: 13em; }
+#closer { margin-top: 14px; } .sw.ink { background: var(--fg); }

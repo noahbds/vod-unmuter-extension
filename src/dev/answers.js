@@ -5,6 +5,7 @@
 // account id, access tokens), so they are cleaned BEFORE they are kept, from
 // lists of what is known to be safe: anything new shows its name, not its
 // value ("…").
+import { strangeIn } from './never.js';
 import { folderInfo } from './signals.js';
 
 export const ANSWER_MAX = 500000; // characters (a 48 h VOD's playlist is about 400,000)
@@ -103,7 +104,11 @@ export function readAnswer({ url, body, status, ms, headers, text }) {
     data.asked = asked.request;
     key += ' ' + hash(asked.key);
   }
-  if (raw.startsWith('#EXTM3U')) out = cleanPlaylist(raw);
+  if (raw.startsWith('#EXTM3U')) {
+    out = cleanPlaylist(raw);
+    const strange = what.kind === 'API' ? [] : strangeIn(raw, what.kind.split(' ')[0]);
+    if (strange.length) data.strange = strange;
+  }
   else {
     let json;
     try { json = JSON.parse(raw); } catch (e) { /* an error page */ }

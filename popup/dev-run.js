@@ -8,15 +8,18 @@ import { atOnce, partSteps, requestBars } from '../src/dev/perf.js';
 import { severity } from '../src/dev/signals.js';
 import { asleepMs, sleepsIn } from '../src/dev/sleep.js';
 import { area, lanes } from './dev-charts.js';
+import { noteOn } from './dev-notes.js';
+import { runReport } from '../src/dev/report.js';
+import { unusual } from '../src/dev/failures.js';
 import { compressBadge, decisionTable, doing, runFacts, runKey, runProblems, squeezed, startedBy } from './dev-runs.js';
-import { badge, bars, card, el, fill, fold, hms, legend, link, long, muted, num, plural, qualityName, select, size, span, table, when } from './dev-ui.js';
+import { badge, bars, card, copy, el, fill, fold, hms, legend, link, long, muted, num, plural, qualityName, select, size, span, table, when } from './dev-ui.js';
 
 const KINDS = { other: 'Opening the VOD', check: 'Checking', save: 'Saving', compress: 'Compressing' };
 const LIMIT = 30000, WATERFALL = 150;
 
 export function runPage(app, key) {
   const box = el('div', { id: 'runPage' }), open = new Set();
-  const later = el('div'); // requests: read once, not at every redraw
+  const later = el('div'), odd = el('div', { id: 'unusual' }); // requests: read once, not at every redraw
   const all = () => runsOf(app.d);
   const draw = () => {
     const runs = all().filter((r) => r.isRun), i = runs.findIndex((r) => runKey(r) === String(key)), r = runs[i];
@@ -32,6 +35,7 @@ export function runPage(app, key) {
     }
     fill(box, nav,
       el('div', { class: 'detail-head' }, el('h2', null, `Run of ${when(r.at)}`), f.saving ? badge('Saving now', 'good') : null, problems.map(([t, k]) => badge(t, k)), el('span', { class: 'grow' }), r.id ? link('Its traces', () => app.go('trace', { run: r.id })) : null),
+      el('div', { class: 'row-actions' }, link('Copy for a bug report', async (e) => { const b = e.target, got = r.id ? (await app.d.query({ run: r.id, problems: true, limit: 40 })).lines : []; copy(b, runReport(app.d, r, got)); }), link('Export only this run', () => app.exportOnly({ from: r.at - 5000, to: Math.max(r.end || 0, r.compressedAt || 0, r.finishedAt || 0, r.at) + 5000, title: `The run of ${when(r.at)}` })), noteOn(app, { kind: 'run', run: key, t: r.at, title: `Run of ${when(r.at)}` })),
       el('section', { class: 'cards' },
         card('Started by', startedBy(r), `chose its VODs in ${span(r.choseMs ?? r.ms)}`),
         card('Saved', plural(f.parts, 'part'), `of ${plural(f.withSound.length, 'VOD')} with sound left`),
@@ -44,14 +48,29 @@ export function runPage(app, key) {
       r.phases.length || f.live.jobs.length ? [el('h2', null, 'Saving'), savingChart(app, r, f)] : '',
       compressChart(app, r, f),
       r.phases.length ? [el('h2', null, 'VODs'), vodTable(app, r)] : '',
-      later,
+      later, odd,
       r.selection ? fold(open, 'why', `Why each of ${plural(r.selection.length, 'recent VOD')} was taken or left`, decisionTable(app, r.selection)) : '',
       fold(open, 'raw', 'As recorded', el('pre', null, JSON.stringify((app.d.runs.find((x) => runKey(x) === String(key)) || {}), null, 1))));
   };
   draw();
   const r = all().find((x) => runKey(x) === String(key));
-  if (r && r.id && r.phases.length) requests(app, r, later, open);
+  if (r && r.id && r.phases.length) { requests(app, r, later, open); whatIsUnusual(app, r, all(), odd); }
   return { el: box, refresh: draw, live: true };
+}
+
+// Its lines against those of the other runs that had sound to save too.
+async function whatIsUnusual(app, r, runs, out) {
+  const saved = (x) => x.phases.some((p) => p.saved > 0), others = runs.filter((x) => x.id && x !== r && x.isRun && x.phases.length && saved(x) === saved(r)).slice(-12);
+  if (others.length < 4) return;
+  try {
+    const read = async (x) => (await app.d.query({ run: x.id, limit: 8000, data: false })).lines, mine = await read(r), theirs = [];
+    for (const x of others) theirs.push(await read(x));
+    const u = unusual(mine, theirs.filter((l) => l.length)), cols = (seen) => [['', (x) => x.stage], ['Line', (x) => x.text, 'title'], ['Seen in', (x) => seen(x)]];
+    if (!u.of) return;
+    fill(out, el('h2', null, 'Anything unusual?'), muted(`Against ${plural(u.of, 'other run')} that ${saved(r) ? 'saved sound too' : 'had nothing to save either'}. Numbers and names don't count.`),
+      u.rare.length ? [el('h3', null, 'Only here, or almost'), table(cols((x) => `${num(x.seen)} of ${u.of}`), u.rare.slice(0, 30), { onrow: (x) => app.go('moment', String(x.l.t)) })] : '',
+      u.missing.length ? [el('h3', null, 'Usually there, not here'), table(cols((x) => `${num(x.seen)} of ${u.of}`), u.missing.slice(0, 20))] : '', !u.rare.length && !u.missing.length ? el('p', null, badge('No', 'good'), ' It did what the others did.') : '');
+  } catch (e) { /* the rest of the page stands without it */ }
 }
 
 // Time without the sleeps: a run that was asleep for an hour isn't an hour long.

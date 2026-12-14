@@ -20,6 +20,9 @@ const every = (ms, run) => { if (typeof setInterval !== 'function') return; cons
 // ---- queues: one look a second while something moves, a line each 10 looks.
 const LOOKS = 10;
 let looks = [], idle = true;
+// The page's memory (Chrome only), also every 5 min with nothing to do.
+const heap = () => { const m = typeof performance !== 'undefined' && performance.memory; return m && m.usedJSHeapSize ? { heapMb: Math.round(m.usedJSHeapSize / 1e5) / 10 } : null; };
+if (IS_PAGE) every(5 * 60000, () => { const m = heap(); if (m && idle) trace('queue', null, `memory: ${m.heapMb} MB`, m); });
 // [time, checks running, waiting, saves running, waiting, KB held, waiting for room]
 const queues = () => { const c = checkLimiterState(), s = saveLimited.state(); return [Date.now(), c.running, c.waiting, s.running, s.waiting, Math.round(saveBytes.held() / 1000), saveBytes.waiting()]; };
 every(1000, () => {
@@ -28,7 +31,7 @@ every(1000, () => {
   idle = !busy;
   if (looks.length && (looks.length >= LOOKS || !busy)) {
     const most = (i) => Math.max(...looks.map((y) => y[i]));
-    trace('queue', null, `checks ${most(1)} running, ${most(2)} waiting · saves ${most(3)} running, ${most(4)} waiting · ${(most(5) / 1000).toFixed(1)} MB held`, { looks, limits: [checkLimiterState().limit, saveLimited.state().limit, 45000] });
+    trace('queue', null, `checks ${most(1)} running, ${most(2)} waiting · saves ${most(3)} running, ${most(4)} waiting · ${(most(5) / 1000).toFixed(1)} MB held`, Object.assign({ looks, limits: [checkLimiterState().limit, saveLimited.state().limit, 45000] }, heap()));
     looks = [];
   }
 });

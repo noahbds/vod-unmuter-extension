@@ -10,9 +10,10 @@ import { lanes } from './dev-charts.js';
 import { askBackground, bgLines, devAsk, runTool } from './dev-data.js';
 import { traceList } from './dev-lines.js';
 import { deadlineWords } from './dev-channel.js';
+import { downloads, drift, errorsAround, loudness, spectrogram, storyOf, strip, vodTools } from './dev-inspect.js';
 import { bufferChart, jobInspector, leftOverTime, playlists } from './dev-vod-more.js';
 
-const KIND = { saved: 'good', partly: 'warn', removed: '', notsaved: 'warn', failed: 'bad', gone: 'gone', unmuted: '', unknown: '' };
+const KIND = { saved: 'good', partly: 'warn', removed: '', notsaved: 'warn', failed: 'bad', gone: 'gone', unmuted: '', live: '', unchecked: 'warn', unknown: '' };
 
 // ---- what auto-save leaves alone
 const opened = new Set();
@@ -112,11 +113,12 @@ export function vodPage(app, key) {
       el('div', { class: 'row-actions' },
         d.live && has ? el('button', { type: 'button', onclick: (e) => ask(e.target, { act: 'part' }, (r) => playable(out, r)) }, 'Play it') : null,
         d.live && has ? el('button', { type: 'button', onclick: (e) => ask(e.target, { act: 'part', join: true }, (r) => playable(out, r)) }, 'Play the join with the next') : null,
+        d.live && has ? el('button', { type: 'button', onclick: (e) => ask(e.target, { act: 'part' }, (r) => { if (out.stop) out.stop(); out.replaceChildren(spectrogram(r)); }) }, 'Its spectrogram') : null,
         d.live && has && s && s.base ? el('button', { type: 'button', onclick: (e) => ask(e.target, { act: 'compare', base: s.base }, (r) => compared(out, r)) }, 'Compare with Twitch\'s') : null,
         v.vodId && p.start !== undefined ? el('a', { href: `https://www.twitch.tv/videos/${v.vodId}?t=${clock(p.start)}`, target: '_blank', rel: 'noreferrer' }, 'Open on Twitch here') : null,
         link('Its traces', () => list.set(traces.filter((l) => l.seg === p.num))), msg),
       out,
-      p.asked ? table([['File asked', (a) => a.source], ['Answer', (a) => a.answer], ['From', (a) => a.from || ''], ['Took', (a) => span(a.ms), 'num']], p.asked) : '');
+      p.asked ? table([['File asked', (a) => a.source], ['Answer', (a) => a.answer], ['From', (a) => a.from || ''], ['Took', (a) => span(a.ms), 'num']], p.asked) : '', el('details', { class: 'fold' }, el('summary', null, 'Step by step'), storyOf(traces, p.num, (l) => list.set([l]))));
   };
   const drawMap = () => {
     const n = {};
@@ -131,7 +133,7 @@ export function vodPage(app, key) {
   };
 
   const record = app.archive.find((r) => r.vodId === v.vodId), deadline = record && v.savedParts < (v.restorable || 0) && deadlineWords(app, record, d.live ? Date.now() : d.now);
-  const more = el('div'), alone = v.vodId && leftAlone(d, [v]).find((x) => x.vodId === v.vodId);
+  const closer = el('div', { id: 'closer' }), more = el('div'), alone = v.vodId && leftAlone(d, [v]).find((x) => x.vodId === v.vodId);
 
   const last = (name) => (s && s[name].length ? s[name][s[name].length - 1] : null);
   const auto = last('auto'), mine = findings(Object.assign({}, d, { runs: [] })).filter((f) => f.vod === key);
@@ -145,10 +147,11 @@ export function vodPage(app, key) {
       link('Open in Trace', () => app.go('trace', { vod: key })), v.vodId ? el('a', { href: `https://www.twitch.tv/videos/${v.vodId}`, target: '_blank', rel: 'noreferrer' }, 'Open on Twitch') : null, says),
     el('section', { class: 'cards' }, card('Muted parts', num(v.muted), v.restorable == null ? '' : `${num(v.restorable)} restorable`), card('Saved', num(v.savedParts), v.saved && v.saved.bytes ? size(v.saved.bytes) : '', v.savedParts ? 'good' : ''), card('Gone before the first check', num(v.goneFirst), 'already deleted by Twitch', v.goneFirst ? 'warn' : ''), card('Lost', num(v.lost), 'deleted between two checks', v.lost ? 'bad' : ''),
       s ? card('Downloaded', size(s.bytes), `${num(requestsOf(s))} requests`) : null, deadline ? card('What is left on Twitch', deadline.text, deadline.why, deadline.level) : null, auto ? card('Last auto-save', span(lengthsOf(auto).ms), `checking ${span(lengthsOf(auto).check)}, saving ${span(lengthsOf(auto).save)}`) : null),
+    vodTools(app, v, () => traces),
     alone && alone.reason ? el('div', { class: 'notice info', id: 'alone' }, `Auto-save leaves this VOD alone: ${alone.reason === 'deleted' ? 'you deleted its saved sound' : 'you watched it whole'} (${[when(alone.at), share(alone) && `${share(alone)} watched`].filter(Boolean).join(', ')}). `, d.live ? allowAgain(app, alone, () => app.openVod(key)) : '') : '',
     mine.length ? el('ul', { class: 'findings' }, mine.map((f) => el('li', null, badge(f.level === 3 ? 'Serious' : f.level === 2 ? 'Look' : 'Note', f.level === 3 ? 'bad' : f.level === 2 ? 'warn' : ''), el('div', null, el('b', null, f.title), ` ${f.text}`), f.filter ? link('Show', () => app.go('trace', f.filter)) : null))) : '',
     d.live ? jobInspector(app, key) : '', leftOverTime(app, v) || '',
-    el('h2', null, 'Muted parts'), part, map,
+    el('h2', null, 'Muted parts'), part, map, closer,
     el('h2', null, 'Playback'), played, more,
     el('div', { class: 'cols' }, el('section', null, el('h2', null, 'Timeline'), time),
       s && s.bytes ? el('section', null, el('h2', null, 'Downloaded, by quality'), bars(Object.entries(s.bytesBy).sort((a, b) => b[1] - a[1]).map(([q, b]) => ({ label: qualityName(q), value: b, text: size(b) }))),
@@ -170,7 +173,8 @@ export function vodPage(app, key) {
     drawPlayback(played, traces, (l) => list.set(l));
     // (The buffer's lines know the VOD by its Twitch id: it may have nothing muted.)
     const buffer = v.vodId ? (await d.query({ stages: ['buffer'], words: v.vodId, limit: 2000 })).lines.filter((l) => l.data && String(l.data.vodId) === String(v.vodId)) : [];
-    more.replaceChildren(...[bufferChart(app, buffer, traces), playlists(app, traces)].filter(Boolean));
+    more.replaceChildren(...[errorsAround(app, traces.concat(buffer)), bufferChart(app, buffer, traces), playlists(app, traces)].filter(Boolean));
+    closer.replaceChildren(...[strip(app, v, parts, traces), downloads(app, v, traces), drift(traces), loudness(app, v, parts)].filter(Boolean));
     list.set(traces.filter((l) => !isSelection(l)).concat(decisionLines(d, v.vodId)).sort((a, b) => b.t - a.t));
     if (r.error) says.textContent = r.error;
   })();

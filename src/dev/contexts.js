@@ -26,6 +26,9 @@ export function contextLanes(lines, from, to, steps = 400) {
 // Twitch's page wraps `fetch` itself, a little after it loads (its protection
 // against robots): that one is no other extension.
 export const twitchsOwn = (c) => c.what === 'fetch' && /\.\$\[\d+\]=arguments;for\(/.test(c.code || '');
+// This extension's own Worker, under its own: two copies of it run in the page
+// (page/worker-injection.js), e.g. the store's and the dev version.
+export const secondCopy = (c) => c.what === 'Worker' && /extends OriginalWorker[^]*urlText\.get\(/.test(c.code || '');
 
 // [{ t, checks, checksWaiting, saves, savesWaiting, mb, room }]
 export const queueLooks = (lines) => lines.filter((l) => l.stage === 'queue' && l.data && l.data.looks).flatMap((l) => l.data.looks.map(([t, checks, checksWaiting, saves, savesWaiting, kb, room]) => ({ t, checks, checksWaiting, saves, savesWaiting, mb: kb / 1000, room, tab: l.tab }))).sort((a, b) => a.t - b.t);

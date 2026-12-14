@@ -50,7 +50,7 @@ export function lineChart(series, { x, y, marks = [], height = 140, label, extra
     return svg('path', { d, class: `line ${s.cls}`, 'vector-effect': 'non-scaling-stroke' });
   });
   const dots = series.concat(extra || []).flatMap((s) => (s.dots ?? s.points.length <= 60 ? s.points : s.points.filter((p) => p.onclick || p.mark)).filter((p) => p.y !== null).map((p) => el(p.onclick ? 'button' : 'i', { type: p.onclick ? 'button' : null, class: `pt ${p.cls || s.cls}`, style: `left:${px(p.x).toFixed(3)}%;top:${py(p.y).toFixed(2)}%`, 'data-tip': p.tip, 'aria-label': p.onclick ? p.tip : null, onclick: p.onclick || null })));
-  const plot = el('div', { class: 'plot', style: `height:${height}px`, role: 'img', 'aria-label': label },
+  const plot = el('div', { class: 'plot', style: `height:${height}px`, role: 'img', 'aria-label': label, 'data-from': x.time ? x.from : null, 'data-to': x.time ? x.to : null },
     numberTicks(most).map((v) => el('i', { class: 'hline', style: `top:${py(v)}%` })),
     marks.map((m) => el('i', { class: `event ${m.kind}`, style: `left:${Math.max(0, px(m.from))}%;width:${m.to > m.from ? `${Math.min(100, px(m.to)) - Math.max(0, px(m.from))}%` : '7px'}`, 'data-tip': m.tip })),
     y.limit && y.limit.at <= most ? el('i', { class: 'hline limit', style: `top:${py(y.limit.at)}%`, 'data-tip': y.limit.text }) : null,
@@ -76,7 +76,7 @@ function crosshair(plot, series, at) {
   });
   plot.addEventListener('pointerleave', () => { line.hidden = true; delete plot.dataset.tip; });
 }
-export const timeAxis = (from, to, most) => ({ from, to, ticks: clockTicks(from, to, most) });
+export const timeAxis = (from, to, most) => ({ from, to, time: true, ticks: clockTicks(from, to, most) });
 
 // Dots on two scales. points: [{ x, y (0-1 of the scale), cls, tip, onclick, r }].
 export function scatter(points, { x, y, height = 200, label }) {
@@ -95,10 +95,10 @@ export function logHours(most = 336) {
 
 // Columns in layers. cols: [{ label, tip, parts: { cls: n }, onclick, mark }];
 // order: [cls], the first at the bottom.
-export function stacked(cols, order, { height = 130, fmt = (n) => n.toLocaleString('en'), ticks = 6, label } = {}) {
+export function stacked(cols, order, { from, to, height = 130, fmt = (n) => n.toLocaleString('en'), ticks = 6, label } = {}) {
   const sum = (c) => order.reduce((n, k) => n + (c.parts[k] || 0), 0), most = Math.max(1, ...cols.map(sum)), every = Math.max(1, Math.ceil(cols.length / ticks));
   return el('div', { class: 'graph', style: `max-width:${Math.min(1200, 70 + cols.length * 36)}px` }, el('div', { class: 'ylabels', style: `height:${height}px` }, numberTicks(most, 3).map((v) => el('span', { style: `top:${100 - (100 * v) / most}%` }, fmt(v)))),
-    el('div', { class: 'plot stack', style: `height:${height}px`, role: 'group', 'aria-label': label }, numberTicks(most, 3).map((v) => el('i', { class: 'hline', style: `top:${100 - (100 * v) / most}%` })),
+    el('div', { class: 'plot stack', style: `height:${height}px`, role: 'group', 'aria-label': label, 'data-from': from || null, 'data-to': to || null }, numberTicks(most, 3).map((v) => el('i', { class: 'hline', style: `top:${100 - (100 * v) / most}%` })),
       cols.map((c) => el(c.onclick ? 'button' : 'span', { type: c.onclick ? 'button' : null, class: `col${c.mark ? ' marked' : ''}`, 'data-tip': [c.tip, c.mark].filter(Boolean).join(' · '), 'aria-label': c.onclick ? c.tip : null, onclick: c.onclick || null }, order.slice().reverse().filter((k) => c.parts[k]).map((k) => el('i', { class: `seg ${k}`, style: `height:${(100 * c.parts[k]) / most}%` }))))),
     el('div'), el('div', { class: 'lane-ticks' }, cols.map((c, i) => (i % every === 0 ? el('span', { class: i ? 'mid' : null, style: `left:${(100 * (i + (i ? 0.5 : 0))) / cols.length}%` }, c.label) : null))));
 }

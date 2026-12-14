@@ -9,7 +9,7 @@
 //     snapshots (the State tab at a serious problem), lastExport (the problems it had),
 //     answerTexts(ids) -> { id: text },
 //     query(filter) -> { lines (newest first), more, error } }
-import { api, ask } from './shared.js';
+import { api, ask as askMenu } from './shared.js';
 import { matcher } from '../src/dev/signals.js';
 import { markSleep } from '../src/dev/awake.js';
 import { sleepsOf } from '../src/dev/findings.js';
@@ -18,15 +18,19 @@ import { bgLines, newest, setStats } from './dev-parts.js';
 import { ACTION_DEV, ACTION_DEVLOG, ACTION_DEVTRACE } from '../src/common/protocol.js';
 
 export { bgLines, fromParts, setStats } from './dev-parts.js';
+// Who passes the questions to a Twitch tab: the background, asked by message;
+// or, in the background itself (src/dev/background-export.js), its own way.
+let ask = askMenu;
+export const useAsk = (f) => { ask = f; };
 export async function loadLive() {
-  const local = await api.storage.local.get({ devBgLog: [], devAnswers: [], devRuns: [], devInstall: false, devMuteWatch: {}, devSelections: [], autoState: {}, devAlertsOff: false, devFaults: null, devLife: null, watchedVods: {}, devArchive: {}, devSpace: [], devAwake: [], devSnapshots: [], devLastExport: null });
+  const local = await api.storage.local.get({ devBgLog: [], devAnswers: [], devRuns: [], devInstall: false, devMuteWatch: {}, devSelections: [], autoState: {}, devAlertsOff: false, devFaults: null, devLife: null, watchedVods: {}, devArchive: {}, devSpace: [], devAwake: [], devSnapshots: [], devLastExport: null, devNotes: {}, devKnown: {} });
   const settings = await api.storage.sync.get(null).catch(() => ({}));
   const reply = await ask(ACTION_DEVLOG, { limit: 40000 }, true);
   const ok = reply && !reply.error && !reply.noTab && !reply.noAccess;
   const d = {
     name: 'This browser', live: true, now: Date.now(), version: api.runtime.getManifest().version, userAgent: navigator.userAgent, dev: !!local.devInstall, settings,
     bg: local.devBgLog, answers: local.devAnswers, runs: local.devRuns, muteWatch: local.devMuteWatch, selections: local.devSelections, autoState: local.autoState, alertsOff: local.devAlertsOff, faults: local.devFaults, life: local.devLife || {}, history: {}, watched: local.watchedVods || {},
-    archive: local.devArchive, space: local.devSpace, awake: local.devAwake, snapshots: local.devSnapshots, lastExport: local.devLastExport,
+    archive: local.devArchive, space: local.devSpace, awake: local.devAwake, snapshots: local.devSnapshots, lastExport: local.devLastExport, notes: local.devNotes, known: local.devKnown,
     page: ok, lines: (ok && reply.lines) || [], vods: (ok && reply.vods) || [], stats: [], tools: (ok && reply.tools) || [], requests: (ok && reply.requests) || {},
     error: ok ? '' : `The Twitch page's part (log, requests, saved VODs) couldn't be read: ${reply && reply.oldPage ? OLD_PAGE : reply && reply.noAccess ? 'the extension isn\'t allowed on twitch.tv' : reply && reply.noTab ? 'no Twitch tab' : 'the Twitch tab didn\'t answer'}. Only the background's part is shown.`,
   };
@@ -47,6 +51,18 @@ export async function loadLive() {
   };
   return d;
 }
+
+// A page of the traces, newest first, only those before a line's id.
+export async function readPage(beforeId, limit) {
+  const r = await ask(ACTION_DEVTRACE, { filter: { limit, beforeId } }, true);
+  if (!r || !Array.isArray(r.lines)) throw new Error('the Twitch tab didn\'t answer');
+  return r.lines;
+}
+// What an export reads from the live log (dev-gather.js).
+export const liveReader = (d) => ({
+  page: readPage, answers: (ids) => d.answerTexts(ids), parts: async (vod) => (await devAsk({ act: 'parts', vod })).parts,
+  state: async () => ({ at: Date.now(), background: await backgroundState(), page: d.page ? await devAsk({ act: 'state' }, { open: false, quiet: true }).catch(() => null) : null }),
+});
 
 // Reloading the extension doesn't change the Twitch tabs already open.
 const OLD_PAGE = 'the open Twitch tab still runs older extension code: reload that tab (and turn off any other VOD Unmuter install)';

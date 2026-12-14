@@ -7,13 +7,15 @@
 import { playedSeconds, watchedWhole } from '../common/watched.js';
 import { allGone, percentile, requestsOf } from './aggregate.js';
 import { lengthsOf } from './awake.js';
-import { twitchsOwn } from './contexts.js';
+import { secondCopy, twitchsOwn } from './contexts.js';
+import { regressions } from './failures.js';
+import { NEVER_TITLE } from './never.js';
 import { folderInfo, parseRanges } from './signals.js';
 import { addSleep, asleepMs, sleepsIn } from './sleep.js';
 
 export const GAP_MS = 50 * 6e4; // auto-save runs every 20 min: a longer silence is a gap
 const HUNG_RUN_MS = 2 * 36e5;
-const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
+export const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 export const span = (ms) => (ms == null ? '' : ms < 1000 ? `${Math.round(ms)} ms` : ms < 6e4 ? `${(ms / 1000).toFixed(ms < 1e4 ? 1 : 0)} s` : ms < 36e5 ? `${Math.round(ms / 6e4)} min` : ms < 48 * 36e5 ? `${(ms / 36e5).toFixed(1)} h` : `${(ms / 864e5).toFixed(1)} days`);
 // How a run's compression ended. `outcome` is recorded since 2.2.1; before,
 // only when it was over, which was also said when the page stopped waiting.
@@ -57,6 +59,17 @@ export const RULES = [
   } },
   { id: 'not-saved', title: 'A part could not be saved', about: 'Restorable, but no quality could be downloaded.', find: (d) => d.stats.filter((s) => s.notSaved).map((s) => ({ level: 2, at: s.last, vod: s.vod, count: s.notSaved, text: `${plural(s.notSaved, 'time')}, a restorable part could not be downloaded in any quality`, filter: { vod: s.vod, stages: ['save'], words: 'no quality' } })) },
   { id: 'storage-full', title: 'Storage full', about: 'Saving stopped: your storage limit, or the browser\'s.', find: (d) => d.stats.flatMap((s) => s.saves.filter((x) => x.storageFull || x.limitReached).slice(-1).map((x) => ({ level: x.storageFull ? 3 : 2, at: x.t, vod: s.vod, text: x.storageFull ? 'the browser had no room left' : 'the storage limit of the settings was reached', filter: { vod: s.vod, stages: ['save'] } }))) },
+  { id: 'never', title: 'Something that must never happen', about: 'A rule that always holds was broken: a bug, whatever the rest says.', find: (d) => d.stats.flatMap((s) => {
+    const by = new Map();
+    for (const b of s.broken || []) { if (!by.has(b.id)) by.set(b.id, []); by.get(b.id).push(b); }
+    return [...by].map(([id, l]) => { const x = l[l.length - 1]; return { level: 3, at: x.t, vod: s.vod || undefined, count: l.length, text: `${NEVER_TITLE[id]}${x.seg === undefined ? '' : `, part ${x.seg}`}: ${x.text}`, filter: { vod: s.vod, stages: [x.stage], since: x.t - 10000, until: x.t + 10000 } }; });
+  }) },
+  { id: 'twitch-changed', title: 'Twitch answered something new', about: 'A tag, a quality, a file name or a missing field this version has never seen. Looked at in each playlist, names only.', find: (d) => {
+    const by = new Map();
+    for (const s of d.stats) for (const x of s.strange || []) { const y = by.get(x.what) || { n: 0, t: 0 }; y.n++; if (x.t > y.t) Object.assign(y, { t: x.t, vod: s.vod }); by.set(x.what, y); }
+    return [...by].map(([what, y]) => ({ level: /^missing|shape/.test(what) ? 3 : 2, at: y.t, count: y.n, text: `${what}, in ${plural(y.n, 'VOD')}`, filter: { vod: y.vod, stages: ['answer'] } }));
+  } },
+  { id: 'worse', title: 'Worse than the version before', about: 'A rate of the Speed tab went up by over 30% with the newest version, over enough requests or parts to count on.', find: (d) => regressions(d).map((x) => ({ level: 2, at: d.now, text: `${x.label}: ${Math.round((x.by - 1) * 100)}% more than in ${x.from}`, tab: 'speed' })) },
   { id: 'auto-failed', title: 'Auto-save failed on a VOD', about: 'The run gave up on it; a later run tries again.', find: (d) => d.stats.flatMap((s) => {
     const bad = s.auto.filter((a) => !a.ok);
     return bad.length ? [{ level: 2, at: bad[bad.length - 1].t, vod: s.vod, count: bad.length, text: `${plural(bad.length, 'time')}: ${bad[bad.length - 1].error || 'no reason given'}`, filter: { vod: s.vod, stages: ['auto-save'] } }] : [];
@@ -83,7 +96,7 @@ export const RULES = [
   { id: 'conflict', title: 'Another script replaces the same things', about: 'Another extension, or Twitch, also replaced "fetch" or "Worker". Often harmless; worth knowing when a VOD stays muted or the player breaks.', find: (d) => {
     const by = new Map();
     for (const s of d.stats) for (const c of s.conflicts || []) if (!twitchsOwn(c)) by.set(`${c.what} ${c.when}`, c);
-    return [...by.values()].map((c) => ({ level: c.when === 'after' ? 2 : 1, at: c.t, text: `${c.what}, ${c.when} this extension (${c.where})`, filter: { stages: ['conflict'] } }));
+    return [...by.values()].map((c) => ({ level: c.when === 'after' || secondCopy(c) ? 2 : 1, at: c.t, text: secondCopy(c) ? `a second copy of VOD Unmuter runs in the same page: turn off the other install (${c.where})` : `${c.what}, ${c.when} this extension (${c.where})`, filter: { stages: ['conflict'] } }));
   } },
   { id: 'sound-sample', title: 'Saved sound failed its test', about: 'A few parts picked at random are decoded after each compression.', find: (d) => d.stats.flatMap((s) => {
     const bad = (s.sounds || []).filter((x) => x.unreadable.length || x.silent.length || x.gaps.length), x = bad[bad.length - 1];
@@ -190,7 +203,7 @@ export function totals(d) {
 
 // ---- VODs
 export const RESULTS = {
-  failed: 'Failed', partly: 'Partly saved', removed: 'Saved, then deleted here', notsaved: 'Not saved', saved: 'Saved', gone: 'All deleted', unmuted: 'Nothing muted', unknown: 'Not checked',
+  failed: 'Failed', partly: 'Partly saved', removed: 'Saved, then deleted here', notsaved: 'Not saved', saved: 'Saved', gone: 'All deleted', unmuted: 'Nothing muted', live: 'Still live', unchecked: 'Muted, not checked yet', unknown: 'Not known',
 };
 // What auto-save's own record of a VOD says (autoState.vods, kept 61 days;
 // extension/results.js, twitch-vods.js), also for those whose lines are gone.
@@ -198,16 +211,17 @@ function recordOf(d, vodId) {
   const r = d.autoState && d.autoState.vods && d.autoState.vods[vodId];
   if (!r) return null;
   const checked = !!(r.lastRun || (r.done && r.muted)); // (done without a run: all of it was saved while you watched)
-  return { vodId: String(vodId), channel: r.channel || '', title: r.title || '', endedAt: r.endedAt || null, createdAt: Date.parse(r.createdAt) || null, live: !!r.live, at: r.lastRun || 0, muted: r.muted || 0, restorable: checked ? r.restorable || 0 : null, saved: r.saved || 0, error: r.error || '', skip: r.skip || '', quiet: !r.muted && (r.mutedSeconds === 0 || !!r.done || (!!r.lastRun && !r.error)) };
+  return { vodId: String(vodId), channel: r.channel || '', title: r.title || '', endedAt: r.endedAt || null, createdAt: Date.parse(r.createdAt) || null, live: !!r.live, at: r.lastRun || 0, muted: r.muted || 0, mutedSeconds: r.mutedSeconds || 0, restorable: checked ? r.restorable || 0 : null, saved: r.saved || 0, error: r.error || '', skip: r.skip || '', quiet: !r.muted && (r.mutedSeconds === 0 || !!r.done || (!!r.lastRun && !r.error)) };
 }
 // Of a VOD known only from auto-save's record (or the mute watch's: none).
-function resultOf(rec, savedHere) {
-  if (!rec) return 'unknown';
+function resultOf(rec, savedHere, watch) {
+  const early = (rec && rec.live) || (!rec && watch && watch.live) ? 'live' : (rec && (rec.muted || rec.mutedSeconds)) || (watch && watch.mutedSec) ? 'unchecked' : 'unknown';
+  if (!rec) return early;
   if (rec.error) return 'failed';
   if (rec.muted && rec.restorable === 0) return 'gone';
   if (rec.skip === 'deleted' || (rec.saved && savedHere)) return 'removed';
   if (rec.saved) return rec.saved >= rec.restorable ? 'saved' : 'partly';
-  return rec.restorable ? 'notsaved' : rec.quiet ? 'unmuted' : 'unknown';
+  return rec.restorable ? 'notsaved' : early === 'unknown' && rec.quiet ? 'unmuted' : early;
 }
 // Muted parts whose original was already deleted when they were first
 // checked: nothing could have saved them. The check history says which, per
@@ -256,14 +270,14 @@ export function vodList(d) {
       : once ? 'removed' : v.restorable > 0 ? (tried ? 'failed' : 'notsaved') : auto && !auto.ok ? 'failed'
         : v.muted > 0 && (v.restorable === 0 || (s && allGone(s))) ? 'gone' : v.muted > 0 || !s ? 'unknown' : s.stages.playlist ? 'unmuted' : 'unknown';
     if (s && allGone(s) && !v.savedParts && !once) v.result = 'gone';
-    if (v.result === 'unknown') v.result = resultOf(rec, true);
+    if (v.result === 'unknown') v.result = resultOf(rec, true, v.watch);
     return v;
   });
   const here = d.page !== false; // the saved VODs are known
   for (const id of new Set([...watches.keys(), ...Object.keys((d.autoState && d.autoState.vods) || {}).filter((x) => !recorded.has(x))])) {
     const w = watches.get(id) || null, rec = recordOf(d, id);
     const v = { key: '', vodId: id, channel: (rec && rec.channel) || (w && w.channel) || '', title: (rec && rec.title) || '', stat: null, saved: null, watch: w, rec, checks: [], lost: 0, muted: rec ? rec.muted : 0, restorable: rec && rec.muted ? rec.restorable : null, savedParts: !here && rec ? rec.saved : 0,
-      endedAt: (w && w.endedAt) || (rec && rec.endedAt) || null, streamedAt: rec ? rec.createdAt : null, last: Math.max((w && w.lastAt) || 0, (rec && (rec.at || rec.endedAt)) || 0), result: resultOf(rec, here) };
+      endedAt: (w && w.endedAt) || (rec && rec.endedAt) || null, streamedAt: rec ? rec.createdAt : null, last: Math.max((w && w.lastAt) || 0, (rec && (rec.at || rec.endedAt)) || 0), result: resultOf(rec, here, w) };
     v.goneFirst = goneFirstOf(v);
     out.push(v);
   }
