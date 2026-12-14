@@ -3,11 +3,14 @@
 import { decisionLines, findings, LEFT_ALONE, leftAlone, isSelection, PART_STATES, partMap, RESULTS, soundProblems, timeline, vodList } from '../src/dev/findings.js';
 import { NUDGE_SEC, GIVEN, countsOf, sittings, stretches } from '../src/dev/playback.js';
 import { requestsOf } from '../src/dev/aggregate.js';
+import { lengthsOf } from '../src/dev/awake.js';
 import { testFileOf } from '../src/dev/vod-test.js';
 import { badge, bars, card, clock, download, el, fold, legend, link, muted, num, plural, qualityName, size, span, table, vodName, when } from './dev-ui.js';
 import { lanes } from './dev-charts.js';
 import { askBackground, bgLines, devAsk, runTool } from './dev-data.js';
 import { traceList } from './dev-lines.js';
+import { deadlineWords } from './dev-channel.js';
+import { bufferChart, jobInspector, leftOverTime, playlists } from './dev-vod-more.js';
 
 const KIND = { saved: 'good', partly: 'warn', removed: '', notsaved: 'warn', failed: 'bad', gone: 'gone', unmuted: '', unknown: '' };
 
@@ -41,6 +44,7 @@ export function vodsTab(app, result, words) {
   if (words) state = { words, result: '' };
   const q = el('input', { id: 'vq', type: 'search', placeholder: 'Channel, title or VOD id…', autocomplete: 'off', spellcheck: 'false', value: state.words });
   const count = el('span', { class: 'muted', id: 'vodCount' }), out = el('div', { id: 'vods' }), chips = el('span', { class: 'chips' });
+  const byId = new Map(app.archive.map((r) => [r.vodId, r]));
   const draw = () => {
     state.words = q.value;
     const w = q.value.toLowerCase().split(/\s+/).filter(Boolean);
@@ -51,9 +55,9 @@ export function vodsTab(app, result, words) {
     const list = all.filter((v) => !state.result || v.result === state.result);
     count.textContent = `${num(list.length)} VOD(s)`;
     out.replaceChildren(list.length ? table([
-      ['Result', (v) => badge(RESULTS[v.result], KIND[v.result])], ['Channel', (v) => v.channel || '?'], ['Streamed', (v) => (v.streamedAt ? new Date(v.streamedAt).toLocaleDateString() : '')], ['Title', (v) => v.title || (v.key ? v.vodId || v.key : `${v.vodId}, only watched for muting`), 'title'],
-      ['Muted', (v) => (v.muted ? num(v.muted) : v.watch && v.watch.mutedSec ? `${v.watch.mutedSec} s` : ''), 'num'], ['Restorable', (v) => (v.restorable == null ? '' : num(v.restorable)), 'num'], ['Saved', (v) => (v.key ? num(v.savedParts) : ''), 'num'], ['Lost', (v) => (v.lost ? el('b', { class: 'bad' }, num(v.lost)) : ''), 'num'],
-      ['Requests', (v) => (v.stat ? num(requestsOf(v.stat)) : ''), 'num'], ['Downloaded', (v) => (v.stat && v.stat.bytes ? size(v.stat.bytes) : ''), 'num'], ['Last seen', (v) => when(v.last)],
+      ['Result', (v) => badge(RESULTS[v.result], KIND[v.result])], ['Channel', (v) => v.channel || '?'], ['Streamed', (v) => (v.streamedAt ? new Date(v.streamedAt).toLocaleDateString() : '')], ['Title', (v) => v.title || (v.key ? v.vodId || v.key : `${v.vodId}, ${v.rec ? 'known to auto-save' : 'only watched for muting'}`), 'title'],
+      ['Muted', (v) => (v.muted ? num(v.muted) : v.watch && v.watch.mutedSec ? `${v.watch.mutedSec} s` : ''), 'num'], ['Restorable', (v) => (v.restorable == null ? '' : num(v.restorable)), 'num'], ['Saved', (v) => (v.key || v.savedParts ? num(v.savedParts) : ''), 'num'], ['Gone before the first check', (v) => (v.goneFirst ? num(v.goneFirst) : ''), 'num'], ['Lost', (v) => (v.lost ? el('b', { class: 'bad' }, num(v.lost)) : ''), 'num'],
+      ['Requests', (v) => (v.stat ? num(requestsOf(v.stat)) : ''), 'num'], ['Downloaded', (v) => (v.stat && v.stat.bytes ? size(v.stat.bytes) : ''), 'num'], ['What is left', (v) => { const r = v.restorable > v.savedParts && byId.get(v.vodId), w = r && deadlineWords(app, r, app.d.live ? Date.now() : app.d.now); return w ? el('span', { class: w.level === 'bad' ? 'bad' : null, 'data-tip': w.why }, w.text) : ''; }], ['Last seen', (v) => when(v.last)],
     ], list, { onrow: (v) => app.openVod(v.key), can: (v) => !!v.key }) : muted('No VOD matches.'));
   };
   q.addEventListener('input', draw);
@@ -126,7 +130,8 @@ export function vodPage(app, key) {
     time.replaceChildren(rows.length ? el('ol', { class: 'timeline' }, rows.map((r) => el('li', { class: r.bad ? 'bad' : null }, el('span', { class: 't' }, when(r.t)), el('span', null, r.text), el('span', { class: 'muted' }, r.ms ? span(r.ms) : '')))) : muted('Nothing recorded.'));
   };
 
-  const alone = v.vodId && leftAlone(d, [v]).find((x) => x.vodId === v.vodId);
+  const record = app.archive.find((r) => r.vodId === v.vodId), deadline = record && v.savedParts < (v.restorable || 0) && deadlineWords(app, record, d.live ? Date.now() : d.now);
+  const more = el('div'), alone = v.vodId && leftAlone(d, [v]).find((x) => x.vodId === v.vodId);
 
   const last = (name) => (s && s[name].length ? s[name][s[name].length - 1] : null);
   const auto = last('auto'), mine = findings(Object.assign({}, d, { runs: [] })).filter((f) => f.vod === key);
@@ -138,12 +143,13 @@ export function vodPage(app, key) {
         v.savedParts ? act('Compress now', { act: 'compress' }, 'Makes its saved parts smaller.') : null, v.savedParts ? act('Check the saved sound', { act: 'sound' }, 'Decodes every saved part and looks at the joins. Can take a minute.', () => 'done, see Saved sound') : null] : null,
       el('button', { type: 'button', title: 'Which parts were muted and which files Twitch had, for the simulated-VOD tests. No sound, title or channel.', onclick: () => { const f = testFileOf(v, traces); download(`vod-test-${f.parts}-parts-${f.muted.length}-muted.json`, JSON.stringify(f, null, 1), 'application/json'); } }, 'Make a test file'),
       link('Open in Trace', () => app.go('trace', { vod: key })), v.vodId ? el('a', { href: `https://www.twitch.tv/videos/${v.vodId}`, target: '_blank', rel: 'noreferrer' }, 'Open on Twitch') : null, says),
-    el('section', { class: 'cards' }, card('Muted parts', num(v.muted), v.restorable == null ? '' : `${num(v.restorable)} restorable`), card('Saved', num(v.savedParts), v.saved && v.saved.bytes ? size(v.saved.bytes) : '', v.savedParts ? 'good' : ''), card('Lost', num(v.lost), 'deleted between two checks', v.lost ? 'bad' : ''),
-      s ? card('Downloaded', size(s.bytes), `${num(requestsOf(s))} requests`) : null, auto ? card('Last auto-save', span(auto.ms), `checking ${span(auto.check)}, saving ${span(auto.save)}`) : null),
+    el('section', { class: 'cards' }, card('Muted parts', num(v.muted), v.restorable == null ? '' : `${num(v.restorable)} restorable`), card('Saved', num(v.savedParts), v.saved && v.saved.bytes ? size(v.saved.bytes) : '', v.savedParts ? 'good' : ''), card('Gone before the first check', num(v.goneFirst), 'already deleted by Twitch', v.goneFirst ? 'warn' : ''), card('Lost', num(v.lost), 'deleted between two checks', v.lost ? 'bad' : ''),
+      s ? card('Downloaded', size(s.bytes), `${num(requestsOf(s))} requests`) : null, deadline ? card('What is left on Twitch', deadline.text, deadline.why, deadline.level) : null, auto ? card('Last auto-save', span(lengthsOf(auto).ms), `checking ${span(lengthsOf(auto).check)}, saving ${span(lengthsOf(auto).save)}`) : null),
     alone && alone.reason ? el('div', { class: 'notice info', id: 'alone' }, `Auto-save leaves this VOD alone: ${alone.reason === 'deleted' ? 'you deleted its saved sound' : 'you watched it whole'} (${[when(alone.at), share(alone) && `${share(alone)} watched`].filter(Boolean).join(', ')}). `, d.live ? allowAgain(app, alone, () => app.openVod(key)) : '') : '',
     mine.length ? el('ul', { class: 'findings' }, mine.map((f) => el('li', null, badge(f.level === 3 ? 'Serious' : f.level === 2 ? 'Look' : 'Note', f.level === 3 ? 'bad' : f.level === 2 ? 'warn' : ''), el('div', null, el('b', null, f.title), ` ${f.text}`), f.filter ? link('Show', () => app.go('trace', f.filter)) : null))) : '',
+    d.live ? jobInspector(app, key) : '', leftOverTime(app, v) || '',
     el('h2', null, 'Muted parts'), part, map,
-    el('h2', null, 'Playback'), played,
+    el('h2', null, 'Playback'), played, more,
     el('div', { class: 'cols' }, el('section', null, el('h2', null, 'Timeline'), time),
       s && s.bytes ? el('section', null, el('h2', null, 'Downloaded, by quality'), bars(Object.entries(s.bytesBy).sort((a, b) => b[1] - a[1]).map(([q, b]) => ({ label: qualityName(q), value: b, text: size(b) }))),
         el('h2', null, 'Requests'), table([['Kind', ([k]) => k], ['Answers', ([, x]) => Object.entries(x).map(([st, n]) => `${st} × ${num(n)}`).join(', ')]], Object.entries(s.kinds))) : null),
@@ -162,6 +168,9 @@ export function vodPage(app, key) {
     drawMap();
     drawTime();
     drawPlayback(played, traces, (l) => list.set(l));
+    // (The buffer's lines know the VOD by its Twitch id: it may have nothing muted.)
+    const buffer = v.vodId ? (await d.query({ stages: ['buffer'], words: v.vodId, limit: 2000 })).lines.filter((l) => l.data && String(l.data.vodId) === String(v.vodId)) : [];
+    more.replaceChildren(...[bufferChart(app, buffer, traces), playlists(app, traces)].filter(Boolean));
     list.set(traces.filter((l) => !isSelection(l)).concat(decisionLines(d, v.vodId)).sort((a, b) => b.t - a.t));
     if (r.error) says.textContent = r.error;
   })();
@@ -225,7 +234,7 @@ function wave(peaks, seconds, joinAt) {
   if (joinAt != null) add(`M${(joinAt / seconds) * W} 0V${H}`, 'join');
   return svg;
 }
-function playable(out, r) {
+export function playable(out, r) {
   const raw = atob(r.pcm), n = raw.length / 2 / r.channels;
   const ctx = playing || (playing = new AudioContext());
   const buf = ctx.createBuffer(r.channels, n, r.rate);

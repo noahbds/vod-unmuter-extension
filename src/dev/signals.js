@@ -28,14 +28,17 @@ export function severity(l) {
   if (l.level === 'warn') return 'bad';
   if (l.level !== 'trace') return '';
   if (l.stage === 'request' || l.stage === 'container' || l.stage === 'playlist') {
-    if (d.ms >= HANG_MS) return 'bad';
+    if (d.ms - (l.asleep || 0) >= HANG_MS) return 'bad';
     if (isGoneStatus(d.status)) return 'gone';
     if (isBusyStatus(d.status) || d.status === 'error') return 'bad';
   }
   if (l.stage === 'limit') return /^HTTP|Twitch busy/.test(l.text) ? 'bad' : '';
   if (d.playerError) return 'bad';
   if (d.trouble) return d.trouble === 'restart' ? '' : 'bad'; // (started again: it went on)
-  if (l.stage === 'compress' && d.stalled) return d.waiting ? '' : 'bad';
+  if (d.stalled) return d.waiting ? '' : 'bad';
+  if (l.stage === 'message') return d.outcome === 'answered' ? '' : 'bad';
+  if (l.stage === 'sound') return d.bad ? 'bad' : '';
+  if (l.stage === 'storage' || l.stage === 'lock' || l.stage === 'queue' || l.stage === 'buffer' || l.stage === 'conflict' || d.partTimes) return '';
   if (GONE.test(l.text)) return 'gone';
   return FAILED.test(l.text) ? 'bad' : '';
 }
@@ -49,7 +52,7 @@ const wordsOf = (w) => String(w || '').toLowerCase().split(/\s+/).filter(Boolean
 //   since, until (times) · vod: VOD folder, or a part of it · vodExact
 //   q: quality · seg: part number · stages, levels, wheres: lists · run
 //   status: "403", "error", "bad" (429, 5xx, network errors) · kind
-//   minMs: took at least this long · problems: real failures only
+//   minMs: took at least this long, without the sleep (`asleep`, dev/awake.js) · problems: real failures only
 //   words: all must be in the text (or the data's JSON), any case
 export function matcher(f = {}) {
   const stages = list(f.stages), levels = list(f.levels), wheres = list(f.wheres);
@@ -74,7 +77,7 @@ export function matcher(f = {}) {
     if (has(f.status)) {
       if (f.status === 'bad') { if (!(isBusyStatus(d.status) || d.status === 'error')) return false; } else if (String(d.status) !== String(f.status)) return false;
     }
-    if (minMs && !(d.ms >= minMs)) return false;
+    if (minMs && !(d.ms - (l.asleep || 0) >= minMs)) return false;
     if (f.problems && severity(l) !== 'bad') return false;
     if (words.length) {
       const hay = (l.text + (l.data ? ' ' + JSON.stringify(l.data) : '')).toLowerCase();

@@ -111,8 +111,16 @@ async function closeStrayNow() {
   return stray.length;
 }
 
+// Dev version (dev/background-watch.js): told of each message and its reply.
+export const sendHooks = { sent: null };
 // Sends a bridge.js message to a tab, waiting for its scripts to load.
 export async function send(tabId, message) {
+  const at = Date.now();
+  const reply = await sendPatient(tabId, message);
+  if (sendHooks.sent) sendHooks.sent(tabId, message, reply, Date.now() - at);
+  return reply;
+}
+async function sendPatient(tabId, message) {
   for (let i = 0; i < 10; i++) {
     try {
       return await api.tabs.sendMessage(tabId, message, { frameId: 0 });

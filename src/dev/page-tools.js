@@ -34,18 +34,29 @@ if (channel) {
 // one that compresses knows).
 function status() {
   return new Promise((resolve) => {
-    const id = Math.random().toString(36).slice(2), tabs = [], steps = [];
-    if (!channel) { resolve({ tabs, steps }); return; }
+    const id = Math.random().toString(36).slice(2), tabs = [], steps = [], workers = [];
+    if (!channel) { resolve({ tabs, steps, workers }); return; }
     const on = ({ data: m }) => {
       if (!m || m.id !== id) return;
       if (m.type === 'dev-status') tabs.push(m);
-      if (m.type === 'dev-steps') steps.push(...m.steps);
+      if (m.type === 'dev-steps') { steps.push(...m.steps); workers.push({ tab: m.tab, calls: m.calls || [], locks: m.locks || [] }); }
     };
     // (A channel doesn't hear itself: this page's own state comes through a second one.)
     const ear = new BroadcastChannel(channel.name);
     ear.addEventListener('message', on);
     ear.postMessage({ type: 'dev-status?', id });
-    setTimeout(() => { ear.close(); resolve({ tabs, steps }); }, 150);
+    setTimeout(() => { ear.close(); resolve({ tabs, steps, workers }); }, 150);
+  });
+}
+// One job's parts, from the copy of the hook that has it (hook-watch.js).
+function job(vod, q) {
+  return new Promise((resolve) => {
+    if (!channel) { resolve(null); return; }
+    const id = Math.random().toString(36).slice(2), ear = new BroadcastChannel(channel.name);
+    const over = (r) => { clearTimeout(timer); ear.close(); resolve(r); };
+    const timer = setTimeout(() => over(null), 400);
+    ear.addEventListener('message', ({ data: m }) => { if (m && m.type === 'dev-job' && m.id === id) over(m.job); });
+    ear.postMessage({ type: 'dev-job?', id, vod, q });
   });
 }
 
@@ -114,10 +125,11 @@ const ACTS = {
   },
   // Everything that isn't in the log: what is held, waited for, or running.
   async state() {
-    const [{ tabs, steps }, answers, held, list, estimate] = await Promise.all([status(), soon(callStore('devCompressState')), locks(), soon(listSaved()), soon(navigator.storage.estimate())]);
-    return { at: Date.now(), page: location.pathname, tabs, steps, workerAnswers: answers !== null, locks: held, usage: estimate ? { usage: estimate.usage, quota: estimate.quota } : null,
+    const [{ tabs, steps, workers }, answers, held, list, estimate] = await Promise.all([status(), soon(callStore('devCompressState')), locks(), soon(listSaved()), soon(navigator.storage.estimate())]);
+    return { at: Date.now(), page: location.pathname, tabs, steps, workers, workerAnswers: answers !== null, locks: held, usage: estimate ? { usage: estimate.usage, quota: estimate.quota } : null,
       waiting: (list || []).filter((v) => v.toCompress).map((v) => ({ vod: v.vod, vodId: v.vodId, channel: v.channel, title: v.title, parts: v.segments, bytes: v.bytes, since: Number(String(v.toCompress).split('-')[0]) || null })) };
   },
+  job: async (d) => ({ job: await job(String(d.vod), d.q) }),
   history: async () => ({ days: (await callStore('devHistory')) || {} }),
   query: async (d) => ({ lines: (await callStore('devLogQuery', [d.filter || {}])) || [] }),
   parts: async (d) => ({ parts: (await callStore('devParts', [d.vod])) || [] }),

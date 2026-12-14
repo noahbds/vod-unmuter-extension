@@ -3,7 +3,10 @@
 // saved, and how long the sound stays (src/dev/race.js).
 import { median, raceOf, survival } from '../src/dev/race.js';
 import { span as spanOf } from '../src/dev/findings.js';
+import { noticedVsLost, perDay } from '../src/dev/lifespan.js';
 import { sinceDots } from './dev-charts.js';
+import { lifeChart } from './dev-channel.js';
+import { logHours, markersOf, scatter, stacked } from './dev-graphs.js';
 import { badge, bars, card, el, fill, legend, link, muted, num, plural, select, span, table, when } from './dev-ui.js';
 
 const ROWS = 25;
@@ -18,14 +21,17 @@ export function raceTab(app) {
     const list = channel ? all.filter((x) => x.v.channel && x.v.channel.toLowerCase() === channel) : all;
     const step = (k) => list.map((x) => x.steps[k]);
     const stat = (title, k, about) => { const n = step(k).filter((x) => x !== null).length; return card(title, n ? spanOf(median(step(k))) : '–', n ? `half of ${plural(n, 'VOD')}; 1 in 10 over ${spanOf(median(step(k), 0.9))}` : about); };
+    const muting = app.vods.filter((v) => !channel || String(v.channel).toLowerCase() === channel), goneFirst = muting.reduce((n, v) => n + v.goneFirst, 0);
     const ages = survival(app.d, channel).filter((r) => r.vods);
     fill(box, el('div', { class: 'filters' }, pick),
       el('section', { class: 'cards' }, stat('Stream ended → muting seen', 'muted', 'no VOD seen'), stat('Muting seen → checked', 'check', 'no VOD seen'), stat('Checked → saved', 'save', 'no VOD saved'), stat('Stream ended → saved', 'total', 'no VOD saved'),
+        card('Gone before the first check', plural(goneFirst, 'part'), `of ${num(muting.reduce((n, v) => n + v.muted, 0))} muted: nothing could save them`, goneFirst ? 'warn' : 'good'),
         card('Lost before saving', plural(list.reduce((n, x) => n + x.lost, 0), 'part'), 'there at one check, deleted at the next', list.some((x) => x.lost) ? 'bad' : 'good')),
-      el('h2', null, 'How long Twitch keeps the sound'),
+      el('h2', null, 'How long Twitch keeps the sound'), curves(app, channel),
       ages.length ? [bars(ages.map((r) => ({ label: r.label, value: r.of ? (100 * r.left) / r.of : 0, text: `${Math.round((100 * r.left) / Math.max(1, r.of))}%` })), 100),
         muted('Muted parts still on Twitch, by time since the stream ended. Only VODs that were checked at that age count.'),
         table([['Since the end', (r) => r.label], ['VODs checked', (r) => num(r.vods), 'num'], ['Muted parts', (r) => num(r.of), 'num'], ['Still there', (r) => num(r.left), 'num'], ['VODs with all of it', (r) => num(r.whole), 'num'], ['VODs with none', (r) => num(r.none), 'num']], ages)] : muted('No check after a stream\'s end yet.'),
+      perDays(app, channel), lost(app, channel),
       el('h2', null, 'Each VOD'),
       list.length ? [legend([['other', 'Muting seen'], ['check', 'First check'], ['save', 'Last part saved']]),
         sinceDots(list.slice(0, ROWS).map((x) => ({ label: link(x.v.channel || x.v.vodId || 'VOD', () => (x.v.key ? app.openVod(x.v.key) : null), x.v.title), dots: [['other', x.liveMuted || !x.mutedFrom ? null : x.mutedAt, 'muting seen'], ['check', x.checkedAt, `first check, ${num(x.left)} of ${num(x.of)} parts still there`], ['save', x.savedAt, 'last part saved']].filter(([, t]) => t).map(([cls, t, what]) => ({ cls, ms: t - x.endedAt, tip: `${span(Math.max(0, t - x.endedAt))} after the end: ${what}` })) }))),
@@ -39,4 +45,34 @@ export function raceTab(app) {
   };
   draw();
   return { el: box, refresh: draw };
+}
+
+// One line per channel would be a tangle: the one chosen, or the two that
+// lost the most, against the rest.
+const CLS = ['check', 'save'];
+function curves(app, channel) {
+  const name = (r) => String(r.channel || '').toLowerCase(), by = new Map();
+  for (const r of app.archive) if (r.looks.length && r.endedAt) { if (!by.has(name(r))) by.set(name(r), []); by.get(name(r)).push(r); }
+  const gone = (l) => l.reduce((n, r) => { const x = r.looks[r.looks.length - 1]; return n + 1 - x.left / Math.max(1, x.of); }, 0);
+  const picked = channel ? [channel] : [...by].filter(([k, l]) => k && l.length > 1 && gone(l) > 0).sort((a, b) => gone(b[1]) - gone(a[1])).slice(0, 2).map(([k]) => k);
+  const chart = lifeChart([...picked.filter((k) => by.has(k)).map((k, i) => ({ cls: CLS[i], name: by.get(k)[0].channel, records: by.get(k) })), { cls: 'other', name: picked.length ? 'Every other channel' : 'Every channel', records: app.archive.filter((r) => !picked.includes(name(r))) }]);
+  return chart ? [chart, muted(`Share of the muted parts still there. Each VOD counts until its last check${channel ? '' : picked.length ? ': the channels that lost the most, against the rest' : ''}. Kept for good, also for VODs no longer in the log.`)] : '';
+}
+// Was it late, or was it already gone?
+function lost(app, channel) {
+  const list = noticedVsLost(app.archive).filter((x) => !channel || String(x.r.channel).toLowerCase() === channel), x = logHours();
+  if (list.length < 2) return '';
+  const late = list.filter((p) => p.hours > 1), share = (l) => (l.length ? `${Math.round((100 * l.reduce((n, p) => n + p.gone, 0)) / l.length)}%` : '–'), soon = list.filter((p) => p.hours <= 1);
+  return [el('h2', null, 'Late, or already gone?'),
+    scatter(list.map((p) => ({ x: p.hours, y: p.gone, cls: p.gone > 0.5 ? 'badbar' : p.gone ? 'save' : 'check', tip: `${p.r.channel}: first checked ${span(p.hours * 36e5)} after the end, ${Math.round(100 * p.gone)}% of ${num(p.parts)} parts already gone`, onclick: p.r.key ? () => app.openVod(p.r.key) : null })), { x, y: { ticks: [[0, '0%'], [0.5, '50%'], [1, '100%']] }, label: 'How late each VOD was first checked, and how much was gone' }),
+    muted(`One dot per VOD: how long after the end it was first checked, and how much of its muted sound was already gone. Checked within an hour: ${share(soon)} gone on average (${num(soon.length)}). Later: ${share(late)} (${num(late.length)}). Dots high on the left: nothing would have saved them.`)];
+}
+
+function perDays(app, channel) {
+  const { d } = app, DAY = 864e5, now = d.live ? Date.now() : d.now, list = perDay(app.archive.filter((r) => !channel || String(r.channel).toLowerCase() === channel), now - 60 * DAY);
+  if (!list.length) return '';
+  const marks = markersOf(d, list[0].day, now).filter((m) => m.kind === 'version'), name = (t) => new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+  return [el('h2', null, 'Saved and lost, by day'), legend([['check', 'Saved'], ['save', 'Lost between two checks'], ['gone', 'Gone before the first check']]),
+    stacked(list.map((x) => ({ label: name(x.day), tip: `${name(x.day)}: ${num(x.saved)} saved, ${num(x.lost)} lost, ${num(x.gone)} gone before the first check`, parts: { check: x.saved, save: x.lost, other: x.gone }, mark: (marks.find((m) => m.from >= x.day && m.from < x.day + DAY) || {}).tip })), ['check', 'save', 'other'], { label: 'Parts saved and lost by day' }),
+    muted('Muted parts, by the day their stream ended. A purple edge: a new version.')];
 }

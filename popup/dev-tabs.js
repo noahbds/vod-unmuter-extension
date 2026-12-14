@@ -2,8 +2,14 @@
 // Compare tabs. (Log and Trace: dev-lines.js. VODs: dev-vods.js. Auto-save runs: dev-runs.js.)
 import { api } from './shared.js';
 import { channels, findings, KEEPS, RULES, totals } from '../src/dev/findings.js';
-import { badge, bars, card, el, link, muted, num, qualityName, size, span, table, vodName, when } from './dev-ui.js';
+import { badge, bars, card, el, link, muted, num, plural, qualityName, size, span, table, vodName, when } from './dev-ui.js';
 import { runTool } from './dev-data.js';
+import { keptRules, ownFindings } from './dev-rules.js';
+import { spark } from './dev-graphs.js';
+import { spaceOverTime } from './dev-space.js';
+import { marksOf, sinceThen } from '../src/dev/compare.js';
+import { perDay } from '../src/dev/lifespan.js';
+import { byDay, daysOf, RATES } from '../src/dev/perf.js';
 
 const LEVEL = { 3: ['Serious', 'bad'], 2: ['Look', 'warn'], 1: ['Note', ''] };
 const pct = (a, b) => (b ? `${Math.round((100 * a) / b)}%` : '');
@@ -14,8 +20,14 @@ const progress = (t) => (t.total ? `${t.done} of ${t.total}…` : `${span(Date.n
 export function overviewTab(app) {
   const { d } = app;
   const box = el('div');
+  let rules = [], own = [];
+  // Your own rules read the whole log: once, then each minute while Live goes on.
+  const lookOwn = async () => { const had = own; try { own = rules.length ? await ownFindings(d, rules) : []; } catch (e) { own = []; } if (own !== had && (own.length || had.length)) draw(); };
   const draw = () => {
-    const list = findings(d), t = totals(d);
+    const list = findings(d).concat(own).sort((a, b) => b.level - a.level), t = totals(d);
+    if (rules.length) lookOwn();
+    const days = byDay(daysOf(d)).slice(-14), ends = perDay(app.archive, (d.live ? Date.now() : d.now) - 14 * 864e5);
+    const trend = (c, values, about) => { const s = spark(values); if (s) { s.removeAttribute('aria-hidden'); s.setAttribute('role', 'img'); s.setAttribute('aria-label', about); c.append(s); c.dataset.tip = about; } return c; };
     const serious = list.filter((f) => f.level === 3).length, look = list.filter((f) => f.level === 2).length;
     const lastRun = d.runs.filter((r) => r.result).pop();
     const open = (f) => (f.filter ? app.go('trace', Object.assign({}, f.filter, f.filter.minMs ? { minMs: f.filter.minMs } : null)) : f.tab === 'vod' ? app.openVod(f.vod) : app.go(f.tab, f.result));
@@ -23,9 +35,11 @@ export function overviewTab(app) {
       el('section', { class: 'cards', id: 'summary' },
         card('Problems', serious + look ? `${serious} serious, ${look} to look at` : 'None', `${list.length - serious - look} note(s)`, serious ? 'bad' : look ? 'warn' : 'good'),
         card('Last auto-save run', lastRun ? (d.live ? `${span(Date.now() - lastRun.at)} ago` : when(lastRun.at)) : 'None', lastRun ? lastRun.result : 'none recorded'),
-        card('Saved sound', size(t.saved.bytes), `${num(t.saved.parts)} parts of ${num(t.saved.vods)} VODs`),
-        card('Downloaded', size(t.bytes), `${num(t.requests)} requests, ${num(t.vods)} VODs`),
-        card('Time per request', t.ms.median === null ? 'None' : span(t.ms.median), t.ms.slow === null ? '' : `slowest 5%: over ${span(t.ms.slow)}`)),
+        trend(card('Saved sound', size(t.saved.bytes), `${num(t.saved.parts)} parts of ${num(t.saved.vods)} VODs`), days.map((x) => x.saved), `Parts saved each day, last ${plural(days.length, 'day')}`),
+        trend(card('Gone before the first check', plural(t.sound.goneFirst, 'part'), `of ${num(t.sound.muted)} muted; ${num(t.sound.lost)} more lost between two checks`, t.sound.lost ? 'bad' : t.sound.goneFirst ? 'warn' : 'good'), ends.map((x) => x.gone + x.lost), `Parts gone or lost, by the day the stream ended, last ${plural(ends.length, 'day')}`),
+        trend(card('Downloaded', size(t.bytes), `${num(t.requests)} requests, ${num(t.vods)} VODs`), days.map((x) => x.bytes), `Downloaded each day, last ${plural(days.length, 'day')}`),
+        trend(card('Time per request', t.ms.median === null ? 'None' : span(t.ms.median), t.ms.slow === null ? '' : `slowest 5%: over ${span(t.ms.slow)}`), days.map(RATES.msPerRequest[1]), `Mean time per request each day, last ${plural(days.length, 'day')}`)),
+      sinceLast(app, list),
       el('h2', null, 'Problems found'),
       list.length ? el('ul', { class: 'findings', id: 'findings' }, list.map((f) => {
         const v = f.vod && app.vodByKey.get(f.vod);
@@ -33,7 +47,7 @@ export function overviewTab(app) {
           el('div', { class: 'muted' }, [f.at ? when(f.at) : '', f.about].filter(Boolean).join(' · '))),
         el('div', { class: 'row-actions' }, v ? link(`${v.channel || 'VOD'}${v.streamedAt ? ' ' + new Date(v.streamedAt).toLocaleDateString() : ''}`, () => app.openVod(f.vod), 'Open this VOD') : null, f.filter || f.tab ? link('Show', () => open(f)) : null));
       })) : muted('Nothing wrong in this log.'),
-      el('p', { class: 'muted' }, `${RULES.length} rules looked at ${num(t.lines + d.bg.length)} lines. The log keeps 7 days.`),
+      el('p', { class: 'muted' }, `${num(RULES.length + rules.length)} rules${rules.length ? ` (${num(rules.length)} of yours)` : ''} looked at ${num(t.lines + d.bg.length)} lines. The log keeps 7 days. `, link('The log as a story', () => app.go('story'))),
       el('div', { class: 'cols' },
         el('section', null, el('h2', null, 'Downloaded, by quality'), bars(Object.entries(t.bytesBy).sort((a, b) => b[1] - a[1]).map(([q, b]) => ({ label: qualityName(q), value: b, text: `${size(b)}  ${pct(b, t.bytes)}` })))),
         el('section', null, el('h2', null, 'Parts saved from'), Object.keys(t.savedFrom).length ? bars(Object.entries(t.savedFrom).sort((a, b) => b[1] - a[1]).map(([q, n]) => ({ label: qualityName(q), value: n, text: num(n) }))) : muted('No part saved in this log.'))),
@@ -47,13 +61,24 @@ export function overviewTab(app) {
       ...(t.play.total ? [el('h2', null, `How ${num(t.play.total)} muted parts were played`), bars(Object.entries(t.play.how).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([k, n]) => ({ label: k, value: n, text: num(n) })))] : []));
   };
   draw();
+  keptRules().then((r) => { rules = r; return lookOwn(); }).catch(() => {});
   return { el: box, refresh: draw, live: true };
+}
+// What changed since the export before: new, worse, no longer there.
+function sinceLast(app, list) {
+  const { d } = app, was = d.lastExport;
+  if (!was || !Array.isArray(was.problems)) return '';
+  const first = d.stats.map((s) => s.first).filter(Boolean), x = sinceThen(was.problems, marksOf(list.filter((f) => !String(f.rule).startsWith('own-'))), first.length ? Math.min(...first) : 0);
+  const name = (vod) => { const v = app.vodByKey.get(vod); return v ? link(v.channel || 'VOD', () => app.openVod(vod)) : ''; };
+  const rows = [...x.fresh.map((f) => ['New', 'bad', f, f.text]), ...x.worse.map((w) => ['Worse', 'warn', w.now, `${num(w.was.count)}, now ${num(w.now.count)}. ${w.now.text}`]), ...x.fixed.map((f) => ['Not seen any more', 'good', f, f.text])];
+  return el('details', { class: 'fold', id: 'sinceLast' }, el('summary', null, `Since the export of ${when(was.at)}${was.version && was.version !== d.version ? ` (${was.version})` : ''}: ${num(x.fresh.length)} new, ${num(x.worse.length)} worse, ${num(x.fixed.length)} not seen any more, ${num(x.same)} the same`),
+    rows.length ? table([['', (r) => badge(r[0], r[1])], ['Problem', (r) => r[2].title], ['VOD', (r) => name(r[2].vod)], ['', (r) => r[3]]], rows) : muted('Nothing changed.'), x.forgotten.length ? muted(`${plural(x.forgotten.length, 'problem')} from before this log begins: not known.`) : '');
 }
 
 // ---- Channels
 export function channelsTab(app) {
   const list = channels(app.d);
-  const sorts = { risk: ['Most at risk', (a, b) => b.risk - a.risk || b.last - a.last], bytes: ['Most downloaded', (a, b) => b.bytes - a.bytes], lost: ['Most lost', (a, b) => b.lost + b.gone - a.lost - a.gone], name: ['Name', (a, b) => a.name.localeCompare(b.name)] };
+  const sorts = { risk: ['Most at risk', (a, b) => b.risk - a.risk || b.last - a.last], bytes: ['Most downloaded', (a, b) => b.bytes - a.bytes], lost: ['Most lost', (a, b) => b.lost + b.goneFirst - a.lost - a.goneFirst], name: ['Name', (a, b) => a.name.localeCompare(b.name)] };
   const box = el('div'), pick = el('select', { 'aria-label': 'Sort by' }, Object.entries(sorts).map(([k, [t]]) => el('option', { value: k }, t)));
   const looks = (c) => {
     const marks = c.checks.length ? c.checks.slice(-12).map((x) => [x.hours, x.left, x.of]) : c.looks.slice(-12).map((x) => [x.hours, x.there ? 1 : 0, 1]);
@@ -62,8 +87,8 @@ export function channelsTab(app) {
   const draw = () => box.replaceChildren(el('div', { class: 'filters' }, 'Sort by', pick, el('span', { class: 'muted' }, 'Each mark: hours after the stream, and how much of the muted sound Twitch still had.')),
     list.length ? table([
       ['Channel', (c) => c.name], ['Its sound', (c) => badge(KEEPS[c.keeps], { none: 'bad', short: 'warn', long: 'good' }[c.keeps])], ['What checks found', looks],
-      ['VODs', (c) => num(c.vods), 'num'], ['Muted parts', (c) => num(c.muted), 'num'], ['Saved', (c) => num(c.saved), 'num'], ['Lost', (c) => num(c.lost), 'num'], ['All deleted', (c) => num(c.gone), 'num'], ['Downloaded', (c) => size(c.bytes), 'num'],
-    ], list.slice().sort(sorts[pick.value][1]), { onrow: (c) => app.go('vods', null, c.login) }) : muted('No channel yet.'));
+      ['VODs', (c) => num(c.vods), 'num'], ['Muted parts', (c) => num(c.muted), 'num'], ['Saved', (c) => num(c.saved), 'num'], ['Gone before the first check', (c) => num(c.goneFirst), 'num'], ['Lost', (c) => num(c.lost), 'num'], ['VODs all deleted', (c) => num(c.gone), 'num'], ['Downloaded', (c) => size(c.bytes), 'num'],
+    ], list.slice().sort(sorts[pick.value][1]), { onrow: (c) => app.go('channel', c.login) }) : muted('No channel yet.'));
   pick.addEventListener('change', draw);
   draw();
   return { el: box, refresh: () => app.show('channels') };
@@ -91,7 +116,7 @@ export function storageTab(app) {
     button.disabled = false;
   };
   const quick = el('button', { type: 'button', onclick: (e) => check(false, e.target) }, 'Check now');
-  box.append(d.live ? el('div', { class: 'filters' }, quick, el('button', { type: 'button', onclick: (e) => check(true, e.target) }, 'Read every saved part'), state, el('span', { class: 'muted' }, 'Only looks, never changes anything.')) : '', out);
+  box.append(spaceOverTime(app), el('h2', null, 'What is in it'), d.live ? el('div', { class: 'filters' }, quick, el('button', { type: 'button', onclick: (e) => check(true, e.target) }, 'Read every saved part'), state, el('span', { class: 'muted' }, 'Only looks, never changes anything.')) : '', out);
   if (last) draw(last); else if (d.live) check(false, quick); else out.append(muted('No storage check in this export.'));
   return { el: box };
 }
@@ -157,7 +182,7 @@ export function compareTab(app) {
     ['Version', Object.keys(A.versions).join(', ') || a.version, Object.keys(B.versions).join(', ') || b.version],
     ['Time covered', span(hours(a) * 36e5), span(hours(b) * 36e5)],
     ['VODs', A.vods, B.vods, num], ['Requests', A.requests, B.requests, num], ['Downloaded', A.bytes, B.bytes, size],
-    ['Parts saved', parts(A), parts(B), num], ['Downloaded per part saved', per(A.bytes, parts(A)), per(B.bytes, parts(B)), size], ['Requests per VOD', per(A.requests, A.vods), per(B.requests, B.vods), (n) => n.toFixed(0)],
+    ['Muted parts', A.sound.muted, B.sound.muted, num], ['Gone before the first check', A.sound.goneFirst, B.sound.goneFirst, num], ['Lost between two checks', A.sound.lost, B.sound.lost, num], ['Parts saved', parts(A), parts(B), num], ['Downloaded per part saved', per(A.bytes, parts(A)), per(B.bytes, parts(B)), size], ['Requests per VOD', per(A.requests, A.vods), per(B.requests, B.vods), (n) => n.toFixed(0)],
     ...['check', 'save', 'play'].flatMap((k) => [[`${k}: median time`, (A.msBy[k] || {}).median || 0, (B.msBy[k] || {}).median || 0, span], [`${k}: slowest 5%`, (A.msBy[k] || {}).slow || 0, (B.msBy[k] || {}).slow || 0, span]]),
     ['Straight from check to saving', A.handed, B.handed, num], ['Downloads repeated', A.downloadsAgain, B.downloadsAgain, num],
     ['Longest wait for room', Math.max(0, ...a.stats.map((s) => s.gate.max)), Math.max(0, ...b.stats.map((s) => s.gate.max)), span],

@@ -21,6 +21,7 @@ import { aboutUrl, saveBytes, saveLimited, checkLimiterState } from '../recovery
 import { WORK_EVENT } from '../common/protocol.js';
 import { fileOf } from './signals.js';
 import { crashOf } from './crash.js';
+import { jobParts } from './hook-watch.js';
 import { answerId, answerKind, answerTitle, readAnswer } from './answers.js';
 
 scope.__vuDevMark = 'vod-unmuter dev tools';
@@ -263,6 +264,7 @@ if (IS_PAGE && scope.addEventListener) {
 if (channel) {
   channel.addEventListener('message', (ev) => {
     const m = ev.data;
+    if (m && m.type === 'dev-job?' && settings.dev) { const job = jobParts(m.vod, m.q); if (job) post({ type: 'dev-job', id: m.id, job }); return; }
     if (!m || m.type !== 'dev-status?' || !settings.dev) return;
     post({
       type: 'dev-status', id: m.id, instance: INSTANCE, where: WHERE, path: IS_PAGE && scope.location ? scope.location.pathname : '',

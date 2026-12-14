@@ -23,7 +23,9 @@
 
 import { scope } from '../shared/scope.js';
 import { addDays, AGG, emptyStat, fold, foldAll, statKey } from '../dev/aggregate.js';
+import { withoutSleep } from '../dev/awake.js';
 import { matcher } from '../dev/signals.js';
+import { addSleep } from '../dev/sleep.js';
 
 const DEV_DB = 'vod-unmuter-dev';
 const META = '#meta';
@@ -208,7 +210,8 @@ export async function devLogPrune(now = Date.now()) {
       const old = s.result.filter((x) => x.vod !== META && x.vod !== HISTORY && x.last < cutoff);
       if (!old.length) return;
       const history = s.result.find((x) => x.vod === HISTORY) || { vod: HISTORY, days: {} };
-      for (const x of old) { addDays(history.days, x.days); stats.delete(x.vod); }
+      const sleeps = s.result.flatMap((x) => x.sleeps || []).reduce(addSleep, []);
+      for (const x of withoutSleep(old, sleeps)) { addDays(history.days, x.days); stats.delete(x.vod); }
       stats.put(history);
     };
     const t = tools.getAll();

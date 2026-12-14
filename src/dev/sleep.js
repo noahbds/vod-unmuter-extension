@@ -6,7 +6,7 @@
 // The storage worker (store-tools.js) looks at the time every TICK_MS: a
 // worker's timers aren't slowed down in a background tab, a page's are.
 export const TICK_MS = 1000;
-const SLEPT_MS = 3000;
+export const SLEPT_MS = 3000; // a shorter one isn't told from a busy tab
 const SILENT_MS = 30000;
 
 // Two looks, { wall: Date.now(), mono: performance.now() } -> the sleep

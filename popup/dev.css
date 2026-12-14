@@ -108,6 +108,7 @@ pre { margin: 6px 0; padding: 8px 10px; background: var(--field); border-radius:
 .st-mute-watch { color: var(--st-mute-watch); }
 .st-tool { color: var(--st-tool); }
 .st-fault { color: var(--st-fault); }
+.st-message { color: var(--st-limit); } .st-storage { color: var(--st-tool); } .st-lock { color: var(--st-container); } .st-queue, .st-buffer { color: var(--muted); } .st-sound { color: var(--st-play); } .st-conflict { color: var(--st-fault); }
 .st-sleep { color: var(--muted); }
 .st-crash { color: var(--bad); }
 .from-background { color: var(--st-auto-save); } .from-page { color: var(--st-request); } .from-player { color: var(--st-play); } .from-auto-save { color: var(--st-save); } .from-storage { color: var(--st-compress); }
@@ -198,3 +199,35 @@ button.cell:hover { outline: 2px solid var(--fg); }
 .confirm-actions button { padding: 6px 14px; font-weight: 600; }
 .confirm-actions .danger-fill { background: #dc2626; border-color: #dc2626; color: #fff; }
 .confirm-actions .danger-fill:hover { background: #b91c1c; border-color: #b91c1c; }
+
+/* Lines, dots, grids and stacked columns (dev-graphs.js) */
+.graph { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 8px; margin: 10px 0 12px; max-width: 1200px; }
+.ylabels { position: relative; min-width: 3.6em; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.ylabels span { position: absolute; right: 0; transform: translateY(-50%); white-space: nowrap; }
+.plot { position: relative; border-bottom: 1px solid var(--muted); } .plot svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.hline { position: absolute; left: 0; right: 0; border-top: 1px solid var(--line); } .hline.limit { border-top: 2px dashed var(--bad); padding-bottom: 5px; }
+.line { fill: none; stroke-width: 2; stroke-linejoin: round; } .line.check { stroke: var(--s1); } .line.save { stroke: var(--s2); } .line.compress { stroke: var(--s3); } .line.other { stroke: var(--other); }
+.line.guess { stroke: var(--muted); stroke-dasharray: 4 4; }
+.pt { position: absolute; width: 10px; height: 10px; margin: -5px 0 0 -5px; padding: 0; border: 0; border-radius: 50%; box-shadow: 0 0 0 2px var(--bg); background: var(--s1); }
+.pt.save { background: var(--s2); } .pt.compress { background: var(--s3); } .pt.other, .pt.guess { background: var(--other); } .pt.badbar { background: var(--cbad); }
+button.pt::after { content: ''; position: absolute; inset: -7px; } button.pt:hover { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--fg); z-index: 1; }
+.cross { position: absolute; top: 0; bottom: 0; border-left: 1px solid var(--muted); pointer-events: none; }
+.event { position: absolute; top: 0; bottom: 0; } .event.asleep { background: var(--field); } .event.version { border-left: 2px solid var(--accent); } .event.start { border-left: 1px dashed var(--muted); } .event.fault { border-left: 2px dotted var(--bad); }
+.plot.stack { display: flex; align-items: stretch; gap: 2px; } .col { position: relative; flex: 1; max-width: 34px; min-width: 2px; display: flex; flex-direction: column; justify-content: flex-end; gap: 2px; padding: 0; border: 0; border-radius: 0; background: none; }
+.col:hover { background: var(--field); } .col.marked { box-shadow: -2px 0 var(--accent); } .seg { display: block; min-height: 2px; } .col .seg:first-child { border-radius: 3px 3px 0 0; }
+.seg.check { background: var(--s1); } .seg.save { background: var(--s2); } .seg.compress { background: var(--s3); } .seg.other { background: var(--cgone); } .seg.badbar { background: var(--cbad); } .seg.warnbar { background: var(--cwarn); }
+.heat { display: grid; grid-template-columns: max-content repeat(var(--n), minmax(14px, 30px)); gap: 2px; align-items: center; margin: 10px 0 12px; font-size: 11.5px; overflow-x: auto; }
+.heat.wide { grid-template-columns: max-content repeat(var(--n), minmax(70px, 120px)); }
+.heat .head { text-align: center; color: var(--muted); font-size: 11px; } .heat .lane-label { padding-right: 8px; }
+.hc { height: 20px; padding: 0; border: 0; border-radius: 3px; font: 600 11px/20px system-ui, sans-serif; font-style: normal; text-align: center; color: var(--fg); background: color-mix(in oklab, var(--s1) var(--v, 0%), var(--field)); }
+.hc.none { background: none; box-shadow: inset 0 0 0 1px var(--line); } .hc.over { color: #fff; } .hc.closed { background: repeating-linear-gradient(135deg, var(--cgone) 0 3px, var(--field) 3px 7px); }
+button.hc:hover, .hc[data-tip]:hover { box-shadow: 0 0 0 2px var(--fg); }
+.spark { display: block; width: 100%; height: 22px; margin-top: 6px; } .spark path { fill: none; stroke: var(--s1); stroke-width: 1.5; }
+.sw.warnbar { background: var(--cwarn); } .sw.closed { background: repeating-linear-gradient(135deg, var(--cgone) 0 3px, var(--field) 3px 7px); } .sw.asleep { background: var(--field); box-shadow: inset 0 0 0 1px var(--line); } .sw.empty { background: var(--field); } .sw.version { background: var(--accent); } .sw.gone { background: var(--cgone); }
+.diff { font: 11.5px/1.5 ui-monospace, Menlo, monospace; max-height: 55vh; overflow: auto; border: 1px solid var(--line); border-radius: 6px; }
+.diff > div { display: grid; grid-template-columns: 5em minmax(0, 1fr) minmax(0, 1fr); gap: 10px; padding: 0 8px; } .diff span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.diff .n, .diff .skip { color: var(--muted); } .diff .changed .a { background: var(--warnbg); } .diff .changed .b { background: var(--goodbg); }
+.story { list-style: none; margin: 0; padding: 0; max-width: 1100px; } .story li { display: grid; grid-template-columns: 13em 1fr auto; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--line); } .story .t { color: var(--muted); font-variant-numeric: tabular-nums; }
+.lane-track.tall { height: 20px; } .msg { position: absolute; top: -2px; bottom: -2px; width: 8px; margin-left: -4px; padding: 0; border: 0; border-radius: 0; background: none; border-left: 3px solid var(--bad); }
+.rule { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 12px; align-items: center; max-width: 760px; } .rule input[type=text] { font: inherit; color: var(--fg); background: var(--field); border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; width: 100%; }
+.jobparts { max-height: 340px; overflow: auto; }

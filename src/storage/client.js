@@ -17,6 +17,11 @@ const LONG = new Set(['exportSaved', 'importSaved', 'readBackupHeader', 'compres
 
 export const STORE_CHANNEL = 'vod-unmuter-store:' + TAB;
 
+// Dev version (dev/hook-watch.js): told how each request ended.
+// { fn, ms, outcome: 'answered' | 'error' | 'none', error }
+export const storeWatch = { done: null };
+const over = (w, outcome, error) => { if (storeWatch.done) storeWatch.done({ fn: w.fn, ms: Date.now() - w.at, outcome, error }); };
+
 let send = null;             // (message, onAnswer) once connected
 let unavailable = false;
 let queue = [];              // requests made before the host was connected
@@ -34,8 +39,9 @@ function answer(data) {
   if ('error' in data && data.error !== undefined) {
     const e = new Error(data.error);
     if (data.name) e.name = data.name;
+    over(w, 'error', String(data.error));
     w.reject(e);
-  } else w.resolve(data.result);
+  } else { over(w, 'answered'); w.resolve(data.result); }
 }
 
 function giveUp(reason) {
@@ -76,13 +82,14 @@ if (!IS_PAGE) {
 
 function dispatch(q) {
   const id = nextId++;
-  const w = { resolve: q.resolve, reject: q.reject, onProgress: q.onProgress, at: q.at };
+  const w = { fn: q.fn, resolve: q.resolve, reject: q.reject, onProgress: q.onProgress, at: q.at };
   // Nobody answers (a worker without its page, the frame removed): don't
   // wait forever, answer "unavailable".
   if (!LONG.has(q.fn)) {
     w.timer = setTimeout(() => {
       waiting.delete(id);
       log('info', `the storage worker didn't answer "${q.fn}" in ${TIMEOUT_MS / 1000} s`);
+      over(w, 'none');
       q.resolve(undefined);
     }, TIMEOUT_MS);
     if (w.timer && w.timer.unref) w.timer.unref();

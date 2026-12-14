@@ -1,27 +1,18 @@
 // Dev page: one auto-save run. What it did when (saving and compressing on a
 // scale each, sleep cut out), its VODs, its requests, where a part's time
 // went, how compressing ended, and why each VOD was taken or left.
-import { COMPRESS, runsOf } from '../src/dev/findings.js';
+import { COMPRESS, runsOf, sleepsOf } from '../src/dev/findings.js';
 import { percentile, bucketOf } from '../src/dev/aggregate.js';
+import { lengthsOf, stepsOf } from '../src/dev/awake.js';
 import { atOnce, partSteps, requestBars } from '../src/dev/perf.js';
 import { severity } from '../src/dev/signals.js';
 import { asleepMs, sleepsIn } from '../src/dev/sleep.js';
 import { area, lanes } from './dev-charts.js';
 import { compressBadge, decisionTable, doing, runFacts, runKey, runProblems, squeezed, startedBy } from './dev-runs.js';
-import { badge, bars, card, el, fill, fold, hms, legend, link, long, muted, num, plural, qualityName, size, span, table, when } from './dev-ui.js';
+import { badge, bars, card, el, fill, fold, hms, legend, link, long, muted, num, plural, qualityName, select, size, span, table, when } from './dev-ui.js';
 
 const KINDS = { other: 'Opening the VOD', check: 'Checking', save: 'Saving', compress: 'Compressing' };
 const LIMIT = 30000, WATERFALL = 150;
-
-// A VOD's steps as they happened; from older logs only each kind's length is
-// known: `guessed`, laid out one after the other.
-export function stepsOf(p) {
-  if (p.segs && p.segs.length) return p.segs.map(([k, at, ms, name]) => ({ k, from: p.start + at, to: p.start + at + ms, name }));
-  const out = [];
-  let at = p.start;
-  for (const [k, ms] of [['other', Math.max(0, p.ms - p.check - p.save - p.compress)], ['check', p.check], ['save', p.save], ['compress', p.compress]]) if (ms > 0) { out.push({ k, from: at, to: at + ms, guessed: true }); at += ms; }
-  return out;
-}
 
 export function runPage(app, key) {
   const box = el('div', { id: 'runPage' }), open = new Set();
@@ -33,11 +24,16 @@ export function runPage(app, key) {
     if (!r) { fill(box, nav, muted('This run isn\'t in this log any more.')); return; }
     const f = runFacts(r, app), c = f.compression, worked = runs.filter((x) => x.phases.length || x === r), at = worked.indexOf(r);
     nav.append(el('span', { class: 'grow' }), at > 0 ? link('Earlier run', () => app.openRun(runKey(worked[at - 1]))) : '', at < worked.length - 1 ? link('Later run', () => app.openRun(runKey(worked[at + 1]))) : '');
-    const problems = runProblems(r, f);
+    const problems = runProblems(r, f), others = worked.filter((x) => x !== r).slice(-60).reverse();
+    if (others.length) {
+      const other = select({ 'aria-label': 'Compare with another run' }, [['', 'Compare with…'], ...others.map((x) => [runKey(x), `${when(x.at)}, ${startedBy(x)}`])], '');
+      other.addEventListener('change', () => { const b = others.find((x) => runKey(x) === other.value); if (b) app.go('rundiff', [r, b].sort((x, y) => x.at - y.at).map(runKey).join(' ')); });
+      nav.append(other);
+    }
     fill(box, nav,
       el('div', { class: 'detail-head' }, el('h2', null, `Run of ${when(r.at)}`), f.saving ? badge('Saving now', 'good') : null, problems.map(([t, k]) => badge(t, k)), el('span', { class: 'grow' }), r.id ? link('Its traces', () => app.go('trace', { run: r.id })) : null),
       el('section', { class: 'cards' },
-        card('Started by', startedBy(r), `chose its VODs in ${span(r.ms)}`),
+        card('Started by', startedBy(r), `chose its VODs in ${span(r.choseMs ?? r.ms)}`),
         card('Saved', plural(f.parts, 'part'), `of ${plural(f.withSound.length, 'VOD')} with sound left`),
         card('Saving took', f.saveMs === null ? '–' : long(f.saveMs), r.finishedAt ? `over at ${when(r.finishedAt)}` : ''),
         card('Compressing', c ? COMPRESS[c.kind] : '–', c && c.ms !== null && c.kind !== 'none' ? `${long(c.ms)}${c.freed ? `, ${size(c.freed)} freed` : ''}` : '', c && { timeout: 'bad', failed: 'bad' }[c.kind]),
@@ -65,7 +61,7 @@ const sleepMarks = (sleeps, from, to, x) => sleepsIn(sleeps, from, to).map((s) =
 function savingChart(app, r, f) {
   const from = Math.min(r.at, ...r.phases.map((p) => p.start)), x = awake(f.sleeps, from), to = f.savedTo;
   const name = (v) => link(v.channel || v.vodId || 'VOD', () => app.openVod(v.vod), v.title);
-  const rows = r.ms ? [{ label: 'Choosing VODs', bars: [{ cls: 'other', from: x(r.at), to: x(r.at + r.ms), tip: `Asking Twitch what there is, and sending it to a tab: ${span(r.ms)}` }] }] : [];
+  const rows = r.ms ? [{ label: 'Choosing VODs', bars: [{ cls: 'other', from: x(r.at), to: x(r.at + r.ms), tip: `Asking Twitch what there is, and sending it to a tab: ${span(r.choseMs ?? r.ms)}` }] }] : [];
   for (const p of r.phases) rows.push({ label: name(p), bars: stepsOf(p).map((s) => ({ cls: s.k, from: x(s.from), to: x(s.to), tip: `${p.channel || p.vodId}: ${(s.name || KINDS[s.k]).toLowerCase()}, ${span(x(s.to) - x(s.from))}${p.error ? `. Failed: ${p.error}` : ''}`, onclick: () => app.openVod(p.vod) })) });
   for (const j of f.live.jobs) rows.push({ label: name(j), bars: [{ cls: `${j.checked < j.muted && !j.finished ? 'check' : 'save'} now`, from: x(Math.max(r.at + (r.ms || 0), ...r.phases.map((p) => p.t))), to: x(to), tip: doing(j) }] });
   const guessed = r.phases.some((p) => !(p.segs && p.segs.length));
@@ -77,9 +73,9 @@ function compressChart(app, r, f) {
   const c = f.compression, now = f.live.compress;
   if (!c || c.kind === 'none') return '';
   const from = r.finishedAt, x = awake(f.sleeps, from), after = r.phases.filter((p) => p.after).sort((a, b) => a.after.start - b.after.start);
-  const to = r.compressedAt || (c.kind === 'running' ? Date.now() : Math.max(from + 1000, ...after.map((p) => p.after.start + p.after.ms)));
-  const rows = after.map((p) => ({ label: link(p.channel || p.vodId, () => app.openVod(p.vod), p.title), bars: [{ cls: 'compress', from: x(p.after.start), to: x(p.after.start + p.after.ms), tip: `${p.channel || p.vodId}: ${plural(p.after.changed || 0, 'part')} compressed in ${span(p.after.ms)}, ${size(p.after.freed)} freed`, onclick: () => app.openVod(p.vod) }] }));
-  const last = Math.max(from, ...after.map((p) => p.after.start + p.after.ms));
+  const to = r.compressedAt || (c.kind === 'running' ? Date.now() : Math.max(from + 1000, ...after.map((p) => p.after.end)));
+  const rows = after.map((p) => ({ label: link(p.channel || p.vodId, () => app.openVod(p.vod), p.title), bars: [{ cls: 'compress', from: x(p.after.start), to: x(p.after.end), tip: `${p.channel || p.vodId}: ${plural(p.after.changed || 0, 'part')} compressed in ${span(p.after.ms)}, ${size(p.after.freed)} freed`, onclick: () => app.openVod(p.vod) }] }));
+  const last = Math.max(from, ...after.map((p) => p.after.end));
   if (c.kind === 'timeout') rows.push({ label: 'No answer', bars: [{ cls: 'stuck', from: x(last), to: x(to), tip: `Nothing was recorded from here: ${span(x(to) - x(last))}` }] });
   if (now) rows.push({ label: 'Now', bars: [{ cls: 'compress now', from: x(last), to: x(to), tip: squeezed(now) }] });
   return [el('div', { class: 'detail-head spaced' }, el('h2', null, 'Compressing'), compressBadge(c), now ? el('span', { class: 'going' }, squeezed(now)) : null, c.more ? el('span', { class: 'muted' }, 'Another run was still compressing in the same tab.') : null),
@@ -88,13 +84,13 @@ function compressChart(app, r, f) {
 
 function vodTable(app, r) {
   const info = new Map((r.vods || []).map((v) => [String(v.vodId), v]));
-  const took = (p, k) => p[k] ? span(p[k]) : '';
+  const took = (p, k) => (lengthsOf(p)[k] ? span(lengthsOf(p)[k]) : ''), opening = (p) => { const x = lengthsOf(p); return Math.max(0, x.ms - x.check - x.save - x.compress); };
   return table([
     ['Channel', (p) => p.channel || p.vodId], ['Title', (p) => p.title || '', 'title'],
     ['Result', (p) => (!p.ok ? badge(`Failed: ${p.error}`, 'bad') : !p.muted ? badge('Nothing muted') : !p.restorable ? badge('All deleted') : p.saved >= p.restorable ? badge('Saved', 'good') : badge('Partly saved', 'warn'))],
     ['Muted', (p) => num(p.muted), 'num'], ['Still on Twitch', (p) => num(p.restorable), 'num'], ['Saved', (p) => num(p.saved), 'num'],
     ['Size', (p) => { const b = (info.get(String(p.vodId)) || {}).bytes; return b ? `${size(b)}${p.after && p.after.freed ? ` → ${size(b - p.after.freed)}` : ''}` : ''; }, 'num'],
-    ['Opening', (p) => span(Math.max(0, p.ms - p.check - p.save - p.compress)), 'num'], ['Checking', (p) => took(p, 'check'), 'num'], ['Saving', (p) => took(p, 'save'), 'num'], ['Compressing', (p) => (p.after ? span(p.after.ms) : took(p, 'compress')), 'num'],
+    ['Opening', (p) => span(opening(p)), 'num'], ['Checking', (p) => took(p, 'check'), 'num'], ['Saving', (p) => took(p, 'save'), 'num'], ['Compressing', (p) => (p.after ? span(p.after.ms) : took(p, 'compress')), 'num'],
   ], r.phases, { onrow: (p) => app.openVod(p.vod) });
 }
 
@@ -103,14 +99,16 @@ async function requests(app, r, out, open) {
   fill(out, el('h2', null, 'Requests'), muted('Reading them…'));
   let got;
   try { got = await app.d.query({ run: r.id, stages: ['request', 'save'], limit: LIMIT }); } catch (e) { got = { lines: [], error: e.message }; }
-  const list = requestBars(got.lines);
+  // (On a clock that stops while the computer sleeps.)
+  const sleeps = sleepsOf(app.d), x = awake(sleeps, 0);
+  const list = requestBars(got.lines).map((b) => Object.assign(b, { wait: b.wait - asleepMs(sleeps, b.start - b.wait, b.start), start: x(b.start), head: x(b.head), end: x(b.end) }));
   if (!list.length) { fill(out, el('h2', null, 'Requests'), muted(got.error || 'None in the log any more.')); return; }
   const from = Math.min(...list.map((b) => b.start)), to = Math.max(...list.map((b) => b.end));
   const a = atOnce(list, from, to), CLS = { check: 'check', save: 'save' }, kinds = Object.keys(a.by).sort((x, y) => (x in CLS ? 0 : 1) - (y in CLS ? 0 : 1) || (x < y ? -1 : 1));
   const other = kinds.filter((k) => !CLS[k]);
   const series = kinds.filter((k) => CLS[k]).map((k) => ({ cls: CLS[k], name: KINDS[k], values: a.by[k] }));
   if (other.length) series.push({ cls: 'other', name: 'Others', values: a.by[other[0]].map((_, i) => other.reduce((n, k) => n + a.by[k][i], 0)) });
-  const steps = partSteps(got.lines);
+  const steps = partSteps(got.lines, sleeps);
   const rows = kinds.map((k) => {
     const mine = list.filter((b) => b.kind === k), hist = {}, statuses = {};
     for (const b of mine) { const x = bucketOf(b.head - b.start); hist[x] = (hist[x] || 0) + 1; statuses[b.status] = (statuses[b.status] || 0) + 1; }

@@ -1,6 +1,7 @@
 // Dev version. Pure: where the time goes. A run's requests as they overlapped,
 // what a saved part's time went on, and totals per day and version.
 import { addDays, PART_STEPS } from './aggregate.js';
+import { awakeParts } from './awake.js';
 import { fileOf } from './signals.js';
 
 // Requests of these lines: [{ start, head, end, kind, status, q, num, vod,
@@ -47,10 +48,10 @@ export function atOnce(bars, from, to, n = 120) {
 
 // What the saved parts' time went on, from their traces:
 // { n, steps: [{ key, label, sum, median, slow }] } (none: older logs).
-export function partSteps(lines) {
-  const rows = lines.filter((l) => l.stage === 'save' && l.data && l.data.timing && /^part \d+ saved/.test(l.text));
+export function partSteps(lines, sleeps = []) {
+  const rows = lines.filter((l) => l.stage === 'save' && l.data && l.data.timing && /^part \d+ saved/.test(l.text)).map((l) => awakeParts(Object.fromEntries(Object.keys(PART_STEPS).map((k) => [k, Number(l.data.timing[k] ?? l.data[k]) || 0])), l.t, sleeps));
   const steps = Object.entries(PART_STEPS).map(([key, label]) => {
-    const v = rows.map((l) => Number(l.data.timing[key] ?? l.data[key]) || 0).sort((a, b) => a - b);
+    const v = rows.map((x) => x[key]).sort((a, b) => a - b);
     return { key, label, sum: v.reduce((a, b) => a + b, 0), median: v[Math.floor(v.length / 2)] || 0, slow: v[Math.floor(v.length * 0.95)] || 0 };
   });
   return { n: rows.length, steps };

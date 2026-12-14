@@ -13,10 +13,11 @@ import { decodeFrames, encoderDelay, encoderName, reencode } from '../media/aac-
 import { partEntry } from '../storage/records.js';
 import { alertsIn } from './aggregate.js';
 import { crashOf } from './crash.js';
-import { sleepBetween, TICK_MS } from './sleep.js';
+import { addSleep, sleepBetween, TICK_MS } from './sleep.js';
 import { limits, watchers } from '../media/stuck.js';
 import { stallsIn } from './stall.js';
 import { span } from './findings.js';
+import { startStoreWatch, storeNow, takeTimes, watchCalls, watchStuck } from './store-watch.js';
 import { compareSound, holeAt, peaks, rms, toPcm16 } from './sound.js';
 
 scope.__vuDevMark = 'vod-unmuter dev tools';
@@ -32,14 +33,20 @@ const alert = (alerts) => { if (alerts.length && channel) channel.postMessage({ 
 
 const compressState = () => [...compressAt].map(([lane, x]) => ({ lane: String(lane), vod: x.vod, num: x.num, step: x.step, ms: Date.now() - x.at }));
 if (channel) channel.addEventListener('message', ({ data: m }) => {
-  if (m && m.type === 'dev-status?' && setup.on && compressAt.size) channel.postMessage({ type: 'dev-steps', id: m.id, steps: compressState() });
+  if (!m || m.type !== 'dev-status?' || !setup.on) return;
+  const now = storeNow();
+  if (compressAt.size || now.calls.length || now.locks.length) channel.postMessage(Object.assign({ type: 'dev-steps', id: m.id, tab: setup.tab, steps: compressState() }, now));
 });
 
 async function devLogAdd(lines) {
   const n = await devDb.devLogAdd(lines);
-  alert(alertsIn(lines));
+  alert(alertsIn(lines, sleepsNow()));
   return n;
 }
+
+// A line of this worker's own (store-watch.js).
+const addOwn = (l) => devLogAdd([Object.assign({ t: Date.now(), where: 'storage', tab: setup.tab, ver: setup.version }, l)]).catch(() => {});
+startStoreWatch({ on: () => setup.on, add: addOwn });
 
 // This worker runs only the extension's code: every uncaught error is ours.
 function note(error, ev) {
@@ -92,14 +99,21 @@ async function heldUp(vod) {
 
 // ---- sleep
 const look = () => ({ wall: Date.now(), mono: performance.now() });
-let lastLook = null;
+let lastLook = null, slept = []; // the last sleeps seen here
+// With the one that just ended, when a line comes before the next look.
+function sleepsNow() {
+  const s = lastLook && sleepBetween(lastLook, look(), setup.own);
+  return s ? addSleep(slept, s) : slept;
+}
 function watchSleep() {
   if (lastLook) return;
   lastLook = look();
   const timer = setInterval(() => {
     const now = look(), s = sleepBetween(lastLook, now, setup.own);
     lastLook = now;
+    if (s) slept = addSleep(slept, s).slice(-20);
     watchStalls(s ? s.to - s.from : 0);
+    watchStuck(s ? s.to - s.from : 0);
     if (s && setup.on) devLogAdd([{ t: s.to, where: 'storage', tab: setup.tab, ver: setup.version, level: 'trace', stage: 'sleep', text: `the computer was asleep for ${span(s.to - s.from)}`, data: s }]).catch(() => {});
   }, TICK_MS);
   if (timer.unref) timer.unref(); // (tests)
@@ -154,45 +168,66 @@ async function devPart(vod, num, join) {
 // the one before in time, and is there a hole where they meet? Music and
 // speech have holes of their own, so the same question is asked in the
 // middle of the parts (`elsewhere`): only a difference means something.
+const newCheck = (vod, parts) => ({ vod, parts, unreadable: [], silent: [], gaps: [], holes: [], joins: 0, joinKinds: {}, elsewhere: { tested: 0, holes: 0 }, formats: {} });
+// One part, added to `out`; `prev`: what this gave for the part before it.
+async function checkPart(out, vod, num, prev) {
+  const rec = await loadRecord(vod, num);
+  const frames = await framesOf(rec);
+  const kind = rec ? rec.fmt + (rec.kbps ? ` ${rec.kbps} kbps` : '') : '';
+  if (rec) out.formats[kind] = (out.formats[kind] || 0) + 1;
+  if (!frames.length) { out.unreadable.push(num); return null; }
+  const info = adtsInfo(frames[0]);
+  const follows = prev && prev.num === num - 1 && sameKind(prev.frames[0], frames[0]);
+  const lead = follows ? prev.frames.slice(-40) : [];
+  try {
+    const x = mono(await decodeFrames(lead.concat(frames), info));
+    const start = lead.length * 1024;
+    if (x.length < start + (frames.length - 3) * 1024) out.unreadable.push(num);
+    if (rms(x, start) < 1e-4) out.silent.push(num);
+    for (const at of [0.3, 0.45, 0.6, 0.75]) {
+      const p = start + Math.round((x.length - start) * at);
+      out.elsewhere.tested++;
+      if (holeAt(x, p, info.sampleRate)) out.elsewhere.holes++;
+    }
+    if (follows) {
+      out.joins++;
+      const gapMs = (rec.pts - prev.pts) / 90 - (prev.frames.length * 1024 * 1000) / info.sampleRate;
+      if (rec.pts >= 0 && prev.pts >= 0 && Math.abs(gapMs) > 45) out.gaps.push({ num, ms: Math.round(gapMs) });
+      const pair = out.joinKinds[`${prev.kind} → ${kind}`] || (out.joinKinds[`${prev.kind} → ${kind}`] = { joins: 0, holes: 0 });
+      pair.joins++;
+      if (holeAt(x, start + 512, info.sampleRate)) { out.holes.push(num); pair.holes++; }
+    }
+  } catch (e) { out.unreadable.push(num); }
+  return { num, frames, kind, pts: rec.pts };
+}
 async function devSoundCheck(vod, onProgress) {
   const nums = [...await loadSavedNums(vod)].sort((a, b) => a - b);
-  const t0 = Date.now();
-  const out = { vod, parts: nums.length, unreadable: [], silent: [], gaps: [], holes: [], joins: 0, joinKinds: {}, elsewhere: { tested: 0, holes: 0 }, formats: {} };
+  const t0 = Date.now(), out = newCheck(vod, nums.length);
   let prev = null;
   for (const [i, num] of nums.entries()) {
-    const rec = await loadRecord(vod, num);
-    const frames = await framesOf(rec);
-    const kind = rec ? rec.fmt + (rec.kbps ? ` ${rec.kbps} kbps` : '') : '';
-    if (rec) { const k = kind; out.formats[k] = (out.formats[k] || 0) + 1; }
-    if (!frames.length) { out.unreadable.push(num); prev = null; } else {
-      const info = adtsInfo(frames[0]);
-      const follows = prev && prev.num === num - 1 && sameKind(prev.frames[0], frames[0]);
-      const lead = follows ? prev.frames.slice(-40) : [];
-      try {
-        const x = mono(await decodeFrames(lead.concat(frames), info));
-        const start = lead.length * 1024;
-        if (x.length < start + (frames.length - 3) * 1024) out.unreadable.push(num);
-        if (rms(x, start) < 1e-4) out.silent.push(num);
-        for (const at of [0.3, 0.45, 0.6, 0.75]) {
-          const p = start + Math.round((x.length - start) * at);
-          out.elsewhere.tested++;
-          if (holeAt(x, p, info.sampleRate)) out.elsewhere.holes++;
-        }
-        if (follows) {
-          out.joins++;
-          const gapMs = (rec.pts - prev.pts) / 90 - (prev.frames.length * 1024 * 1000) / info.sampleRate;
-          if (rec.pts >= 0 && prev.pts >= 0 && Math.abs(gapMs) > 45) out.gaps.push({ num, ms: Math.round(gapMs) });
-          const pair = out.joinKinds[`${prev.kind} → ${kind}`] || (out.joinKinds[`${prev.kind} → ${kind}`] = { joins: 0, holes: 0 });
-          pair.joins++;
-          if (holeAt(x, start + 512, info.sampleRate)) { out.holes.push(num); pair.holes++; }
-        }
-      } catch (e) { out.unreadable.push(num); }
-      prev = { num, frames, kind, pts: rec.pts };
-    }
+    prev = await checkPart(out, vod, num, prev);
     if (onProgress) onProgress(i + 1, nums.length);
   }
   out.ms = Date.now() - t0;
   return out;
+}
+
+// After each VOD's compression: a few of its parts, picked at random, with
+// the part before them so the join is heard too.
+const SAMPLE = 4;
+async function sampleSound(vod) {
+  const nums = [...await loadSavedNums(vod)], has = new Set(nums), t0 = Date.now();
+  const picked = [];
+  for (const left = nums.slice(); left.length && picked.length < SAMPLE;) picked.push(left.splice(Math.floor(Math.random() * left.length), 1)[0]);
+  if (!picked.length) return;
+  const out = newCheck(vod, picked.length);
+  for (const num of picked) {
+    const aside = newCheck(vod, 0); // (the part before isn't one of those tested)
+    await checkPart(out, vod, num, has.has(num - 1) ? await checkPart(aside, vod, num - 1, null) : null);
+  }
+  const bad = out.unreadable.length + out.silent.length + out.gaps.length;
+  out.ms = Date.now() - t0;
+  addOwn({ level: 'trace', stage: 'sound', vod, text: `${picked.length} saved part(s) tested at random: ${bad ? `${out.unreadable.length} unreadable, ${out.silent.length} silent, ${out.gaps.length} not following the part before` : 'all play'}${out.holes.length ? `, ${out.holes.length} of ${out.joins} joins with a short silence` : ''}`, data: Object.assign(out, { sample: picked, bad }) });
 }
 
 // A saved part next to the original Twitch still has (`adts`: its frames).
@@ -318,12 +353,24 @@ const devParts = (vod) => idb('parts', 'readonly', (parts, out) => {
 });
 
 // ---- what the page can ask
-const { saveRecord, putRecord, noteVodCheck, compressVod } = storeApi;
+const { saveRecord, putRecord, noteVodCheck, compressVod, compressVods } = storeApi;
+// The time each part took, noted when its VOD is done; then its sound is tested.
+async function timed(run) {
+  const startedAt = Date.now();
+  try { return await run(); } finally {
+    for (const [vod, parts] of takeTimes()) {
+      if (!setup.on) continue;
+      addOwn({ level: 'trace', stage: 'compress', vod, text: `time per part: ${parts.length} part(s), ${Math.round(parts.reduce((n, p) => n + p[1], 0) / parts.length)} ms each`, data: { partTimes: parts.slice(0, 3000), startedAt } });
+      sampleSound(vod).catch(() => {});
+    }
+  }
+}
 Object.assign(storeApi, {
   devLogAdd, devLogRead: devDb.devLogRead, devLogQuery: devDb.devLogQuery, devLogClear: devDb.devLogClear, devRequestCounts: devDb.devRequestCounts,
   devStats: devDb.devStats, devToolPut: devDb.devToolPut, devToolGet: devDb.devToolGet, devToolList: devDb.devToolList, devAnswers: devDb.devAnswers, devHistory: devDb.devHistory,
   devCompressState: compressState,
-  compressVod: async (...a) => { await heldUp(a[0]); return compressVod(...a); },
+  compressVod: async (...a) => { await heldUp(a[0]); return timed(() => compressVod(...a)); },
+  compressVods: (...a) => timed(() => compressVods(...a)),
   devHidden: (hidden) => { setup.hidden = !!hidden; return true; },
   devSetup: (s) => { setup = Object.assign({ on: false, faults: null }, s); if (setup.on) watchSleep(); return true; },
   devPart, devParts, devSoundCheck, devCompareSound, devBenchmark, devHealth,
@@ -342,3 +389,4 @@ Object.assign(storeApi, {
   },
 });
 for (const fn of ['devSoundCheck', 'devBenchmark', 'devHealth']) WITH_PROGRESS.add(fn);
+watchCalls();

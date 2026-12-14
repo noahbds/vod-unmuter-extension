@@ -5,11 +5,11 @@
 // log. An opened export gets the same summaries from its lines (foldAll).
 // Lines about no VOD are summed up under the key ''.
 import { fileOf, HANG_MS, isAborted, isBusyStatus, isGoneStatus, severity } from './signals.js';
-import { addSleep } from './sleep.js';
+import { addSleep, asleepMs, SLEPT_MS } from './sleep.js';
 
 // Changed whenever what is kept changes: the summaries are then rebuilt.
-export const AGG = 4;
-const KEEP = { slow: 40, errors: 25, crashes: 25, checks: 40, saves: 40, compress: 40, auto: 40, sleeps: 300, stalls: 40, restarts: 40, playerErrors: 25 };
+export const AGG = 6;
+const KEEP = { slow: 200, long: 400, errors: 25, crashes: 25, checks: 40, saves: 40, compress: 40, auto: 40, sleeps: 300, stalls: 40, restarts: 40, playerErrors: 25, messages: 60, conflicts: 20, removed: 60, sounds: 40, paces: 40 };
 
 // Times are counted in buckets (each 25% longer than the one before):
 // enough for a median, a few numbers per VOD instead of every request's.
@@ -26,7 +26,7 @@ export function percentile(hist, p) {
 export const emptyStat = (vod) => ({
   vod, first: null, last: null, reqFirst: null, reqLast: null, lines: 0, stages: {}, versions: {}, kinds: {}, hist: {}, bytes: 0, bytesBy: {}, handed: 0,
   busy: 0, netErrors: 0, unknown: 0, notSaved: 0, aborted: 0, downloads: {}, slow: [], errors: [], errorCount: 0, crashes: [],
-  checks: [], saves: [], compress: [], auto: [], play: { total: 0, how: {} }, gate: { n: 0, ms: 0, max: 0 }, despiteAudio: 0, savedFrom: {}, faults: 0, sleeps: [], stalls: [], restarts: [], playerErrors: [], days: {},
+  checks: [], saves: [], compress: [], auto: [], play: { total: 0, how: {} }, gate: { n: 0, ms: 0, max: 0, short: 0 }, long: [], despiteAudio: 0, savedFrom: {}, faults: 0, sleeps: [], stalls: [], restarts: [], playerErrors: [], messages: [], conflicts: [], removed: [], sounds: [], paces: [], files: {}, hours: {}, days: {},
 });
 
 // The VOD a line is about: its folder, or the one in its request's URL.
@@ -54,7 +54,13 @@ export function fold(s, l) {
   // Made up with the Dev page's failure switches: not a problem of the extension.
   if (severity(l) === 'bad' && !l.fault) { s.errorCount++; push(s, 'errors', brief(l)); }
   if (!l.fault) foldDay(s, l, d);
-  if (l.stage === 'compress' && d.stalled) { if (!d.waiting && !l.fault) push(s, 'stalls', { t: l.t, ms: d.stalledMs, step: d.step, num: d.num }); return s; }
+  foldLong(s, l, d);
+  if (d.stalled) { if (!d.waiting && !l.fault) push(s, 'stalls', Object.assign({ t: l.t, ms: d.stalledMs, step: d.step, num: d.num }, l.stage === 'compress' ? null : { what: d.what || l.stage })); return s; }
+  if (d.partTimes) { const c = paceOf(d.partTimes.map((p) => p[1])); push(s, 'paces', { t: l.t, start: d.startedAt, n: d.partTimes.length, pace: c }); return s; }
+  if (l.stage === 'message') { if (d.outcome !== 'answered') push(s, 'messages', { t: l.t, from: d.from, to: d.to, what: d.what, outcome: d.outcome, ms: d.ms, error: d.error }); return s; }
+  if (l.stage === 'conflict') { push(s, 'conflicts', { t: l.t, what: d.what, when: d.when, where: d.where || l.where, code: d.code, tab: l.tab }); return s; }
+  if (l.stage === 'storage' && d.removed) { push(s, 'removed', { t: l.t, why: d.why, reason: d.reason, parts: d.parts, bytes: d.bytes, vods: (d.vods || []).map((v) => v.vod).slice(0, 20) }); return s; }
+  if (l.stage === 'sound') { push(s, 'sounds', { t: l.t, tested: (d.sample || []).length, sample: d.sample, unreadable: d.unreadable, silent: d.silent, gaps: d.gaps, holes: d.holes, joins: d.joins }); return s; }
   if (l.stage === 'compress' && d.trouble) { push(s, 'restarts', { t: l.t, kind: d.trouble, num: d.num ?? l.seg, why: d.why, again: d.again, ranMs: d.ranMs, parts: d.parts, unanswered: d.unanswered, hidden: d.hidden, left: d.left, tab: l.tab }); return s; }
   if (d.playerError) push(s, 'playerErrors', { t: l.t, seg: l.seg, atSec: d.atSec, message: d.message, how: d.how, quality: d.quality, container: d.container });
   if (l.stage === 'request' && d.kind && d.status !== undefined) foldRequest(s, l, d);
@@ -68,9 +74,20 @@ export function fold(s, l) {
     if (d.meta && d.meta.channel) s.channel = d.meta.channel;
     if (d.meta && d.meta.title) s.title = d.meta.title;
   } else if (l.stage === 'play' && d.result) { s.play.total++; inc(s.play.how, String(d.result).slice(0, 80)); }
-  else if (l.stage === 'limit' && d.waitedForRoomMs !== undefined) { s.gate.n++; s.gate.ms += d.waitedForRoomMs; s.gate.max = Math.max(s.gate.max, d.waitedForRoomMs); }
+  else if (l.stage === 'limit' && d.waitedForRoomMs !== undefined) { s.gate.n++; s.gate.ms += d.waitedForRoomMs; s.gate.max = Math.max(s.gate.max, d.waitedForRoomMs); if (d.waitedForRoomMs < SLEPT_MS) s.gate.short = Math.max(s.gate.short, d.waitedForRoomMs); }
   return s;
 }
+
+// Times in their order, as up to 12 averages: is it getting slower?
+export function paceOf(list, n = 12) {
+  const size = Math.max(1, Math.ceil(list.length / n)), out = [];
+  for (let i = 0; i < list.length; i += size) { const part = list.slice(i, i + size); out.push(Math.round(part.reduce((a, b) => a + b, 0) / part.length)); }
+  return out;
+}
+
+// How old a VOD was when a file was asked for, in steps (hours since its end).
+export const FILE_AGES = [[1, 'under 1 h'], [6, '1 to 6 h'], [24, '6 to 24 h'], [72, '1 to 3 days'], [168, '3 to 7 days'], [Infinity, 'over a week']];
+const ageOf = (s, t) => (s.endedAt ? FILE_AGES.findIndex(([h]) => (t - s.endedAt) / 36e5 <= h) : -1);
 
 // Auto-save's steps as they happened: [[kind, start (ms after the VOD's own
 // start), ms, name]]. A step says when it ended and, except the first, how
@@ -93,6 +110,7 @@ export const PART_STEPS = { queueMs: 'Waiting for a slot', roomMs: 'Waiting for 
 function foldDay(s, l, d) {
   const add = (f, n = 1) => { if (n) { const k = dayKey(l), x = s.days[k] || (s.days[k] = {}); x[f] = (x[f] || 0) + n; } };
   if (l.stage === 'request' && d.kind && d.status !== undefined) {
+    if (isBusyStatus(d.status)) add('busy');
     add('requests');
     add('bytes', Number(d.bytes) || 0);
     if (d.ms >= 0) { add('requestMs', d.ms); add('timed'); }
@@ -105,11 +123,24 @@ function foldDay(s, l, d) {
       add('timedParts');
       for (const k of Object.keys(PART_STEPS)) add(k, Number(d.timing[k] ?? d[k]) || 0);
     }
-  } else if (l.stage === 'compress' && d.stalled) { if (!d.waiting) add('stalls'); } else if (l.stage === 'compress' && d.trouble) { if (d.trouble === 'restart') add('restarts'); } else if (l.stage === 'compress' && l.vod && d.ms !== undefined) {
+  } else if (d.stalled) { if (!d.waiting && l.stage === 'compress') add('stalls'); } else if (l.stage === 'compress' && d.trouble) { if (d.trouble === 'restart') add('restarts'); } else if (l.stage === 'compress' && l.vod && d.ms !== undefined) {
     add('compressed', d.changed || 0);
     if (d.changed) add('compressMs', d.ms);
     add('freed', d.freedBytes || 0);
   } else if (l.stage === 'auto-save' && d.result && d.vodId) { add('vods'); if (!d.result.ok) add('vodsFailed'); }
+}
+
+// What took long enough to have had the computer's sleep in it: kept one by
+// one, to take the sleep out of the totals (dev/awake.js).
+function foldLong(s, l, d) {
+  const add = (of, ms, more) => { if (ms >= SLEPT_MS) push(s, 'long', Object.assign({ t: l.t, ms, of, day: dayKey(l) }, l.fault ? { fault: 1 } : null, more)); };
+  if (l.stage === 'request' && d.kind && d.status !== undefined) add('request', d.ms, { kind: d.kind });
+  else if (l.stage === 'limit') add('gate', d.waitedForRoomMs);
+  else if (l.stage === 'compress' && l.vod && !d.stalled && !d.trouble && d.changed) add('compress', d.ms);
+  else if (l.stage === 'save' && d.timing && /^part \d+ saved/.test(l.text)) {
+    const steps = Object.fromEntries(Object.keys(PART_STEPS).map((k) => [k, Number(d.timing[k] ?? d[k]) || 0]));
+    add('save', Object.values(steps).reduce((n, x) => n + x, 0), { steps });
+  }
 }
 
 function foldRequest(s, l, d) {
@@ -127,6 +158,14 @@ function foldRequest(s, l, d) {
   if (isBusyStatus(d.status)) s.busy++;
   if (d.status === 'error') { if (isAborted(d)) s.aborted++; else s.netErrors++; }
   if (d.ms >= HANG_MS) push(s, 'slow', { t: l.t, ms: d.ms, kind: d.kind, status: d.status, seg: file ? file.num : l.seg, q: file ? file.q : l.q });
+  // Answers per hour, [found, deleted, busy, network error].
+  if (!isAborted(d)) { const h = Math.floor(l.t / 36e5), x = s.hours[h] || (s.hours[h] = [0, 0, 0, 0]); x[isGoneStatus(d.status) ? 1 : isBusyStatus(d.status) ? 2 : d.status === 'error' ? 3 : 0]++; }
+  // Which files are still there: "quality suffix container" -> age -> [asked, found].
+  if (file && (d.kind === 'check' || d.kind === 'save') && (d.status === 200 || isGoneStatus(d.status))) {
+    const k = `${file.q} ${file.sfx || 'original'} ${file.ext}`, by = s.files[k] || (s.files[k] = {}), a = ageOf(s, l.t), x = by[a] || (by[a] = [0, 0]);
+    x[0]++;
+    if (d.status === 200) x[1]++;
+  }
   // Whole files downloaded to save them, per part.
   if (file && ((d.kind === 'save' && d.status === 200) || d.bodyHandedToSaving)) inc(s.downloads, file.num);
 }
@@ -169,15 +208,19 @@ export const allGone = (s) => {
 };
 
 // What is worth an alert (extension icon) in these new lines: a crash, or a
-// request that hung. (Sound lost: store-tools.js, from the check history.)
-export function alertsIn(lines) {
+// request that hung (not one that was open while the computer slept). (Sound
+// lost: store-tools.js, from the check history.)
+export function alertsIn(lines, sleeps = []) {
   const out = [];
   for (const l of lines) {
     if (l.fault) continue;
     if (l.stage === 'crash') out.push({ key: `crash ${String(l.text).slice(0, 120)}`, at: l.t, kind: 'crash', text: String(l.text).slice(0, 200), vod: l.vod || '' });
     else if (l.data && l.data.playerError) out.push({ key: `player ${l.vod} ${Math.floor(l.t / 36e5)}`, at: l.t, kind: 'player', text: String(l.text).slice(0, 200), vod: l.vod || '' });
-    else if (l.stage === 'compress' && l.data && l.data.stalled && !l.data.waiting) out.push({ key: `stall ${l.vod} ${Math.floor(l.t / 36e5)}`, at: l.t, kind: 'stall', text: String(l.text).slice(0, 200), vod: l.vod || '' });
-    else if (l.stage === 'request' && l.data && l.data.ms >= HANG_MS) out.push({ key: `hang ${statKey(l)} ${Math.floor(l.t / 36e5)}`, at: l.t, kind: 'hang', text: `a request got no answer for ${Math.round(l.data.ms / 1000)} s`, vod: statKey(l) });
+    else if (l.data && l.data.stalled && !l.data.waiting) out.push({ key: `stall ${l.vod} ${Math.floor(l.t / 36e5)}`, at: l.t, kind: 'stall', text: String(l.text).slice(0, 200), vod: l.vod || '' });
+    else if (l.stage === 'request' && l.data && l.data.ms >= HANG_MS) {
+      const ms = l.data.ms - asleepMs(sleeps, l.t - l.data.ms, l.t);
+      if (ms >= HANG_MS) out.push({ key: `hang ${statKey(l)} ${Math.floor(l.t / 36e5)}`, at: l.t, kind: 'hang', text: `a request got no answer for ${Math.round(ms / 1000)} s`, vod: statKey(l) });
+    }
   }
   return out;
 }

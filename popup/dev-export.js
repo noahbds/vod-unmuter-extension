@@ -18,14 +18,18 @@
 // grep still finds one entry per line.
 
 import { foldAll, requestsOf } from '../src/dev/aggregate.js';
-import { channels, COMPRESS, findings, KEEPS, LEFT_ALONE, leftAlone, PART_STATES, partMap, RESULTS, runsOf, span, timeline, totals, vodList } from '../src/dev/findings.js';
+import { lengthsOf, markSleep, withoutSleep } from '../src/dev/awake.js';
+import { channels, COMPRESS, findings, KEEPS, LEFT_ALONE, leftAlone, PART_STATES, partMap, RESULTS, runsOf, sleepsOf, span, timeline, totals, vodList } from '../src/dev/findings.js';
 import { GIVEN, sittings } from '../src/dev/playback.js';
 import { raceOf } from '../src/dev/race.js';
 import { daysOf } from '../src/dev/perf.js';
 import { testFileOf } from '../src/dev/vod-test.js';
+import { archiveOf } from '../src/dev/archive.js';
+import { wasteOf } from '../src/dev/waste.js';
 
 // (Added to 2 since: life, history, tables/days.csv, how compressing ended; then
-// watched, tables/left-alone.csv, encoder-restarts.csv and playback.csv.)
+// watched, tables/left-alone.csv, encoder-restarts.csv and playback.csv; then
+// background/history.json and live-state.json.)
 // 1: up to 2.2.0. 2: raw logs, state, tables, overview, parts, timelines.
 export const EXPORT_FORMAT = 2;
 
@@ -154,26 +158,26 @@ export function exportFiles(d) {
   // Everything the Dev page works out, from the same rules.
   const tools = d.tools || [];
   const all = {
-    now: d.now, live: false, bg: d.bg, runs: d.runs, muteWatch: d.muteWatch || {}, autoState: d.autoState || {}, selections: d.selections || [], tools, life: d.life || {}, history: d.history || {}, watched: d.watched || {},
-    vods: (d.page && d.page.vods) || [], stats: [...foldAll(traces.concat((d.page && d.page.lines) || [])).values()],
+    now: d.now, live: false, bg: d.bg, runs: d.runs, muteWatch: d.muteWatch || {}, autoState: d.autoState || {}, selections: d.selections || [], tools, life: d.life || {}, history: d.history || {}, watched: d.watched || {}, archive: d.archive || {}, space: d.space || [], awake: d.awake || [],
+    vods: (d.page && d.page.vods) || [], stats: withoutSleep([...foldAll(traces.concat((d.page && d.page.lines) || [])).values()]), page: !!d.page,
   };
   const found = findings(all), sums = totals(all), vods = vodList(all), chans = channels(all), runs = runsOf(all);
   const time = (t) => (t ? stamp(t) : '');
   Object.assign(summary, { problems: found.length, totals: { requests: sums.requests, downloadedBytes: sums.bytes, savedParts: sums.saved.parts, savedBytes: sums.saved.bytes } });
   add('overview.json', JSON.stringify({ problems: found.map((f) => Object.assign({ time: time(f.at) }, f)), totals: sums }, null, 1) + '\n');
   add('overview.txt', overviewText(d, found, sums, vods));
-  const named = new Map(vods.map((v) => [v.key, v]));
-  add('tables/vods.csv', csv([['vod', (v) => v.key], ['vod_id', (v) => v.vodId], ['channel', (v) => v.channel], ['title', (v) => v.title], ['streamed', (v) => time(v.streamedAt)], ['ended', (v) => time(v.endedAt)], ['result', (v) => RESULTS[v.result]], ['muted', (v) => v.muted], ['restorable', (v) => v.restorable], ['saved', (v) => v.savedParts], ['lost', (v) => v.lost], ['requests', (v) => (v.stat ? requestsOf(v.stat) : 0)], ['downloaded_bytes', (v) => (v.stat ? v.stat.bytes : 0)], ['last_seen', (v) => time(v.last)]], vods));
-  add('tables/requests.csv', csv([['time', (l) => stamp(l.t)], ['vod', (l) => l.vod], ['part', (l) => l.seg], ['kind', (l) => l.data.kind], ['status', (l) => l.data.status], ['ms', (l) => l.data.ms], ['bytes', (l) => l.data.bytes], ['attempt', (l) => l.data.attempt], ['where', (l) => l.where], ['tab', (l) => l.tab], ['run', (l) => l.run], ['made_up', (l) => (l.fault ? 1 : 0)], ['url', (l) => l.data.url]], traces.filter((l) => l.stage === 'request' && l.data && l.data.kind)));
-  add('tables/channels.csv', csv([['channel', (c) => c.name], ['its_sound', (c) => KEEPS[c.keeps]], ['vods', (c) => c.vods], ['muted', (c) => c.muted], ['saved', (c) => c.saved], ['lost', (c) => c.lost], ['vods_all_deleted', (c) => c.gone], ['downloaded_bytes', (c) => c.bytes], ['hours_after_stream_and_left', (c) => c.checks.map((x) => `${x.hours}h ${x.left}/${x.of}`).join('; ')]], chans));
+  const named = new Map(vods.filter((v) => v.key).map((v) => [v.key, v]));
+  add('tables/vods.csv', csv([['vod', (v) => v.key], ['vod_id', (v) => v.vodId], ['channel', (v) => v.channel], ['title', (v) => v.title], ['streamed', (v) => time(v.streamedAt)], ['ended', (v) => time(v.endedAt)], ['result', (v) => RESULTS[v.result]], ['muted', (v) => v.muted], ['restorable', (v) => v.restorable], ['saved', (v) => v.savedParts], ['gone_before_first_check', (v) => v.goneFirst], ['lost', (v) => v.lost], ['requests', (v) => (v.stat ? requestsOf(v.stat) : 0)], ['downloaded_bytes', (v) => (v.stat ? v.stat.bytes : 0)], ['last_seen', (v) => time(v.last)]], vods));
+  add('tables/requests.csv', csv([['time', (l) => stamp(l.t)], ['vod', (l) => l.vod], ['part', (l) => l.seg], ['kind', (l) => l.data.kind], ['status', (l) => l.data.status], ['ms', (l) => l.data.ms], ['asleep_ms', (l) => l.asleep || 0], ['bytes', (l) => l.data.bytes], ['attempt', (l) => l.data.attempt], ['where', (l) => l.where], ['tab', (l) => l.tab], ['run', (l) => l.run], ['made_up', (l) => (l.fault ? 1 : 0)], ['url', (l) => l.data.url]], markSleep(traces.filter((l) => l.stage === 'request' && l.data && l.data.kind), sleepsOf(all))));
+  add('tables/channels.csv', csv([['channel', (c) => c.name], ['its_sound', (c) => KEEPS[c.keeps]], ['vods', (c) => c.vods], ['muted', (c) => c.muted], ['saved', (c) => c.saved], ['gone_before_first_check', (c) => c.goneFirst], ['lost', (c) => c.lost], ['vods_all_deleted', (c) => c.gone], ['downloaded_bytes', (c) => c.bytes], ['hours_after_stream_and_left', (c) => c.checks.map((x) => `${x.hours}h ${x.left}/${x.of}`).join('; ')]], chans));
   add('tables/checks.csv', csv([['vod', (x) => x.v.key], ['channel', (x) => x.v.channel], ['time', (x) => time(x.c.at)], ['by', (x) => x.c.where], ['hours_after_stream', (x) => (x.c.endedAt ? ((x.c.at - x.c.endedAt) / 36e5).toFixed(2) : '')], ['muted', (x) => x.c.muted], ['restorable', (x) => x.c.restorable], ['already_deleted', (x) => x.c.firstDeleted], ['lost', (x) => x.c.lost]], vods.flatMap((v) => v.checks.map((c) => ({ v, c })))));
-  add('tables/runs.csv', csv([['time', (r) => stamp(r.at)], ['kind', (r) => r.kind], ['id', (r) => r.id], ['result', (r) => r.result || r.reason], ['since_previous_ms', (r) => r.gap], ['took_ms', (r) => r.end - r.at], ['asleep_ms', (r) => r.asleep], ['vods', (r) => r.phases.length], ['saved', (r) => r.phases.reduce((n, p) => n + (p.saved || 0), 0)], ['checking_ms', (r) => r.phases.reduce((n, p) => n + p.check, 0)], ['saving_ms', (r) => r.phases.reduce((n, p) => n + p.save, 0)], ['compressing_ms', (r) => r.phases.reduce((n, p) => n + p.compress, 0)], ['compressing_after_ms', (r) => r.compression && r.compression.ms], ['compressing_ended', (r) => r.compression && COMPRESS[r.compression.kind]], ['own_tab', (r) => r.tab && (r.tab.own ? 1 : 0)], ['version', (r) => r.ver]], runs));
+  add('tables/runs.csv', csv([['time', (r) => stamp(r.at)], ['kind', (r) => r.kind], ['id', (r) => r.id], ['result', (r) => r.result || r.reason], ['since_previous_ms', (r) => r.gap], ['took_ms', (r) => r.end - r.at], ['asleep_ms', (r) => r.asleep], ['vods', (r) => r.phases.length], ['saved', (r) => r.phases.reduce((n, p) => n + (p.saved || 0), 0)], ['checking_ms', (r) => r.phases.reduce((n, p) => n + lengthsOf(p).check, 0)], ['saving_ms', (r) => r.phases.reduce((n, p) => n + lengthsOf(p).save, 0)], ['compressing_ms', (r) => r.phases.reduce((n, p) => n + lengthsOf(p).compress, 0)], ['compressing_after_ms', (r) => r.compression && r.compression.ms], ['compressing_ended', (r) => r.compression && COMPRESS[r.compression.kind]], ['own_tab', (r) => r.tab && (r.tab.own ? 1 : 0)], ['version', (r) => r.ver]], runs));
   add('tables/race.csv', csv([['vod', (x) => x.v.key], ['vod_id', (x) => x.v.vodId], ['channel', (x) => x.v.channel], ['ended', (x) => time(x.endedAt)], ['muting_seen', (x) => time(x.mutedAt)], ['look_before', (x) => time(x.mutedFrom)], ['checked', (x) => time(x.checkedAt)], ['saved', (x) => time(x.savedAt)], ['left_at_first_check', (x) => x.left], ['muted_at_first_check', (x) => x.of], ['lost', (x) => x.lost]], raceOf(all)));
   add('tables/left-alone.csv', csv([['vod_id', (x) => x.vodId], ['vod', (x) => x.key], ['channel', (x) => x.channel], ['title', (x) => x.title], ['why', (x) => LEFT_ALONE[x.reason]], ['time', (x) => time(x.at)], ['watched_seconds', (x) => Math.round(x.played)], ['length_seconds', (x) => x.length]], leftAlone(all, vods)));
   add('tables/encoder-restarts.csv', csv([['time', (x) => time(x.t)], ['what', (x) => x.kind], ['vod', (x) => x.vod], ['part', (x) => x.num], ['why', (x) => x.why], ['second_time', (x) => (x.again ? 1 : 0)], ['had_run_ms', (x) => x.ranMs], ['parts_done', (x) => x.parts], ['unanswered', (x) => x.unanswered], ['tab_hidden', (x) => (x.hidden === undefined ? '' : x.hidden ? 1 : 0)], ['tab', (x) => x.tab]], all.stats.flatMap((s) => s.restarts.map((x) => Object.assign({ vod: s.vod }, x))).sort((a, b) => a.t - b.t)));
   const byVod = new Map();
   for (const l of traces) if (l.stage === 'play' && l.vod) (byVod.get(l.vod) || byVod.set(l.vod, []).get(l.vod)).push(l);
-  add('tables/playback.csv', csv([['time', (x) => time(x.t)], ['vod', (x) => x.vod], ['tab', (x) => x.tab], ['what', (x) => x.kind], ['at_seconds', (x) => x.at], ['first_part', (x) => x.parts && x.parts[0]], ['last_part', (x) => x.parts && x.parts[1]], ['given', (x) => (x.stopped ? 'the player stopped asking' : GIVEN[x.part])], ['quality', (x) => x.q], ['from', (x) => x.from], ['to', (x) => x.to], ['ms', (x) => x.ms], ['how', (x) => x.message || x.how]], [...byVod].flatMap(([vod, list]) => sittings(list).reverse().flatMap((s) => s.rows.map((r) => Object.assign({}, r, { vod, tab: s.tab }))))));
+  add('tables/playback.csv', csv([['time', (x) => time(x.t)], ['vod', (x) => x.vod], ['tab', (x) => x.tab], ['what', (x) => x.kind], ['at_seconds', (x) => x.at], ['first_part', (x) => x.parts && x.parts[0]], ['last_part', (x) => x.parts && x.parts[1]], ['given', (x) => (x.stopped ? 'the player stopped asking' : GIVEN[x.part])], ['quality', (x) => x.q], ['from', (x) => x.from], ['to', (x) => x.to], ['ms', (x) => x.ms], ['how', (x) => x.message || x.how]], [...byVod].flatMap(([vod, list]) => sittings(markSleep(list, sleepsOf(all))).reverse().flatMap((s) => s.rows.map((r) => Object.assign({}, r, { vod, tab: s.tab }))))));
   const days = Object.entries(daysOf(all)).sort(([a], [b]) => (a < b ? -1 : 1));
   const dayCols = [...new Set(days.flatMap(([, x]) => Object.keys(x)))].sort();
   add('tables/days.csv', csv([['day', ([k]) => k.split('|')[0]], ['version', ([k]) => k.split('|')[1]], ...dayCols.map((c) => [c, ([, x]) => x[c] || 0])], days));
@@ -181,6 +185,13 @@ export function exportFiles(d) {
   add('background/runs-detailed.json', jsonLines(runs.map((r) => Object.assign({ time: stamp(r.at) }, r))));
   // As stored: what opening this export again reads first.
   add('background/state.json', JSON.stringify({ muteWatch: d.muteWatch || {}, autoState: d.autoState || {}, selections: d.selections || [], settings: d.settings || null, life: d.life || {}, history: d.history || {}, watched: d.watched || {} }, null, 1) + '\n');
+  // What outlives the log, the State tab at each serious problem, and what ran just now.
+  add('background/history.json', JSON.stringify({ archive: d.archive || {}, space: d.space || [], awake: d.awake || [], snapshots: d.snapshots || [], lastExport: d.lastExport || null }, null, 1) + '\n');
+  if (d.liveState) add('background/live-state.json', JSON.stringify(Object.assign({ time: stamp(d.liveState.at) }, d.liveState), null, 1) + '\n');
+  const known = archiveOf(all, vods);
+  add('tables/archive.csv', csv([['vod_id', (r) => r.vodId], ['vod', (r) => r.key], ['channel', (r) => r.channel], ['title', (r) => r.title], ['ended', (r) => time(r.endedAt)], ['muting_seen', (r) => time(r.mutedAt)], ['muted', (r) => r.muted], ['saved', (r) => r.saved], ['gone_before_first_check', (r) => r.goneFirst], ['lost', (r) => r.lost], ['looks', (r) => r.looks.map((l) => `${time(l.at)} ${l.left}/${l.of}`).join('; ')]], known));
+  const waste = wasteOf(all.stats);
+  add('tables/files-asked.csv', csv([['file', (r) => r.name], ['asked', (r) => r.asked], ['found', (r) => r.found], ['vods', (r) => r.vods]], waste.by.file));
   add('background/log.json', jsonLines(d.bg.filter((l) => l.level !== 'trace')));
 
   // Background.
@@ -211,7 +222,7 @@ export function exportFiles(d) {
     const stages = byStage(mine);
     const about = named.get(key) || { key, checks: [], stat: null };
     const stored = (d.parts && d.parts[key]) || [];
-    const parts = partMap(mine, stored, about.result === 'saved', !!d.page && (about.savedParts === 0 || stored.length > 0));
+    const parts = partMap(markSleep(mine, sleepsOf(all)), stored, about.result === 'saved', !!d.page && (about.savedParts === 0 || stored.length > 0));
     partRows.push(...parts.map((p) => Object.assign({ vod: key, channel: about.channel }, p)));
     if (parts.length) add(dir + 'parts.json', jsonLines(parts));
     if (stored.length) add(dir + 'saved-parts.json', jsonLines(stored));
@@ -242,7 +253,7 @@ export function exportFiles(d) {
 // The Overview as text: to read, or to paste in an issue.
 export function overviewText(d, found, t, vods) {
   const n = (x) => Number(x || 0).toLocaleString('en'), gb = (b) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${(b / 1e6).toFixed(0)} MB`);
-  const name = new Map(vods.map((v) => [v.key, [v.channel, v.vodId].filter(Boolean).join(' ')]));
+  const name = new Map(vods.filter((v) => v.key).map((v) => [v.key, [v.channel, v.vodId].filter(Boolean).join(' ')]));
   const results = {};
   for (const v of vods) results[v.result] = (results[v.result] || 0) + 1;
   const LEVEL = { 3: 'SERIOUS', 2: 'LOOK', 1: 'note' };
@@ -250,6 +261,7 @@ export function overviewText(d, found, t, vods) {
     ...(found.length ? found.map((f) => `  ${LEVEL[f.level].padEnd(8)}${f.title}: ${f.text}${f.vod ? ` [${name.get(f.vod) || f.vod}]` : ''}${f.at ? ` (${stamp(f.at).slice(0, 16)})` : ''}`) : ['  none']), '', 'TOTALS',
     `  VODs: ${Object.entries(results).map(([k, c]) => `${c} ${RESULTS[k].toLowerCase()}`).join(', ') || 'none'}`,
     `  Saved sound: ${n(t.saved.parts)} parts of ${n(t.saved.vods)} VODs, ${gb(t.saved.bytes)}`,
+    `  Muted parts: ${n(t.sound.muted)}, ${n(t.sound.goneFirst)} gone before the first check, ${n(t.sound.lost)} lost between two checks`,
     `  Requests: ${n(t.requests)}, half under ${span(t.ms.median) || '?'}, 5% over ${span(t.ms.slow) || '?'}`,
     `  Downloaded: ${gb(t.bytes)} (${Object.entries(t.bytesBy).sort((a, b) => b[1] - a[1]).map(([q, b]) => `${q === 'chunked' ? 'Source' : q} ${gb(b)}`).join(', ')})`, ''].join('\n');
 }
@@ -262,18 +274,28 @@ again in the Dev page ("Open an export"), alone or next to another one.
 
 overview.txt    the problems found, worst first, and the totals
 overview.json   the same, with the numbers behind them
-tables/         for a spreadsheet: vods.csv, parts.csv (every muted part),
+tables/         for a spreadsheet: vods.csv (also those only auto-save's records
+                know: no "vod"), parts.csv (every muted part),
                 requests.csv (every request), checks.csv, runs.csv, channels.csv,
                 race.csv (stream ended, muted, checked, saved), days.csv (totals
                 per day and version), left-alone.csv (VODs you deleted or
                 watched), encoder-restarts.csv, playback.csv (what the player
-                was given, its jumps, waits and errors)
+                was given, its jumps, waits and errors). Times leave out the
+                computer's sleep, except where asleep_ms is next to them;
+                gone_before_first_check: parts Twitch had already deleted.
+                archive.csv (every VOD ever seen, with what each check found left),
+                files-asked.csv (which file names were ever found)
 background/     the extension's background: log.txt and log.json; runs.json (every
                 auto-save run; "gap" = ms since the previous one) and
                 runs-detailed.json (each VOD's phases, and why VODs were taken or
                 left); channels.json (how long Twitch keeps each channel's sound);
                 state.json (settings, auto-save state, mute watch, the background's
-                starts and late alarms, daily totals, as stored); and
+                starts and late alarms, daily totals, as stored);
+                history.json (what outlives the log: one record per VOD ever seen, the
+                room saved sound took over time, when the browser was running, what was
+                held at each serious problem, and the problems of the export before);
+                live-state.json (what ran when this was made: tabs, locks, alarms,
+                queues, compression steps); and
                 its traces by stage (auto-save.json, mute-watch.json, crash.json)
                 mute-timeline.json: per VOD, when Twitch muted it, in minutes
                 after the end, and the runs asked as soon as new muting showed

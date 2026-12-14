@@ -45,7 +45,7 @@ export function readExport(files, name) {
     if (!n.startsWith(root) || !n.endsWith('.json')) continue;
     const path = n.slice(root.length).split('/');
     const stage = path[path.length - 1].slice(0, -5);
-    if (path[0] === 'background' && path.length === 2 && !['runs', 'log', 'mute-timeline', 'state', 'runs-detailed', 'channels'].includes(stage)) for (const e of json(`background/${stage}.json`)) x.bg.push(traceOf(e, stage));
+    if (path[0] === 'background' && path.length === 2 && !['runs', 'log', 'mute-timeline', 'state', 'runs-detailed', 'channels', 'history', 'live-state'].includes(stage)) for (const e of json(`background/${stage}.json`)) x.bg.push(traceOf(e, stage));
     if (path[0] === 'other') for (const e of json(`other/${stage}.json`)) x.allLines.push(traceOf(e, stage));
     if (path[0] === 'vods' && stage === 'vod') {
       const dir = path.slice(0, 2).join('/');
@@ -62,7 +62,9 @@ export function readExport(files, name) {
   for (const l of x.allLines.concat(x.bg)) if (l.stage === 'answer' && l.data && l.data.file) l.data.text = text(l.data.file);
   const state = json('background/state.json', {});
   x.muteWatch = state.muteWatch || Object.fromEntries(json('background/mute-timeline.json', []).map((m) => [m.vodId, watchOf(m)]));
-  Object.assign(x, { autoState: state.autoState || {}, selections: state.selections || [], settings: state.settings || null, life: state.life || {}, history: state.history || {}, watched: state.watched || {}, tools: json('page/tools.json', []), vods: json('page/saved.json') || x.vods });
+  Object.assign(x, { autoState: state.autoState || {}, selections: state.selections || [], settings: state.settings || null, life: state.life || {}, history: state.history || {}, watched: state.watched || {}, liveState: json('background/live-state.json', null), tools: json('page/tools.json', []), vods: json('page/saved.json') || x.vods });
+  const kept = json('background/history.json', {});
+  Object.assign(x, { archive: kept.archive || {}, space: kept.space || [], awake: kept.awake || [], snapshots: kept.snapshots || [], lastExport: kept.lastExport || null });
   x.allLines.sort((a, b) => a.t - b.t);
   x.bg.sort((a, b) => a.t - b.t);
   return x;

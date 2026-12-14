@@ -9,10 +9,13 @@
 //   dev-tabs.js    Overview, Channels, Storage, Tools, Compare
 //   dev-vods.js    the VODs, and one VOD's whole story
 //   dev-lines.js   Log and Trace
+//   dev-graphs.js  lines, dots, grids, stacked columns
+//   dev-story.js, dev-timeline.js, dev-coverage.js, dev-requests.js, dev-sound.js, dev-rules.js   those tabs
+//   dev-channel.js / dev-rundiff.js / dev-vod-more.js / dev-space.js   one channel, two runs, the rest of a VOD's page and of Storage
 //   dev-export.js / dev-import.js   everything as a ZIP, and back
 // What counts as a problem: src/dev/findings.js, the same on both.
 import { $, api, ask } from './shared.js';
-import { devAsk, fromParts, loadLive } from './dev-data.js';
+import { backgroundState, devAsk, fromParts, loadLive, setStats } from './dev-data.js';
 import { exportFiles } from './dev-export.js';
 import { filesOf, readExport } from './dev-import.js';
 import { makeZip } from './zip.js';
@@ -26,20 +29,32 @@ import { speedTab } from './dev-speed.js';
 import { compressTab } from './dev-compress.js';
 import { stateTab } from './dev-state.js';
 import { logTab, traceTab } from './dev-lines.js';
+import { channelPage } from './dev-channel.js';
+import { coverageTab } from './dev-coverage.js';
+import { requestsTab } from './dev-requests.js';
+import { storyTab } from './dev-story.js';
+import { timelineTab } from './dev-timeline.js';
+import { soundTab } from './dev-sound.js';
+import { rulesTab } from './dev-rules.js';
+import { runDiffPage } from './dev-rundiff.js';
+import { archiveOf } from '../src/dev/archive.js';
+import { marksOf } from '../src/dev/compare.js';
 import { vodPage, vodsTab } from './dev-vods.js';
-import { vodList } from '../src/dev/findings.js';
+import { markSleep } from '../src/dev/awake.js';
+import { findings, sleepsOf, vodList } from '../src/dev/findings.js';
 import { matcher } from '../src/dev/signals.js';
 import { ACTION_DEVLOG_CLEAR, ACTION_DEVTRACE } from '../src/common/protocol.js';
 
 const TABS = {
-  overview: ['Overview', overviewTab], vods: ['VODs', vodsTab], runs: ['Auto-save runs', runsTab], race: ['Race', raceTab], compression: ['Compression', compressTab], speed: ['Speed', speedTab], channels: ['Channels', channelsTab],
-  log: ['Log', logTab], trace: ['Trace', traceTab], storage: ['Storage', storageTab], state: ['State', stateTab], tools: ['Tools', toolsTab], compare: ['Compare', compareTab],
+  overview: ['Overview', overviewTab], story: ['Story', storyTab], vods: ['VODs', vodsTab], runs: ['Auto-save runs', runsTab], race: ['Race', raceTab], coverage: ['Coverage', coverageTab], requests: ['Requests', requestsTab], compression: ['Compression', compressTab], speed: ['Speed', speedTab], channels: ['Channels', channelsTab],
+  log: ['Log', logTab], trace: ['Trace', traceTab], timeline: ['Timeline', timelineTab], storage: ['Storage', storageTab], sound: ['Sound', soundTab], state: ['State', stateTab], rules: ['Rules', rulesTab], tools: ['Tools', toolsTab], compare: ['Compare', compareTab],
 };
 const sources = []; // [0]: this browser; then the opened exports
 let shown = { tab: 'overview', view: null };
 
 const app = {
-  d: null, vods: [], vodByKey: new Map(),
+  d: null, vods: [], vodByKey: new Map(), archive: [],
+  sources: () => sources.filter(Boolean),
   go(tab, filter, words) {
     // (findings' filters name the VOD's folder `vod`, like the Trace tab does.)
     show(tab, filter === undefined ? null : filter, words);
@@ -58,10 +73,11 @@ function use(d) {
   d.vodByKey = app.vodByKey = new Map();
   app.vods = vodList(d);
   for (const v of app.vods) if (v.key) app.vodByKey.set(v.key, v);
+  app.archive = archiveOf(d, app.vods);
 }
 
 // ---- tabs. The address keeps the one shown (and the VOD or run), for a reload.
-const PAGES = { vod: ['vods', vodPage], run: ['runs', runPage] }; // pages of one thing: the tab they belong to
+const PAGES = { vod: ['vods', vodPage], run: ['runs', runPage], rundiff: ['runs', runDiffPage], channel: ['channels', channelPage] }; // pages of one thing: the tab they belong to
 function show(tab, arg = null, extra) {
   if (!PAGES[tab] && !TABS[tab]) tab = 'overview';
   if (tab === 'compare' && sources.length < 2) tab = 'overview';
@@ -79,7 +95,8 @@ function tabs() {
 }
 function fromHash() {
   const h = decodeURIComponent(location.hash.slice(1));
-  if (h.startsWith('vod=') && app.vodByKey.has(h.slice(4))) show('vod', h.slice(4)); else if (h.startsWith('run=')) show('run', h.slice(4)); else show(h.startsWith('vod=') ? 'vods' : h || 'overview');
+  const [page, ...rest] = h.split('='), arg = rest.join('=');
+  if (!PAGES[page]) show(h || 'overview'); else if (page === 'vod' && !app.vodByKey.has(arg)) show('vods'); else show(page, arg);
 }
 addEventListener('popstate', () => { if (app.d) fromHash(); });
 
@@ -189,10 +206,14 @@ $('export').addEventListener('click', async () => {
     const parts = {};
     const saved = d.page ? d.vods.filter((v) => v.segments > 0) : [];
     for (const [i, v] of saved.entries()) { b.textContent = `Saved parts… ${i + 1}/${saved.length}`; try { parts[v.vod] = (await devAsk({ act: 'parts', vod: v.vod })).parts; } catch (e) { /* that VOD goes without */ } }
+    b.textContent = 'What runs now…';
+    const liveState = { at: Date.now(), background: await backgroundState(), page: d.page ? await devAsk({ act: 'state' }, { open: false, quiet: true }).catch(() => null) : null };
     b.textContent = 'Zipping…';
     await new Promise((r) => setTimeout(r, 30));
-    const files = exportFiles({ now: d.now, version: d.version, userAgent: d.userAgent, bg: d.bg.concat(d.answers).sort((a, b) => a.t - b.t), answers, runs: d.runs, muteWatch: d.muteWatch, selections: d.selections, autoState: d.autoState, settings: d.settings, tools: d.tools, life: d.life, history: d.history, watched: d.watched, parts, page: d.page ? { lines: d.lines, vods: d.vods, requests: d.requests } : null, pageError: d.error, traces });
+    const files = exportFiles({ now: d.now, version: d.version, userAgent: d.userAgent, bg: d.bg.concat(d.answers).sort((a, b) => a.t - b.t), answers, runs: d.runs, muteWatch: d.muteWatch, selections: d.selections, autoState: d.autoState, settings: d.settings, tools: d.tools, life: d.life, history: d.history, watched: d.watched, archive: d.archive, space: d.space, awake: d.awake, snapshots: d.snapshots, lastExport: d.lastExport, liveState, parts, page: d.page ? { lines: d.lines, vods: d.vods, requests: d.requests } : null, pageError: d.error, traces });
     download(files[0].name.split('/')[0] + '.zip', await makeZip(files, new Date(d.now)), 'application/zip');
+    d.lastExport = { at: d.now, version: d.version, problems: marksOf(findings(d)) };
+    await api.storage.local.set({ devLastExport: d.lastExport });
     show(shown.tab, shown.arg);
   } catch (e) {
     $('pageError').hidden = false;
@@ -205,8 +226,8 @@ $('export').addEventListener('click', async () => {
 
 $('refresh').addEventListener('click', () => load());
 $('clear').addEventListener('click', async () => {
-  if (!await confirmBox({ title: 'Clear the logs?', text: 'This empties the log, the traces, Twitch\'s answers, the auto-save run history, the mute watch\'s timelines and what the tools found. Saved audio and the VODs\' check history stay.', button: 'Clear logs' })) return;
-  await api.storage.local.set({ devBgLog: [], devAnswers: [], devRuns: [], devMuteWatch: {}, devSelections: [], devAlerts: {}, devLife: null });
+  if (!await confirmBox({ title: 'Clear the logs?', text: 'This empties the log, the traces, Twitch\'s answers, the auto-save run history, the mute watch\'s timelines and what the tools found. Saved audio, the VODs\' check history, and what the graphs over weeks are made of stay.', button: 'Clear logs' })) return;
+  await api.storage.local.set({ devBgLog: [], devAnswers: [], devRuns: [], devMuteWatch: {}, devSelections: [], devAlerts: {}, devLife: null, devSnapshots: [], devLastExport: null });
   const r = await ask(ACTION_DEVLOG_CLEAR, null, true);
   await load();
   if (!r || r.error) { $('pageError').hidden = false; $('pageError').textContent = 'Only the background\'s part was emptied: the Twitch tab didn\'t answer.'; }
@@ -255,15 +276,15 @@ function addLines(lines, stats) {
   const d = sources[0];
   d.now = Date.now();
   d.lines = d.lines.concat(lines.filter((l) => l.level !== 'trace'));
-  for (const s of stats) { const i = d.stats.findIndex((x) => x.vod === s.vod); if (i < 0) d.stats.push(s); else d.stats[i] = s; }
+  setStats(d, stats);
   use(d);
-  if (shown.view.add) shown.view.add(lines, matcher); else if (shown.view.live) shown.view.refresh();
+  if (shown.view.add) shown.view.add(markSleep(lines, sleepsOf(d)), matcher); else if (shown.view.live) shown.view.refresh();
 }
 $('live').addEventListener('change', () => { lastId = 0; $('livebar').hidden = !$('live').checked; if ($('live').checked) load().then(poll); else clearTimeout(liveTimer); });
 document.addEventListener('visibilitychange', poll);
 
 // The background's lines and runs show as they come.
-const FIELDS = { devBgLog: ['bg', []], devAnswers: ['answers', []], devRuns: ['runs', []], devMuteWatch: ['muteWatch', {}], devSelections: ['selections', []], autoState: ['autoState', {}], devFaults: ['faults', null], devLife: ['life', {}], watchedVods: ['watched', {}] };
+const FIELDS = { devBgLog: ['bg', []], devAnswers: ['answers', []], devRuns: ['runs', []], devMuteWatch: ['muteWatch', {}], devSelections: ['selections', []], autoState: ['autoState', {}], devFaults: ['faults', null], devLife: ['life', {}], watchedVods: ['watched', {}], devArchive: ['archive', {}], devSpace: ['space', []], devAwake: ['awake', []], devSnapshots: ['snapshots', []] };
 let drawTimer = null;
 api.storage.onChanged.addListener((changes, area) => {
   const d = sources[0];
@@ -275,6 +296,7 @@ api.storage.onChanged.addListener((changes, area) => {
   for (const k of names) d[FIELDS[k][0]] = changes[k].newValue ?? FIELDS[k][1];
   if (changes.devFaults) faultBanner();
   if (app.d !== d) return;
+  if (changes.autoState || changes.devMuteWatch) use(d); // (the VOD list has them)
   if (changes.devBgLog && shown.view && shown.view.add) { const from = old.length ? old[old.length - 1].t : 0; shown.view.add(d.bg.filter((l) => l.t > from), matcher); } else if (shown.view && shown.view.live && (changes.devRuns || changes.devBgLog)) { clearTimeout(drawTimer); drawTimer = setTimeout(() => { if (shown.view.live) shown.view.refresh(); }, 400); }
 });
 

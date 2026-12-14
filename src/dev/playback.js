@@ -14,11 +14,13 @@ export const GIVEN = {
 };
 export const CHANGED = new Set(['other', 'saved']); // the extension made this file
 
+const took = (ms, l) => (ms === undefined ? ms : Math.max(0, ms - (l.asleep || 0))); // without the sleep (awake.js markSleep)
+
 function partOf(l) {
   const d = l.data || {};
   if (typeof l.seg !== 'number') return null;
-  const base = { t: l.t, num: l.seg, q: d.quality || l.q || '', ms: d.answeredMs, container: d.container };
-  if (d.given) return Object.assign(base, { kind: 'untouched', start: d.start, sec: d.sec, ms: d.ms, status: d.status, stopped: !!d.stopped, how: d.given });
+  const base = { t: l.t, num: l.seg, q: d.quality || l.q || '', ms: took(d.answeredMs, l), container: d.container };
+  if (d.given) return Object.assign(base, { kind: 'untouched', start: d.start, sec: d.sec, ms: took(d.ms, l), status: d.status, stopped: !!d.stopped, how: d.given });
   if (d.result) {
     const src = d.sourceAfter;
     return Object.assign(base, { kind: !src ? 'muted' : src === 'saved' ? 'saved' : String(src).includes('/') ? 'other' : 'original', start: d.startSec, sec: d.durationSec, how: d.result });
@@ -33,7 +35,7 @@ export function sittings(traces) {
   const by = new Map(), out = [];
   for (const l of traces.filter((x) => x.stage === 'play').sort((a, b) => a.t - b.t || (a.id || 0) - (b.id || 0))) {
     const d = l.data || {}, part = partOf(l);
-    const event = part ? null : d.playerError ? { t: l.t, kind: 'error', at: d.atSec, how: d.how, message: d.message, q: d.quality, buffered: d.buffered } : d.player ? Object.assign({ t: l.t, kind: d.player }, d) : null;
+    const event = part ? null : d.playerError ? { t: l.t, kind: 'error', at: d.atSec, how: d.how, message: d.message, q: d.quality, buffered: d.buffered } : d.player ? Object.assign({ t: l.t, kind: d.player }, d, d.ms === undefined ? null : { ms: took(d.ms, l) }) : null;
     if (!part && !event) continue;
     const tab = l.tab || '';
     let s = by.get(tab);

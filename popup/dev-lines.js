@@ -1,6 +1,6 @@
 // Dev page: the Log and Trace tabs, and the list of traces on a VOD's page.
 import { severity } from '../src/dev/signals.js';
-import { copy, download, el, link, longList, num, qualityName, select, vodName, when } from './dev-ui.js';
+import { copy, download, el, link, longList, num, qualityName, select, span, vodName, when } from './dev-ui.js';
 
 export const STAGES = {
   playlist: 'master and quality playlists: variants, codecs, muted parts, rewrite',
@@ -19,6 +19,13 @@ export const STAGES = {
   crash: 'uncaught errors in the extension\'s own code',
   tool: 'what was asked from this page: checks, benchmark, sound and storage checks',
   fault: 'failures made up with the failure switches',
+  storage: 'saved sound removed or added, and why; storage calls that stay stuck',
+  sound: 'saved parts tested at random after each compression',
+  message: 'requests between the extension\'s parts without a good answer',
+  lock: 'who held the save and compress locks, when it took long',
+  queue: 'checks and downloads running and waiting, memory held, each second',
+  buffer: 'seconds the player has in advance',
+  conflict: 'other extensions that replace the same browser functions',
 };
 const KINDS = ['check', 'probe', 'save', 'lead', 'trail', 'play'];
 const LEVELS = { debug: 0, log: 1, info: 1, warn: 2, error: 3 };
@@ -56,7 +63,7 @@ export function traceList(app, label) {
   return longList({
     label,
     row: (l) => el('div', { class: `tr ${severity(l)}` }, el('span', { class: 't' }, when(l.t)), stageName(l.stage || ''), el('span', { class: 'w' }, l.where),
-      el('span', { class: 'w' }, [qualityName(l.q), typeof l.seg === 'number' ? `#${l.seg}` : ''].filter(Boolean).join(' ')), el('span', { class: 'x' }, colored(l.text), l.since ? el('span', { class: 'muted' }, ` ×${l.times}, since ${when(l.since)}`) : null)),
+      el('span', { class: 'w' }, [qualityName(l.q), typeof l.seg === 'number' ? `#${l.seg}` : ''].filter(Boolean).join(' ')), el('span', { class: 'x' }, colored(l.text), l.since ? el('span', { class: 'muted' }, ` ×${l.times}, since ${when(l.since)}`) : null, l.asleep ? el('span', { class: 'muted' }, ` (the computer slept ${span(l.asleep)} of it)`) : null)),
     detail: (l) => [
       el('div', { class: 'detail-head' }, el('b', null, l.text)),
       el('div', { class: 'muted' }, [new Date(l.t).toLocaleString() + `.${String(l.t % 1000).padStart(3, '0')}`, l.tab && `tab ${l.tab}`, l.ver && `version ${l.ver}`, l.run && `run ${l.run}`, l.fault && 'made up by a failure switch'].filter(Boolean).join(' · ')),
@@ -106,7 +113,7 @@ export function logTab(app) {
 }
 
 // ---- Trace
-const EMPTY = { vod: '', seg: '', words: '', status: '', kind: '', q: '', minMs: '', run: '', problems: false, stages: null, limit: 5000 };
+const EMPTY = { vod: '', seg: '', words: '', status: '', kind: '', q: '', minMs: '', run: '', problems: false, stages: null, limit: 5000, since: 0, until: 0 };
 let traceState = Object.assign({}, EMPTY);
 export function traceTab(app, asked) {
   if (asked) traceState = Object.assign({}, EMPTY, asked);
@@ -128,11 +135,12 @@ export function traceTab(app, asked) {
   const count = el('span', { class: 'muted', id: 'tcount' });
   const list = traceList(app, 'Traces');
   let turn = 0, rows = [];
+  const range = s.since || s.until ? el('span', { class: 'chip on', id: 'trange' }, `${s.since ? when(s.since) : ''} to ${s.until ? when(s.until) : 'now'} `, link('any time', () => { s.since = s.until = 0; range.remove(); load(); })) : null;
   const filter = () => {
     const on = stages.filter((c) => c.checked).map((c) => c.value);
-    traceState = { vod: vod.value, seg: seg.value, words: words.value.trim(), status: status.value, kind: kind.value, q: quality.value, minMs: slow.value, run: run.value.trim(), problems: bad.checked, stages: on.length === stages.length ? null : on, limit: Number(limit.value) };
+    traceState = { vod: vod.value, seg: seg.value, words: words.value.trim(), status: status.value, kind: kind.value, q: quality.value, minMs: slow.value, run: run.value.trim(), problems: bad.checked, stages: on.length === stages.length ? null : on, limit: Number(limit.value), since: s.since, until: s.until };
     const t = traceState;
-    return { vodExact: t.vod, seg: t.seg === '' ? null : Number(t.seg), words: t.words, status: t.status, kind: t.kind, q: t.q, minMs: Number(t.minMs) || 0, run: t.run, problems: t.problems, stages: t.stages || undefined, limit: t.limit };
+    return { [!t.vod || app.vodByKey.has(t.vod) ? 'vodExact' : 'vod']: t.vod, since: t.since, until: t.until, seg: t.seg === '' ? null : Number(t.seg), words: t.words, status: t.status, kind: t.kind, q: t.q, minMs: Number(t.minMs) || 0, run: t.run, problems: t.problems, stages: t.stages || undefined, limit: t.limit };
   };
   const load = async () => {
     const mine = ++turn, f = filter(), t0 = performance.now();
@@ -148,7 +156,7 @@ export function traceTab(app, asked) {
   [vod, status, kind, quality, limit, bad, ...stages].forEach((x) => x.addEventListener('change', load));
   const all = (on) => { stages.forEach((c) => { c.checked = on; }); load(); };
   const box = el('div', null,
-    el('div', { class: 'filters' }, vod, seg, words, status, kind, quality, slow, run, el('label', null, bad, ' Only real problems'), limit,
+    el('div', { class: 'filters' }, vod, seg, words, status, kind, quality, slow, run, el('label', null, bad, ' Only real problems'), limit, range,
       el('button', { type: 'button', onclick: () => { traceState = Object.assign({}, EMPTY); app.show('trace'); } }, 'Reset')),
     el('div', { class: 'filters stages' }, stages.map((c) => el('label', { title: STAGES[c.value] }, c, ' ', stageName(c.value))), link('all', () => all(true)), link('none', () => all(false))),
     el('div', { class: 'filters' }, count, el('span', { class: 'grow' }), el('button', { type: 'button', onclick: (e) => copy(e.target, JSON.stringify(rows, null, 1)) }, 'Copy as JSON'), el('button', { type: 'button', onclick: (e) => copy(e.target, asText(rows.slice().reverse())) }, 'Copy as text')),

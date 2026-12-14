@@ -15,7 +15,7 @@ export function lanes(rows, { from, to, clock = false, place = false, marks = []
   const ticks = [], step = stepFor(total, 8);
   if (clock) {
     const off = new Date(from).getTimezoneOffset() * 6e4; // (round times of day here, not in UTC)
-    for (let t = Math.ceil((from - off) / step) * step + off; t < to; t += step) ticks.push([x(t), step >= 864e5 || new Date(t).getHours() + new Date(t).getMinutes() === 0 ? new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false })]);
+    for (let t = Math.ceil((from - off) / step) * step + off; t < to; t += step) ticks.push([x(t), step >= 864e5 || new Date(t).getHours() + new Date(t).getMinutes() + new Date(t).getSeconds() === 0 ? new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: step < 6e4 ? '2-digit' : undefined, hour12: false })]);
   } else if (place) for (let t = Math.ceil(from / step) * step; t < to; t += step) ticks.push([x(t), hms(t)]);
   else for (let t = 0; t <= total; t += step) ticks.push([(100 * t) / total, t ? hms(t) : '0']);
   const line = ([p]) => el('i', { class: 'gridline', style: `left:${p}%` });

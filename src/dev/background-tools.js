@@ -17,6 +17,7 @@ import { relayHooks } from '../extension/menu-relay.js';
 import { noteWanted, watchedVods } from '../extension/leave-alone.js';
 import { pickTab, runsThisBuild, send, TWITCH_TABS } from '../extension/tabs.js';
 import { ACTION_DEV, ACTION_DEVLOG, ACTION_DEVLOG_CLEAR, ACTION_DEVTRACE, VU_STORAGE } from '../common/protocol.js';
+import { noteAwake } from './background-watch.js';
 import { crashOf } from './crash.js';
 import { answerId, answerKind, answerTitle, readAnswer } from './answers.js';
 
@@ -123,6 +124,7 @@ setTimeout(() => life(async (x) => {
   const { devSeen } = await session.get({ devSeen: false });
   if (!devSeen) await session.set({ devSeen: true });
   x.starts = x.starts.concat({ at: startedAt, browser: !devSeen || undefined }).slice(-STARTS_KEPT);
+  noteAwake(startedAt, devSeen ? '' : 'browser');
 }), SOON_MS);
 api.alarms.onAlarm.addListener((alarm) => {
   const at = Date.now();
@@ -132,6 +134,7 @@ api.alarms.onAlarm.addListener((alarm) => {
     const ms = Math.max(0, Math.round(at - alarm.scheduledTime));
     Object.assign(a, { n: a.n + 1, at, scheduled: alarm.scheduledTime, maxLateMs: Math.max(a.maxLateMs, ms) });
     if (ms > LATE_MS) a.late = a.late.concat({ at, ms }).slice(-LATE_KEPT);
+    noteAwake(at);
   }), SOON_MS);
 });
 

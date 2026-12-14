@@ -5,35 +5,32 @@
 //     selections, muteWatch, autoState, tools, settings, error,
 //     life (the background's starts and late alarms), history (daily totals
 //     of VODs no longer in the log), answers (the background's API replies, as trace lines),
+//     archive, space, awake (what outlives the log: src/dev/archive.js, coverage.js),
+//     snapshots (the State tab at a serious problem), lastExport (the problems it had),
 //     answerTexts(ids) -> { id: text },
 //     query(filter) -> { lines (newest first), more, error } }
 import { api, ask } from './shared.js';
 import { matcher } from '../src/dev/signals.js';
-import { foldAll } from '../src/dev/aggregate.js';
+import { markSleep } from '../src/dev/awake.js';
+import { sleepsOf } from '../src/dev/findings.js';
+import { heldState } from '../src/dev/held.js';
+import { bgLines, newest, setStats } from './dev-parts.js';
 import { ACTION_DEV, ACTION_DEVLOG, ACTION_DEVTRACE } from '../src/common/protocol.js';
 
-// The background's lines that match. Its traces know a VOD by its Twitch id,
-// the page's by its folder: both are looked for.
-export function bgLines(d, f) {
-  const { vodExact, ...rest } = f;
-  const v = vodExact && d.vodByKey && d.vodByKey.get(vodExact);
-  const ids = [vodExact, v && v.vodId].filter(Boolean);
-  const match = matcher(rest);
-  return d.bg.concat(d.answers || []).filter((l) => match(l) && (!vodExact || ids.some((id) => JSON.stringify(l.data || l.text).includes(id))));
-}
-const newest = (a, b) => b.t - a.t || (b.id || 0) - (a.id || 0);
-
+export { bgLines, fromParts, setStats } from './dev-parts.js';
 export async function loadLive() {
-  const local = await api.storage.local.get({ devBgLog: [], devAnswers: [], devRuns: [], devInstall: false, devMuteWatch: {}, devSelections: [], autoState: {}, devAlertsOff: false, devFaults: null, devLife: null, watchedVods: {} });
+  const local = await api.storage.local.get({ devBgLog: [], devAnswers: [], devRuns: [], devInstall: false, devMuteWatch: {}, devSelections: [], autoState: {}, devAlertsOff: false, devFaults: null, devLife: null, watchedVods: {}, devArchive: {}, devSpace: [], devAwake: [], devSnapshots: [], devLastExport: null });
   const settings = await api.storage.sync.get(null).catch(() => ({}));
   const reply = await ask(ACTION_DEVLOG, { limit: 40000 }, true);
   const ok = reply && !reply.error && !reply.noTab && !reply.noAccess;
   const d = {
     name: 'This browser', live: true, now: Date.now(), version: api.runtime.getManifest().version, userAgent: navigator.userAgent, dev: !!local.devInstall, settings,
     bg: local.devBgLog, answers: local.devAnswers, runs: local.devRuns, muteWatch: local.devMuteWatch, selections: local.devSelections, autoState: local.autoState, alertsOff: local.devAlertsOff, faults: local.devFaults, life: local.devLife || {}, history: {}, watched: local.watchedVods || {},
-    page: ok, lines: (ok && reply.lines) || [], vods: (ok && reply.vods) || [], stats: (ok && reply.stats) || [], tools: (ok && reply.tools) || [], requests: (ok && reply.requests) || {},
+    archive: local.devArchive, space: local.devSpace, awake: local.devAwake, snapshots: local.devSnapshots, lastExport: local.devLastExport,
+    page: ok, lines: (ok && reply.lines) || [], vods: (ok && reply.vods) || [], stats: [], tools: (ok && reply.tools) || [], requests: (ok && reply.requests) || {},
     error: ok ? '' : `The Twitch page's part (log, requests, saved VODs) couldn't be read: ${reply && reply.oldPage ? OLD_PAGE : reply && reply.noAccess ? 'the extension isn\'t allowed on twitch.tv' : reply && reply.noTab ? 'no Twitch tab' : 'the Twitch tab didn\'t answer'}. Only the background's part is shown.`,
   };
+  setStats(d, (ok && reply.stats) || []);
   if (ok) try { d.history = (await devAsk({ act: 'history' }, { open: false, quiet: true })).days || {}; } catch (e) { /* trends go without the oldest days */ }
   // (A few at a time: a long VOD's playlist is 400 KB.)
   d.answerTexts = async (ids) => {
@@ -44,7 +41,9 @@ export async function loadLive() {
   d.query = async (f) => {
     const r = await ask(ACTION_DEVTRACE, { filter: f }, true);
     const page = (r && r.lines) || [];
-    return { lines: bgLines(d, Object.assign({ traces: true }, f)).concat(page).sort(newest).slice(0, f.limit || 5000), more: page.length >= (f.limit || 5000), error: r && r.error ? 'The Twitch tab didn\'t answer: only the background\'s rows are shown.' : '' };
+    // (The tab filters by the clock: once the sleep is out, some are no longer slow.)
+    const awake = markSleep(page, sleepsOf(d)), mine = f.minMs || f.problems ? awake.filter((l) => !l.asleep || matcher(f)(l)) : awake;
+    return { lines: bgLines(d, Object.assign({ traces: true }, f)).concat(mine).sort(newest).slice(0, f.limit || 5000), more: page.length >= (f.limit || 5000), error: r && r.error ? 'The Twitch tab didn\'t answer: only the background\'s rows are shown.' : '' };
   };
   return d;
 }
@@ -73,34 +72,8 @@ export async function runTool(dev, onstate) {
   }
 }
 
-// An opened export (dev-import.js): everything is in memory.
-export function fromParts(x) {
-  const lines = x.allLines;
-  const d = Object.assign({ live: false, page: true, dev: true, error: '', tools: [], selections: [], muteWatch: {}, autoState: {}, settings: null, requests: {}, life: {}, history: {}, watched: {} }, x, {
-    lines: lines.filter((l) => l.level !== 'trace'), stats: [...foldAll(lines).values()],
-  });
-  const traces = lines.filter((l) => l.level === 'trace').sort(newest);
-  d.query = async (f) => {
-    const limit = f.limit || 5000, match = matcher(f), out = [];
-    for (const l of traces) { if (match(l)) out.push(l); if (out.length > limit) break; }
-    return { lines: bgLines(d, Object.assign({ traces: true }, f)).concat(out.slice(0, limit)).sort(newest).slice(0, limit), more: out.length > limit, error: '' };
-  };
-  d.traces = traces;
-  d.answerTexts = async () => ({}); // (each line has its own)
-  return d;
-}
-
 // ---- what the extension holds right now (the State tab): not in any log
-const TWITCH = ['https://www.twitch.tv/*', 'https://m.twitch.tv/*', 'https://player.twitch.tv/*'];
 export const session = api.storage.session || api.storage.local;
-export async function backgroundState() {
-  const [alarms, held, tabs, bytes] = await Promise.all([
-    api.alarms.getAll().catch(() => []),
-    session.get({ autoBusyUntil: 0, autoTab: null, autoQueued: false, ownTab: null, compressTab: null, compressUntil: 0, menuUsedAt: 0 }).catch(() => ({})),
-    api.tabs.query({ url: TWITCH }).catch(() => []),
-    api.storage.local.get(null).then((all) => Object.entries(all).map(([k, v]) => [k, (JSON.stringify(v) || '').length])).catch(() => []),
-  ]);
-  return { at: Date.now(), alarms, held, tabs: tabs.map((t) => ({ id: t.id, path: new URL(t.url || 'https://x/').pathname, active: t.active, status: t.status, discarded: !!t.discarded })), bytes };
-}
+export const backgroundState = () => heldState(api, session);
 // Asked of the background, which answers itself.
 export const askBackground = (msg) => api.runtime.sendMessage(msg).then((r) => r || { error: 'no answer' }, (e) => ({ error: e.message }));
