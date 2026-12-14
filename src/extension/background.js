@@ -29,9 +29,10 @@ import { startMuteWatch } from './mute-watch.js';
 import { closeOwnTabAfter, closeOwnTabIfIdle, closeOwnTabLater, closeStrayWorkTabs, isTabStillBusy, noteCompressing, onCloseAlarm, pickTab, sendTo, tabClosed } from './tabs.js';
 import { recordResult, refreshBadge } from './results.js';
 import { askTwitchTab } from './menu-relay.js';
+import { noteDeleted, notePlayed, noteWanted, watchedVods } from './leave-alone.js';
 import { autoList, currentAutoList, followedIsStale, followedNeedsTab, getFollowed, refreshFollowed } from './followed.js';
 import '../dev/background-tools.js'; // dev version only: empty in the release build (build.mjs)
-import { VU_AUTOSAVE, VU_AUTOSAVE_COMPRESSED, VU_AUTOSAVE_DONE, VU_AUTOSAVE_FINISHED, VU_AUTO_CHECK_NOW, VU_MENU } from '../common/protocol.js';
+import { VU_AUTOSAVE, VU_AUTOSAVE_COMPRESSED, VU_AUTOSAVE_DONE, VU_AUTOSAVE_FINISHED, VU_AUTO_CHECK_NOW, VU_MENU, VU_VOD_NEWS } from '../common/protocol.js';
 
 const ALARM = 'vu-autosave';
 const EVERY_MINUTES = 20;
@@ -202,11 +203,12 @@ async function checkRun(force, kind, runId) {
   // What's already saved (the extension's copy of the saved list).
   const { savedCache } = await api.storage.local.get({ savedCache: null });
   const saved = new Map(((savedCache && savedCache.vods) || []).filter((v) => v.vodId).map((v) => [String(v.vodId), v]));
+  const watched = await watchedVods();
   let work = [];
   const titles = {};
   const meta = {};
   await updateState(async (state) => {
-    work = await findWork(channels, state, force, saved, runId);
+    work = await findWork(channels, state, force, saved, runId, null, watched);
     for (const id of work) {
       const rec = state.vods[id];
       if (!rec) continue;
@@ -333,8 +335,9 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return undefined;
   }
   if (msg.vu === VU_AUTOSAVE_FINISHED) { devRunUpdate(msg.run, (r) => { r.finishedAt = Date.now(); }); finished(sender, !!msg.compressing); return undefined; }
-  if (msg.vu === VU_AUTOSAVE_COMPRESSED) { devRunUpdate(msg.run, (r) => { r.compressedAt = Date.now(); }); compressed(sender); return undefined; }
+  if (msg.vu === VU_AUTOSAVE_COMPRESSED) { devRunUpdate(msg.run, (r) => { r.compressedAt = Date.now(); r.compress = { outcome: msg.outcome, freed: msg.freed, error: msg.error, more: !!msg.more || undefined }; }); if (!msg.more) compressed(sender); return undefined; }
   if (msg.vu === VU_AUTO_CHECK_NOW) { check(msg.all ? 'all' : true).then(sendResponse); return true; }
+  if (msg.vu === VU_VOD_NEWS) { if (msg.deleted) noteDeleted([msg.vodId]); else if (msg.wanted) noteWanted(msg.vodId); else if (msg.played) notePlayed(String(msg.vodId), msg.played[0], msg.played[1]); return undefined; }
   // The popup: saved audio (it lives in twitch.tv's storage: a Twitch tab answers).
   if (msg.vu === VU_MENU && msg.request) { askTwitchTab(msg.request, msg.open !== false).then(sendResponse); return true; }
   return undefined;

@@ -3,7 +3,9 @@
 // records for debugging, live or from an export:
 //   dev-data.js    where it comes from (a Twitch tab's dev log, storage.local,
 //                  or an opened export)
-//   dev-runs.js    Auto-save runs
+//   dev-runs.js / dev-run.js   Auto-save runs, and one run
+//   dev-race.js / dev-speed.js / dev-compress.js / dev-state.js   those tabs
+//   dev-charts.js  the charts they share
 //   dev-tabs.js    Overview, Channels, Storage, Tools, Compare
 //   dev-vods.js    the VODs, and one VOD's whole story
 //   dev-lines.js   Log and Trace
@@ -18,6 +20,11 @@ import { confirmBox } from './confirm.js';
 import { download, el, link, num, size, when } from './dev-ui.js';
 import { channelsTab, compareTab, FAULTS, overviewTab, storageTab, toolsTab } from './dev-tabs.js';
 import { runsTab, squeezed } from './dev-runs.js';
+import { runPage } from './dev-run.js';
+import { raceTab } from './dev-race.js';
+import { speedTab } from './dev-speed.js';
+import { compressTab } from './dev-compress.js';
+import { stateTab } from './dev-state.js';
 import { logTab, traceTab } from './dev-lines.js';
 import { vodPage, vodsTab } from './dev-vods.js';
 import { vodList } from '../src/dev/findings.js';
@@ -25,8 +32,8 @@ import { matcher } from '../src/dev/signals.js';
 import { ACTION_DEVLOG_CLEAR, ACTION_DEVTRACE } from '../src/common/protocol.js';
 
 const TABS = {
-  overview: ['Overview', overviewTab], vods: ['VODs', vodsTab], runs: ['Auto-save runs', runsTab], channels: ['Channels', channelsTab],
-  log: ['Log', logTab], trace: ['Trace', traceTab], storage: ['Storage', storageTab], tools: ['Tools', toolsTab], compare: ['Compare', compareTab],
+  overview: ['Overview', overviewTab], vods: ['VODs', vodsTab], runs: ['Auto-save runs', runsTab], race: ['Race', raceTab], compression: ['Compression', compressTab], speed: ['Speed', speedTab], channels: ['Channels', channelsTab],
+  log: ['Log', logTab], trace: ['Trace', traceTab], storage: ['Storage', storageTab], state: ['State', stateTab], tools: ['Tools', toolsTab], compare: ['Compare', compareTab],
 };
 const sources = []; // [0]: this browser; then the opened exports
 let shown = { tab: 'overview', view: null };
@@ -39,6 +46,7 @@ const app = {
     scrollTo(0, 0);
   },
   openVod(key, say) { show('vod', key); scrollTo(0, 0); if (say && shown.view.say) shown.view.say(say); },
+  openRun(key) { show('run', key); scrollTo(0, 0); },
   show: (tab) => show(tab, null),
   compared: () => { const at = sources.indexOf(app.d); return at > 0 ? [sources[0], app.d] : [sources[1], sources[0]]; },
   async reload(then) { await load(false); if (then) then(); },
@@ -52,25 +60,26 @@ function use(d) {
   for (const v of app.vods) if (v.key) app.vodByKey.set(v.key, v);
 }
 
-// ---- tabs. The address keeps the one shown (and the VOD), for a reload.
+// ---- tabs. The address keeps the one shown (and the VOD or run), for a reload.
+const PAGES = { vod: ['vods', vodPage], run: ['runs', runPage] }; // pages of one thing: the tab they belong to
 function show(tab, arg = null, extra) {
-  if (tab !== 'vod' && !TABS[tab]) tab = 'overview';
+  if (!PAGES[tab] && !TABS[tab]) tab = 'overview';
   if (tab === 'compare' && sources.length < 2) tab = 'overview';
-  const view = tab === 'vod' ? vodPage(app, arg) : TABS[tab][1](app, arg, extra);
+  const view = PAGES[tab] ? PAGES[tab][1](app, arg) : TABS[tab][1](app, arg, extra);
   shown = { tab, arg, view };
   $('main').replaceChildren(view.el);
   if (view.refresh && (tab === 'log' || tab === 'trace')) requestAnimationFrame(() => dispatchEvent(new Event('resize')));
-  const hash = tab === 'vod' ? `#vod=${encodeURIComponent(arg)}` : `#${tab}`;
+  const hash = PAGES[tab] ? `#${tab}=${encodeURIComponent(arg)}` : `#${tab}`;
   if (location.hash !== hash) history.pushState(null, '', hash);
   tabs();
 }
 function tabs() {
-  const on = shown.tab === 'vod' ? 'vods' : shown.tab;
+  const on = PAGES[shown.tab] ? PAGES[shown.tab][0] : shown.tab;
   $('tabs').replaceChildren(...Object.entries(TABS).filter(([k]) => k !== 'compare' || sources.length > 1).map(([k, [title]]) => el('button', { type: 'button', 'data-tab': k, class: k === on ? 'on' : '', 'aria-current': k === on ? 'page' : null, onclick: () => app.go(k) }, title)));
 }
 function fromHash() {
   const h = decodeURIComponent(location.hash.slice(1));
-  if (h.startsWith('vod=') && app.vodByKey.has(h.slice(4))) show('vod', h.slice(4)); else show(h.startsWith('vod=') ? 'vods' : h || 'overview');
+  if (h.startsWith('vod=') && app.vodByKey.has(h.slice(4))) show('vod', h.slice(4)); else if (h.startsWith('run=')) show('run', h.slice(4)); else show(h.startsWith('vod=') ? 'vods' : h || 'overview');
 }
 addEventListener('popstate', () => { if (app.d) fromHash(); });
 
@@ -182,7 +191,7 @@ $('export').addEventListener('click', async () => {
     for (const [i, v] of saved.entries()) { b.textContent = `Saved parts… ${i + 1}/${saved.length}`; try { parts[v.vod] = (await devAsk({ act: 'parts', vod: v.vod })).parts; } catch (e) { /* that VOD goes without */ } }
     b.textContent = 'Zipping…';
     await new Promise((r) => setTimeout(r, 30));
-    const files = exportFiles({ now: d.now, version: d.version, userAgent: d.userAgent, bg: d.bg.concat(d.answers).sort((a, b) => a.t - b.t), answers, runs: d.runs, muteWatch: d.muteWatch, selections: d.selections, autoState: d.autoState, settings: d.settings, tools: d.tools, parts, page: d.page ? { lines: d.lines, vods: d.vods, requests: d.requests } : null, pageError: d.error, traces });
+    const files = exportFiles({ now: d.now, version: d.version, userAgent: d.userAgent, bg: d.bg.concat(d.answers).sort((a, b) => a.t - b.t), answers, runs: d.runs, muteWatch: d.muteWatch, selections: d.selections, autoState: d.autoState, settings: d.settings, tools: d.tools, life: d.life, history: d.history, parts, page: d.page ? { lines: d.lines, vods: d.vods, requests: d.requests } : null, pageError: d.error, traces });
     download(files[0].name.split('/')[0] + '.zip', await makeZip(files, new Date(d.now)), 'application/zip');
     show(shown.tab, shown.arg);
   } catch (e) {
@@ -197,7 +206,7 @@ $('export').addEventListener('click', async () => {
 $('refresh').addEventListener('click', () => load());
 $('clear').addEventListener('click', async () => {
   if (!await confirmBox({ title: 'Clear the logs?', text: 'This empties the log, the traces, Twitch\'s answers, the auto-save run history, the mute watch\'s timelines and what the tools found. Saved audio and the VODs\' check history stay.', button: 'Clear logs' })) return;
-  await api.storage.local.set({ devBgLog: [], devAnswers: [], devRuns: [], devMuteWatch: {}, devSelections: [], devAlerts: {} });
+  await api.storage.local.set({ devBgLog: [], devAnswers: [], devRuns: [], devMuteWatch: {}, devSelections: [], devAlerts: {}, devLife: null });
   const r = await ask(ACTION_DEVLOG_CLEAR, null, true);
   await load();
   if (!r || r.error) { $('pageError').hidden = false; $('pageError').textContent = 'Only the background\'s part was emptied: the Twitch tab didn\'t answer.'; }
@@ -235,9 +244,9 @@ async function poll() {
     // (The runs' progress isn't in any line: drawn again while one goes on, and once after.)
     const busy = r.tabs.some((t) => t.compress || t.jobs.some((j) => j.auto && !j.finished || j.saving));
     const moving = busy || (app.live && app.live.busy);
-    app.live = { at: Date.now(), tabs: r.tabs, busy };
+    app.live = { at: Date.now(), tabs: r.tabs, steps: r.steps, busy };
     if (!first && r.lines.length) addLines(r.lines, r.stats || []);
-    if (moving && shown.tab === 'runs' && app.d === sources[0]) shown.view.refresh();
+    if (app.d === sources[0]) { if (moving && PAGES.run[0] === (PAGES[shown.tab] || [shown.tab])[0]) shown.view.refresh(); else if (shown.view.tick) shown.view.tick(); }
   } catch (e) { wait = LIVE_RETRY_MS; liveBar([], /no Twitch tab/.test(e.message) ? 'No Twitch tab is open: nothing can run in one.' : `Nothing to show: ${e.message}.`); }
   polling = false;
   if (liveOn()) liveTimer = setTimeout(poll, wait);
@@ -254,7 +263,7 @@ $('live').addEventListener('change', () => { lastId = 0; $('livebar').hidden = !
 document.addEventListener('visibilitychange', poll);
 
 // The background's lines and runs show as they come.
-const FIELDS = { devBgLog: ['bg', []], devAnswers: ['answers', []], devRuns: ['runs', []], devMuteWatch: ['muteWatch', {}], devSelections: ['selections', []], autoState: ['autoState', {}], devFaults: ['faults', null] };
+const FIELDS = { devBgLog: ['bg', []], devAnswers: ['answers', []], devRuns: ['runs', []], devMuteWatch: ['muteWatch', {}], devSelections: ['selections', []], autoState: ['autoState', {}], devFaults: ['faults', null], devLife: ['life', {}] };
 let drawTimer = null;
 api.storage.onChanged.addListener((changes, area) => {
   const d = sources[0];

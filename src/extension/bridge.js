@@ -11,15 +11,17 @@ import { BADGE_CSS, WHERE_CSS } from '../common/log-style.js';
 import { isTwitchLogin } from '../common/twitch.js';
 import {
   ACTION_AUTOCOMPRESS, ACTION_AUTOSAVE, ACTION_COMPRESS, ACTION_DEVLOG, ACTION_DEVTRACE, ACTION_DEV, ACTION_DIAG, ACTION_FOLLOWS, fromPage, PAGE_ADD_AUTO_CHANNEL, PAGE_APPLY_BACKUP_SETTINGS,
-  PAGE_DEV_ALERT, PAGE_GET_SETTINGS, PAGE_SAVED_LIST, PAGE_STORAGE_REPLY, postToPage, VU_AUTO_CHECK_NOW, VU_AUTO_PING, VU_AUTOSAVE,
-  VU_AUTOSAVE_COMPRESSED, VU_AUTOSAVE_DONE, VU_AUTOSAVE_FINISHED, VU_STORAGE,
+  PAGE_DELETED, PAGE_DEV_ALERT, PAGE_GET_SETTINGS, PAGE_SAVED_LIST, PAGE_STORAGE_REPLY, PAGE_WATCHED, postToPage, VU_AUTO_CHECK_NOW, VU_AUTO_PING, VU_AUTOSAVE,
+  VU_AUTOSAVE_COMPRESSED, VU_AUTOSAVE_DONE, VU_AUTOSAVE_FINISHED, VU_STORAGE, VU_VOD_NEWS,
 } from '../common/protocol.js';
 
 const api = globalThis.browser || globalThis.chrome;
 
+let isDev = false, autoSaves = false;
 async function send() {
   let settings = DEFAULTS;
   try { settings = await api.storage.sync.get(DEFAULTS); } catch (e) { /* use defaults */ }
+  autoSaves = !!settings.saveAudio && (!!settings.autoFollowed || (settings.autoChannels || []).length > 0);
   // "Auto-save channels I follow": the list the background read last.
   let followedLogins = [];
   try {
@@ -36,6 +38,7 @@ async function send() {
   try { aacEncoderUrl = api.runtime.getURL('src/aac-encoder.js'); } catch (e) { /* ignore */ }
   // Dev version: the Dev page's failure switches (src/dev/hook-tools.js).
   let devFaults = null;
+  isDev = dev;
   if (dev) try { devFaults = (await api.storage.local.get({ devFaults: null })).devFaults; } catch (e) { /* none */ }
   postToPage(window, { settings: Object.assign({}, settings, { version, followedLogins, dev, aacEncoderUrl }, dev ? { devFaults } : {}) });
 }
@@ -87,9 +90,14 @@ async function noteDevAlerts(alerts) {
   await api.storage.local.set({ devAlerts: Object.fromEntries(kept) });
 }
 
+// What auto-save should leave alone (extension/leave-alone.js).
+const vodNews = (news) => { if (/^\d{1,20}$/.test(String(news.vodId))) api.runtime.sendMessage(Object.assign({ vu: VU_VOD_NEWS }, news)).catch(() => {}); };
+
 window.addEventListener('message', (ev) => {
   if (!fromPage(ev, window)) return;
   const d = ev.data;
+  if (d.type === PAGE_WATCHED && autoSaves) vodNews({ vodId: d.vodId, played: [Number(d.from), Number(d.to)] });
+  if (d.type === PAGE_DELETED) vodNews(d.undo ? { vodId: d.vodId, wanted: true } : { vodId: d.vodId, deleted: true });
   if (d.type === PAGE_GET_SETTINGS) send();
   if (d.type === PAGE_ADD_AUTO_CHANNEL && typeof d.login === 'string') addAutoChannel(d.login.toLowerCase());
   if (d.type === PAGE_APPLY_BACKUP_SETTINGS && window === window.top) applyBackupSettings(d.settings, d.autoChannels);
@@ -173,11 +181,15 @@ function onExtensionMessage(msg, sender, sendResponse) {
       autoBusy = false;
       compressing++; // (before the message: an earlier run's end must not close the tab)
       try { await api.runtime.sendMessage({ vu: VU_AUTOSAVE_FINISHED, compressing: true, run: msg.run }); } catch (e) { /* ignore */ }
-      await askPage({ action: ACTION_AUTOCOMPRESS }, 30 * 60 * 1000);
+      const r = await askPage({ action: ACTION_AUTOCOMPRESS }, 30 * 60 * 1000);
       compressing--;
-      if (autoBusy || compressing) return; // another run started meanwhile: it ends this way too
-      postToPage(window, { work: { type: 'finished' } });
-      try { await api.runtime.sendMessage({ vu: VU_AUTOSAVE_COMPRESSED, run: msg.run }); } catch (e) { /* ignore */ }
+      // `more`: another run started meanwhile, it ends this way too (said only
+      // in the dev version, which records how each run's compression ended).
+      const more = autoBusy || compressing > 0;
+      if (more && !isDev) return;
+      if (!more) postToPage(window, { work: { type: 'finished' } });
+      const error = r && r.error ? String(r.error) : undefined;
+      try { await api.runtime.sendMessage({ vu: VU_AUTOSAVE_COMPRESSED, run: msg.run, more, outcome: !error ? 'done' : error === 'timeout' ? 'timeout' : 'failed', error, freed: r && r.freed }); } catch (e) { /* ignore */ }
     })();
     return undefined;
   }

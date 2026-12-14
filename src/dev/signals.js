@@ -33,6 +33,8 @@ export function severity(l) {
     if (isBusyStatus(d.status) || d.status === 'error') return 'bad';
   }
   if (l.stage === 'limit') return /^HTTP|Twitch busy/.test(l.text) ? 'bad' : '';
+  if (d.playerError) return 'bad';
+  if (l.stage === 'compress' && d.stalled) return d.waiting ? '' : 'bad';
   if (GONE.test(l.text)) return 'gone';
   return FAILED.test(l.text) ? 'bad' : '';
 }

@@ -20,6 +20,13 @@ import { MAX_ENCODERS } from '../media/aac-wasm.js';
 import { inflate } from '../media/deflate.js';
 import { partEntry, recBytes } from '../storage/records.js';
 
+// Where compression is now, for the dev version (dev/store-tools.js), which
+// says so when it stays at the same place: lane -> { vod, num, step, at }.
+export const compressAt = new Map();
+
+// Parts in a row whose encoder or decoder stopped answering (media/stuck.js)
+// before giving up until the next time: it isn't the parts.
+const STUCK_IN_A_ROW = 3;
 const LEAD_FRAMES = 8;
 // Of the next saved part, encoded after each part (see reencode's nextHead).
 const NEXT_FRAMES = 3;
@@ -62,24 +69,30 @@ const wontShrink = (p, kbps) => p.notBelow > 0 && kbps >= p.notBelow;
 // their sound. `lanes`: muted stretches compressed at once, each with an
 // encoder of its own (only for the WebAssembly encoder: aac-wasm.js).
 // Returns { changed, freed, count, info (the VOD's record after),
-// quotaExceeded? }.
+// quotaExceeded?, stuck? (gave up before the end) }.
 // One Twitch tab at a time compresses (Web Locks, shared by every tab's
 // storage worker): two would decode and encode at once for nothing. The
 // other tabs hear about the new sizes once, at the end.
 export function compressVod(vod, kbps, lanes, onProgress) {
+  const wait = `wait ${Math.random()}`;
+  compressAt.set(wait, { vod, num: null, step: 'waiting for another compression to end', at: Date.now() });
   const run = async () => {
-    const r = await compressOne(vod, kbps, lanes, onProgress);
+    compressAt.delete(wait);
+    let r;
+    try { r = await compressOne(vod, kbps, lanes, onProgress); } finally { for (const [k, x] of compressAt) if (x.vod === vod && !String(k).startsWith('wait')) compressAt.delete(k); }
     if (r.changed) savedChanged();
     return r;
   };
   const locks = typeof navigator !== 'undefined' && navigator.locks;
-  return locks ? locks.request('vod-unmuter-compress', run) : run();
+  return (locks ? locks.request('vod-unmuter-compress', run) : run()).finally(() => compressAt.delete(wait));
 }
 
 async function compressOne(vod, kbps, lanes, onProgress) {
   const count = { aac: 0, already: 0, kept: 0, failed: 0 };
-  let freed = 0, info = null, done = 0, full = false;
+  let freed = 0, info = null, done = 0, full = false, stuckNow = 0, gaveUp = false;
   if (!kbps) return { changed: 0, freed, count, info };
+  const at = (lane, num, step) => compressAt.set(lane, { vod, num, step, at: Date.now() });
+  at(1, null, 'reading the list of parts');
   const parts = await savedParts(vod);
   const notes = new Map();
   const tick = () => {
@@ -97,12 +110,13 @@ async function compressOne(vod, kbps, lanes, onProgress) {
   }
   const todo = stretches.filter((x) => x.length);
 
-  async function compressStretch(nums) {
+  async function compressStretch(nums, n) {
     let prev = { num: null, frames: null };
     let ahead = null; // { num, rec }: the next part, already read for its start
     for (const num of nums) {
-      if (full) return;
+      if (full || gaveUp) return;
       tick();
+      at(n, num, 'reading the part');
       const rec = ahead && ahead.num === num ? ahead.rec : await loadRecord(vod, num);
       ahead = null;
       if (!rec) continue;
@@ -112,9 +126,12 @@ async function compressOne(vod, kbps, lanes, onProgress) {
       let next = null;
       const frames = await framesOf(rec);
       const audioInfo = frames.length && adtsInfo(frames[0]);
-      const delay = audioInfo ? await encoderDelay(audioInfo, kbps) : null;
-      if (delay !== null) {
-        try {
+      at(n, num, 'starting the encoder');
+      let delay = null;
+      try {
+        delay = audioInfo ? await encoderDelay(audioInfo, kbps) : null;
+        if (delay !== null) {
+          at(n, num, 'reading its neighbours');
           let lead = [];
           if (prev.num === num - 1 && prev.frames) lead = prev.frames.slice(-LEAD_FRAMES);
           else if (parts.has(num - 1)) lead = (await framesOf(await loadRecord(vod, num - 1))).slice(-LEAD_FRAMES);
@@ -124,19 +141,28 @@ async function compressOne(vod, kbps, lanes, onProgress) {
             ahead = { num: num + 1, rec: await loadRecord(vod, num + 1) };
             after = (await framesOf(ahead.rec)).slice(0, NEXT_FRAMES);
           } else if (rec.trail) after = splitAdts(rec.trail).slice(0, NEXT_FRAMES);
+          at(n, num, 'decoding');
           const pcm = await decodeFrames(lead.concat(frames, after), audioInfo);
           const skip = lead.length * 1024, end = skip + frames.length * 1024;
+          at(n, num, 'encoding');
           const data = await reencode(lead.length ? pcm.map((c) => c.subarray(0, skip)) : null,
             pcm.map((c) => c.subarray(skip, end)), audioInfo, kbps, delay, frames.length,
             after.length ? pcm.map((c) => c.subarray(end)) : null);
           if (data) next = Object.assign({ fmt: 'aac', type: 0x0f, pts: rec.pts, kbps, data }, rec.lead ? { lead: rec.lead } : {}, rec.trail ? { trail: rec.trail } : {});
-        } catch (e) {
-          count.failed++;
-          log('warn', `compressing part ${num} of VOD ${vod} to AAC ${kbps} kbps failed, it stays lossless`, e);
+          stuckNow = 0;
         }
-        prev = { num, frames };
+      } catch (e) {
+        count.failed++;
+        log('warn', `compressing part ${num} of VOD ${vod} to AAC ${kbps} kbps failed, it stays lossless`, e);
+        if (e && e.stuck && ++stuckNow >= STUCK_IN_A_ROW && !gaveUp) {
+          gaveUp = true;
+          log('warn', `compressing VOD ${vod}: given up for now (${stuckNow} parts in a row got stuck), the rest stays lossless until the next time`);
+        }
+        continue;
       }
+      if (delay !== null) prev = { num, frames };
       if (next && recBytes(next) < recBytes(rec)) {
+        at(n, num, 'writing');
         const res = await putRecord(vod, num, next, true, false);
         if (res && res.quotaExceeded) { full = true; return; }
         if (res) info = res;
@@ -153,15 +179,16 @@ async function compressOne(vod, kbps, lanes, onProgress) {
   // (For the dev version's trace: each stretch's time, and its encoder lane.)
   const timings = [];
   const lane = async (_, n) => {
-    while (todo.length && !full) {
+    while (todo.length && !full && !gaveUp) {
       const nums = todo.shift(), t0 = Date.now();
-      await compressStretch(nums);
+      await compressStretch(nums, n + 1);
       timings.push({ from: nums[0], to: nums[nums.length - 1], parts: nums.length, ms: Date.now() - t0, lane: n + 1 });
     }
   };
   await Promise.all(Array.from({ length: atOnce }, lane));
+  at(1, null, 'noting how the parts are stored');
   await noteParts(vod, notes, parts);
-  return Object.assign({ changed: count.aac, freed, count, info, encoders: atOnce, encoder: timings.length ? await encoderName(kbps) : undefined, stretches: timings }, full ? { quotaExceeded: true } : {});
+  return Object.assign({ changed: count.aac, freed, count, info, encoders: atOnce, encoder: timings.length ? await encoderName(kbps) : undefined, stretches: timings }, full ? { quotaExceeded: true } : {}, gaveUp ? { stuck: true } : {});
 }
 
 // Several saved VODs (all when `vodKeys` is null): the backup page and the
@@ -177,7 +204,7 @@ export async function compressVods(vodKeys, kbps, lanes, onProgress) {
     changed += r.changed;
     freed += r.freed;
     if (r.info) infos.push(r.info);
-    if (r.quotaExceeded) break;
+    if (r.quotaExceeded || r.stuck) break;
   }
   if (changed) log('info', `compressed ${changed} saved part(s) across ${vods.length} VOD(s), ${(freed / 1e6).toFixed(1)} MB freed`);
   return { vods: vods.length, changed, freed, infos };

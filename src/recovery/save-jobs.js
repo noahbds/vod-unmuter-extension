@@ -14,7 +14,7 @@ import { KBPS } from '../media/aac-config.js';
 import { aacSupported } from '../media/aac-support.js';
 import { markMissing } from '../storage/gone-cache.js';
 import { deleteSavedSegments, saveRecord } from '../storage/saved-audio.js';
-import { backupFirst, downloadPatient, expectedBytes, noteFileBytes, noteSmallerAnswer, noteSmallerSkip, renditionExt, saveDirs, saveLimited, saveOrder, smallerFirst, smallerOdds, takeRoom, urlFor } from './probe-resolver.js';
+import { backupFirst, downloadPatient, expectedBytes, noteFileBytes, noteSmallerAnswer, noteSmallerSkip, renditionExt, saveDirs, saveLimited, saveOrder, smallerFirst, smallerOdds, takeRoom, traceBody, urlFor } from './probe-resolver.js';
 import { isCurrent, jobOf, jobs } from './recovery-state.js';
 import { scheduleResult, sendResult } from './ui-report.js';
 import { noteVodTotals, recheckSaved } from './scan-scheduler.js';
@@ -131,8 +131,8 @@ const audioOnlyOf = (seg) => {
 };
 
 // `dir`: the quality `bytes` were downloaded from (MP4 files need its init
-// file to find the sound).
-export async function saveFromBytes(seg, bytes, dir, isMp4) {
+// file to find the sound). `timing`: what came before, in ms, for the trace.
+export async function saveFromBytes(seg, bytes, dir, isMp4, timing) {
   const job = seg.job;
   if (!savingOn(job) || job.limitReached || job.saved.has(seg.num)) return;
   const useMp4 = isMp4 === undefined ? !!job.mp4 : !!isMp4;
@@ -155,11 +155,12 @@ export async function saveFromBytes(seg, bytes, dir, isMp4) {
     endsStretch(job, seg.num) ? fetchNeighbor(job, seg.num, 'trail', seg.query || '') : null,
   ]);
   let tStore = 0;
+  const tTurn = Date.now();
   const info = await serially(async () => {
     if (job.limitReached || job.saved.has(seg.num)) return null;
     const tp = Date.now();
     const rec = await pack();
-    if (ev) Object.assign(ev, { packMs: msSince(tp), format: rec.fmt === 'adts' ? 'ADTS AAC frames (TS/PES headers stripped), deflated: bit-exact' : 'raw TS audio packets, deflated', storedBytes: rec.data ? rec.data.length || rec.data.byteLength : undefined, deflated: !!rec.packed, pts: rec.pts });
+    if (ev) Object.assign(ev, { timing: Object.assign({ neighborsMs: tTurn - t0, turnMs: tp - tTurn }, timing), packMs: msSince(tp), format: rec.fmt === 'adts' ? 'ADTS AAC frames (TS/PES headers stripped), deflated: bit-exact' : 'raw TS audio packets, deflated', storedBytes: rec.data ? rec.data.length || rec.data.byteLength : undefined, deflated: !!rec.packed, pts: rec.pts });
     if (lead) rec.lead = lead;
     if (trail) rec.trail = trail;
     tStore = Date.now();
@@ -215,11 +216,14 @@ function takeFromCheck(url, response) {
   let done;
   handing.set(num, new Promise((resolve) => { done = resolve; }));
   const taken = saveLimited.tryRun(async () => {
+    const queueMs = saveLimited.waited, tRoom = Date.now();
     const giveBack = await takeRoom(seg, m[1], Number(response.headers.get('content-length')) || expectedBytes(job, m[1]));
+    const tBody = Date.now();
     try {
       const body = await readBody(response);
+      traceBody(url, 'check', body.length, tBody);
       noteFileBytes(job, m[1], body.length);
-      await saveFromBytes(seg, body, m[1], m[4] === 'mp4');
+      await saveFromBytes(seg, body, m[1], m[4] === 'mp4', { queueMs, roomMs: tBody - tRoom, bodyMs: msSince(tBody), handed: true });
       if (job.saved.has(num)) {
         const q = prettyQuality(m[1]);
         job.fromCheck = job.fromCheck || {};
@@ -285,6 +289,7 @@ export async function maybeSaveAll(job) {
     (ahead ? ` ahead of you ("Parts ahead of me"${job.position !== undefined ? `, from ${fmtTime(job.position)}` : ''})` : ' ("Every muted part")') +
     ` · downloading each part from the smallest quality that still has it: smaller ones than the check found are tried while they pay off on this VOD, ${SAVE_PARALLEL} at a time`);
   await Promise.all(todo.map((seg) => saveLimited(async () => {
+    const queueMs = saveLimited.waited;
     if (!savingOn(job) || job.limitReached || job.saved.has(seg.num)) return;
     if (skip(seg)) { passed++; return; } // the player moved past it meanwhile
     for (const [dir, sfx, smaller] of saveOrder(seg, dirs, true)) {
@@ -296,9 +301,11 @@ export async function maybeSaveAll(job) {
         continue;
       }
       let noted = !smaller; // a smaller quality's try counts once it answered
+      const tRoom = Date.now();
       const giveBack = await takeRoom(seg, dir, expectedBytes(job, dir));
+      const roomMs = msSince(tRoom);
       try {
-        const { r, bytes: body } = await downloadPatient(saveLimited, url, { cache: 'no-store' }, 'save');
+        const { r, bytes: body, ms } = await downloadPatient(saveLimited, url, { cache: 'no-store' }, 'save');
         if (!r) throw new Error('network error, 3 tries');
         if (smaller && (r.ok || isMiss(r.status))) {
           noted = true;
@@ -311,7 +318,7 @@ export async function maybeSaveAll(job) {
         known.set(url, true);
         downloaded += body.length;
         noteFileBytes(job, dir, body.length);
-        await saveFromBytes(seg, body, dir, ext === '.mp4');
+        await saveFromBytes(seg, body, dir, ext === '.mp4', { queueMs, roomMs, headMs: ms.head, bodyMs: ms.body });
         if (job.saved.has(seg.num)) from[prettyQuality(dir)] = (from[prettyQuality(dir)] || 0) + 1;
         return;
       } catch (e) {

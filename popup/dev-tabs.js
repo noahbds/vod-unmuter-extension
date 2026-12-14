@@ -97,7 +97,7 @@ export function storageTab(app) {
 }
 
 // ---- Tools
-export const FAULTS = { busy: ['Twitch is busy', 'Half of the extension\'s downloads answer 503. No request is sent for those.'], slow: ['Twitch is slow', 'Every download waits 3 s first.'], silent: ['Connections hang', 'One in eight never answers (dropped after 30 s).'], full: ['Storage is full', 'Saving a part answers "no room left".'] };
+export const FAULTS = { busy: ['Twitch is busy', 'Half of the extension\'s downloads answer 503. No request is sent for those.'], slow: ['Twitch is slow', 'Every download waits 3 s first.'], silent: ['Connections hang', 'One in eight never answers (dropped after 30 s).'], full: ['Storage is full', 'Saving a part answers "no room left".'], hang: ['Compression stops answering', 'The next VOD to compress waits until this is off. The Compression tab says so after a minute.'] };
 const FAULT_MINUTES = 10;
 export function toolsTab(app) {
   const { d } = app;
@@ -134,9 +134,9 @@ export function toolsTab(app) {
   if (d.live) {
     box.append(
       el('h2', null, 'Failure switches'),
-      el('p', { class: 'muted' }, `Make failures happen to see how the extension copes. Only its own downloads are touched, never the player's. They turn off after ${FAULT_MINUTES} min.`),
+      el('p', { class: 'muted' }, `Make failures happen to see how the extension copes. Only its own work is touched, never the player's. They turn off after ${FAULT_MINUTES} min.`),
       el('div', { class: 'switches', id: 'faults' }, Object.entries(FAULTS).map(([k, [title, about]]) => { const c = el('input', { type: 'checkbox', value: k }); c.checked = !!on[k]; c.addEventListener('change', () => flip(k, c.checked)); return el('label', null, c, el('span', null, el('b', null, title), el('span', { class: 'muted' }, about))); })),
-      el('h2', null, 'Alerts'), el('div', { class: 'switches' }, el('label', null, alerts, el('span', null, el('b', null, 'Mark the toolbar icon'), el('span', { class: 'muted' }, 'When the extension crashes, a request hangs or sound is lost. Opening this page clears it.')))));
+      el('h2', null, 'Alerts'), el('div', { class: 'switches' }, el('label', null, alerts, el('span', null, el('b', null, 'Mark the toolbar icon'), el('span', { class: 'muted' }, 'When the extension crashes, the player stops with an error, a request hangs, compression stands still or sound is lost. Opening this page clears it.')))));
   }
   const others = d.tools.filter((t) => t.tool !== 'benchmark').reverse().slice(0, 50);
   box.append(el('h2', null, 'Asked from this page'), others.length ? table([['When', (t) => when(t.at)], ['What', (t) => t.tool], ['VOD', (t) => { const v = app.vodByKey.get(t.vod); return v ? link(vodName(v).slice(0, 70), () => app.openVod(t.vod)) : t.vod || ''; }], ['Result', (t) => (t.error ? badge('Failed', 'bad') : t.state === 'running' ? 'running' : 'done')], ['Took', (t) => span(t.ms), 'num'], ['', (t) => t.error || '']], others) : muted('Nothing yet.'));

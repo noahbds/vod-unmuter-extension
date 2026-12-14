@@ -3,6 +3,22 @@ import { h as el } from '../src/common/dom.js';
 import { span } from '../src/dev/findings.js';
 export { el, span };
 
+// What is under the pointer (or focused), at once: any element with data-tip.
+let tipBox = null;
+function tip(ev) {
+  const at = ev.target.closest ? ev.target.closest('[data-tip]') : null;
+  if (!at) { if (tipBox) tipBox.hidden = true; return; }
+  if (!tipBox) document.body.append(tipBox = el('div', { class: 'tip', role: 'tooltip' }));
+  tipBox.textContent = at.dataset.tip;
+  tipBox.hidden = false;
+  const r = at.getBoundingClientRect(), b = tipBox.getBoundingClientRect();
+  const x = ev.clientX || r.left + r.width / 2;
+  tipBox.style.left = `${Math.max(6, Math.min(innerWidth - b.width - 6, x - b.width / 2))}px`;
+  tipBox.style.top = `${r.top - b.height - 6 > 0 ? r.top - b.height - 6 : r.bottom + 6}px`;
+}
+for (const e of ['pointerover', 'focusin']) document.addEventListener(e, tip);
+addEventListener('scroll', () => { if (tipBox) tipBox.hidden = true; }, true);
+
 const pad = (n) => String(n).padStart(2, '0');
 export function when(t) {
   if (!t) return '';
@@ -29,8 +45,9 @@ export function table(cols, rows, { onrow, can = () => true } = {}) {
 }
 
 // Bars of one measure: [{ label, value, text }], longest first as given.
-export function bars(rows) {
-  const max = Math.max(1, ...rows.map((r) => r.value));
+// `of`: the scale's end (percentages: 100).
+export function bars(rows, of = 0) {
+  const max = of || Math.max(...rows.map((r) => r.value)) || 1;
   return el('div', { class: 'bars' }, rows.map((r) => [el('span', null, r.label),
     el('span', { class: 'track', title: `${r.label}: ${r.text}` }, el('i', { style: `width:${Math.max(r.value ? 0.4 : 0, (100 * r.value) / max)}%` })), el('span', { class: 'num' }, r.text)]));
 }
@@ -42,6 +59,21 @@ export const select = (attrs, options, value) => {
   if (value !== undefined) s.value = value;
   return s;
 };
+
+// Fills an element; nothing, empty text and lists in lists are fine.
+export const fill = (box, ...kids) => box.replaceChildren(...kids.flat(Infinity).filter((x) => x != null && x !== false && x !== ''));
+export const plural = (n, what, many = `${what}s`) => `${num(n)} ${n === 1 ? what : many}`;
+// 90000 -> "1:30", 5400000 -> "1:30:00"
+export const hms = (ms) => { const s = Math.round(ms / 1000); return s >= 3600 ? `${Math.floor(s / 3600)}:${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}` : `${Math.floor(s / 60)}:${pad(s % 60)}`; };
+export const long = (ms) => (ms == null ? '' : ms < 60e3 ? span(ms) : hms(ms));
+export const legend = (items) => el('div', { class: 'legend' }, items.map(([cls, text]) => el('span', null, el('i', { class: `sw ${cls}` }), text)));
+// A folded part; `open` (a Set) remembers it when it's drawn again.
+export function fold(open, key, title, ...body) {
+  const d = el('details', { class: 'fold' }, el('summary', null, title), ...body);
+  d.open = open.has(key);
+  d.addEventListener('toggle', () => { if (d.open) open.add(key); else open.delete(key); });
+  return d;
+}
 
 // A long list: only the rows on screen are drawn, so 200,000 lines scroll
 // as well as 20. Every row is one line high; a click shows it whole below.

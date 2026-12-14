@@ -16,6 +16,7 @@ import { concat, packetsToAdts, splitAdts } from '../media/adts-muxer.js';
 import { extractAudio } from '../media/transport-stream.js';
 import { compressPending, compressSaved } from '../recovery/compress-jobs.js';
 import { jobs } from '../recovery/recovery-state.js';
+import { listSaved } from '../storage/saved-audio.js';
 import { PAGE_DEV_ALERT, postToBridge } from '../common/protocol.js';
 
 scope.__vuDevMark = 'vod-unmuter dev tools';
@@ -28,16 +29,23 @@ if (channel) {
 }
 
 // Every copy of the hook in every Twitch tab says what it is doing.
+// Every Twitch tab: what its copies of the hook are doing, and where the
+// compression stands in its storage worker (each tab has its own: only the
+// one that compresses knows).
 function status() {
   return new Promise((resolve) => {
-    const id = Math.random().toString(36).slice(2), got = [];
-    if (!channel) { resolve(got); return; }
-    const on = (ev) => { if (ev.data && ev.data.type === 'dev-status' && ev.data.id === id) got.push(ev.data); };
+    const id = Math.random().toString(36).slice(2), tabs = [], steps = [];
+    if (!channel) { resolve({ tabs, steps }); return; }
+    const on = ({ data: m }) => {
+      if (!m || m.id !== id) return;
+      if (m.type === 'dev-status') tabs.push(m);
+      if (m.type === 'dev-steps') steps.push(...m.steps);
+    };
     // (A channel doesn't hear itself: this page's own state comes through a second one.)
     const ear = new BroadcastChannel(channel.name);
     ear.addEventListener('message', on);
     ear.postMessage({ type: 'dev-status?', id });
-    setTimeout(() => { ear.close(); resolve(got); }, 150);
+    setTimeout(() => { ear.close(); resolve({ tabs, steps }); }, 150);
   });
 }
 
@@ -90,13 +98,27 @@ function save(d, only) {
   });
 }
 
+// An answer of the storage worker, or null when it doesn't come in time: a
+// stuck worker must not stop what shows that it is stuck.
+const soon = (promise, ms = 1500) => Promise.race([promise.catch(() => null), new Promise((r) => setTimeout(() => r(null), ms))]);
+async function locks() {
+  try { const { held, pending } = await navigator.locks.query(); return { held: held.filter((l) => /^vod-unmuter/.test(l.name)).map((l) => l.name), pending: pending.filter((l) => /^vod-unmuter/.test(l.name)).map((l) => l.name) }; } catch (e) { return null; }
+}
+
 const ACTS = {
   hello: async () => ({ ok: true }), // does this page run the current code? (background-tools.js)
   async live(d) {
     const after = Number(d.afterId) || 0;
-    const [tabs, lines] = await Promise.all([status(), callStore('devLogQuery', [after ? { afterId: after, limit: 3000 } : { limit: 1 }])]);
-    return { tabs, lines: lines || [], stats: after && (lines || []).length ? await callStore('devStats', [Math.min(...lines.map((l) => l.t))]) : [] };
+    const [{ tabs, steps }, lines] = await Promise.all([status(), callStore('devLogQuery', [after ? { afterId: after, limit: 3000 } : { limit: 1 }])]);
+    return { tabs, steps, lines: lines || [], stats: after && (lines || []).length ? await callStore('devStats', [Math.min(...lines.map((l) => l.t))]) : [] };
   },
+  // Everything that isn't in the log: what is held, waited for, or running.
+  async state() {
+    const [{ tabs, steps }, answers, held, list, estimate] = await Promise.all([status(), soon(callStore('devCompressState')), locks(), soon(listSaved()), soon(navigator.storage.estimate())]);
+    return { at: Date.now(), page: location.pathname, tabs, steps, workerAnswers: answers !== null, locks: held, usage: estimate ? { usage: estimate.usage, quota: estimate.quota } : null,
+      waiting: (list || []).filter((v) => v.toCompress).map((v) => ({ vod: v.vod, vodId: v.vodId, channel: v.channel, title: v.title, parts: v.segments, bytes: v.bytes, since: Number(String(v.toCompress).split('-')[0]) || null })) };
+  },
+  history: async () => ({ days: (await callStore('devHistory')) || {} }),
   query: async (d) => ({ lines: (await callStore('devLogQuery', [d.filter || {}])) || [] }),
   parts: async (d) => ({ parts: (await callStore('devParts', [d.vod])) || [] }),
   part: (d) => callStore('devPart', [d.vod, Number(d.num), !!d.join]),
@@ -107,6 +129,7 @@ const ACTS = {
   check: (d) => save(d, 'check'),
   save: (d) => save(d, 'save'),
   compress: (d) => startTool('compress now', { vod: d.vod }, (progress) => compressSaved([d.vod], null, progress)),
+  pending: () => startTool('compress what waits', {}, async (progress) => ({ freed: await compressPending({ onProgress: (p) => progress(p.done, p.total) }) })),
   sound: (d) => startTool('sound check', { vod: d.vod }, (progress) => callStore('devSoundCheck', [d.vod], progress)),
   benchmark: (d) => startTool('benchmark', {}, (progress) => callStore('devBenchmark', [KBPS[settings.saveQuality] || 96, Math.min(200, Number(d.parts) || 60)], progress)),
   health: (d) => startTool('storage check', {}, (progress) => callStore('devHealth', [!!d.deep], progress)),

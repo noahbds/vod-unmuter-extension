@@ -7,13 +7,18 @@
 //    popup → background   MENU { open, request: { action, … } }: saved audio
 //                         (menu-relay.js asks a Twitch tab: STORAGE)
 //    popup, bridge → bg   AUTO_CHECK_NOW: run auto-save now
+//    bridge → background  VOD_NEWS { deleted | wanted | played: [from, to], vodId }:
+//                         what auto-save should leave alone (leave-alone.js)
 //    background → bridge  STORAGE { action, vodKeys?, pinned?, quality? }
 //                         AUTOSAVE { vodIds, titles, meta }: answered at once
 //                         ({ accepted } or { busy }), then reported with
 //                         AUTOSAVE_DONE { result } per VOD and
 //                         AUTOSAVE_FINISHED, then, once what was saved is
 //                         made smaller, AUTOSAVE_COMPRESSED (bridge →
-//                         background): a new run can start in between
+//                         background): a new run can start in between.
+//                         { outcome: done | timeout | failed, error?, freed },
+//                         and in the dev version { more: true } when another
+//                         run still compresses in that tab
 //                         AUTO_PING: { busy } (is an auto-save running here?)
 //
 // 2. STORAGE actions (ACTION_*), answered by the page (page-bridge.js):
@@ -30,7 +35,9 @@
 //    page → bridge   { type: PAGE_GET_SETTINGS | PAGE_STORAGE_REPLY (id, reply)
 //                    | PAGE_ADD_AUTO_CHANNEL (login)
 //                    | PAGE_APPLY_BACKUP_SETTINGS (settings, autoChannels)
-//                    | PAGE_SAVED_LIST (vods, quota: the menu's copy) }
+//                    | PAGE_SAVED_LIST (vods, quota: the menu's copy)
+//                    | PAGE_WATCHED (vodId, from, to: seconds played)
+//                    | PAGE_DELETED (vodId, undo?: its saved audio) }
 //
 // 4. The BroadcastChannel CHANNEL ("vod-unmuter"), inside Twitch's pages:
 //    every hook instance (page, player workers, other tabs) and the UI. `type`:
@@ -51,6 +58,7 @@ export const VU_AUTOSAVE_FINISHED = 'autosaveFinished';
 export const VU_AUTOSAVE_COMPRESSED = 'autosaveCompressed';
 export const VU_AUTO_CHECK_NOW = 'autoCheckNow';
 export const VU_AUTO_PING = 'autoPing';
+export const VU_VOD_NEWS = 'vodNews';
 
 // 2. STORAGE actions.
 export const ACTION_LIST = 'list';
@@ -79,6 +87,8 @@ export const PAGE_STORAGE_REPLY = 'storageReply';
 export const PAGE_ADD_AUTO_CHANNEL = 'addAutoChannel';
 export const PAGE_APPLY_BACKUP_SETTINGS = 'applyBackupSettings';
 export const PAGE_SAVED_LIST = 'savedList';
+export const PAGE_WATCHED = 'watched';
+export const PAGE_DELETED = 'deletedSaved';
 export const PAGE_DEV_ALERT = 'devAlert'; // dev version: { alerts } for the toolbar icon
 
 // bridge.js → the page (`fields`: { settings } | { request } | { work }).

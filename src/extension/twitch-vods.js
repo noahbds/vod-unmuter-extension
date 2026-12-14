@@ -1,6 +1,7 @@
 // Background: which VODs of the auto-save channels may still have originals
 // to save (Twitch's API).
 import { gql as twitchGql } from '../common/twitch.js';
+import { leaveAlone } from './leave-alone.js';
 import { devSelection, devTrace, hoursAgo, log } from './state.js';
 
 // How far back. Twitch often deletes muted parts' originals within a day or
@@ -94,7 +95,10 @@ const GQL_BATCH = 15;
 // copy of the saved list): a VOD whose restorable parts are all saved, checked
 // after its stream ended, needs no new check, even if auto-save never saw it
 // (saved while watching) or forgot it.
-export async function findWork(channels, state, force, saved = new Map(), runId = '') {
+// `preview`: told every decision instead of recording them (the Dev page's
+// "what would it pick?", on a copy of the state). `watched`: what you played
+// of each VOD (leave-alone.js).
+export async function findWork(channels, state, force, saved = new Map(), runId = '', preview = null, watched = {}) {
   const now = Date.now();
   const work = [];
   const decisions = []; // dev version's trace: every VOD looked at, and why
@@ -144,6 +148,13 @@ export async function findWork(channels, state, force, saved = new Map(), runId 
         if (!live && now - endedAt > WINDOW_HOURS * 36e5) continue;
         const rec = state.vods[v.id] || (state.vods[v.id] = { channel: login, createdAt: v.createdAt });
         Object.assign(rec, { channel: login, createdAt: v.createdAt, title: v.title, live, endedAt: live ? null : endedAt });
+        // Yours to decide, so even for "Check now" and whatever Twitch mutes later.
+        rec.skip = leaveAlone(v.id, { deleted: state.deleted, watched, live, length: v.lengthSeconds }) || null;
+        if (rec.skip) {
+          Object.assign(rec, { done: true, error: null });
+          note(`${what}: done (${rec.skip === 'deleted' ? 'you deleted its saved audio' : 'you watched it whole'}: left alone)`);
+          continue;
+        }
         const mutedSeconds = mutedSecondsOf(v);
         const s = saved.get(String(v.id));
         if (!rec.done && !live && s && s.restorable > 0 && s.segments >= s.restorable && s.checkedAt > endedAt && !(mutedSeconds > partsSeconds(s.muted || s.restorable))) {
@@ -181,6 +192,7 @@ export async function findWork(channels, state, force, saved = new Map(), runId 
       looked.push({ ch, notes });
     });
   }
+  if (preview) { looked.length = 0; }
   let lateTaken = 0;
   for (const c of candidates.sort(saveFirst)) {
     if (c.late && force !== 'all' && lateTaken >= LATE_PER_RUN) { c.note(`${c.what}: older than ${LATE_AFTER_HOURS} h, checked in a later run (${LATE_PER_RUN} such VODs per run)`); continue; }
@@ -195,6 +207,7 @@ export async function findWork(channels, state, force, saved = new Map(), runId 
     else if (notes.every((n) => /: done \(/.test(n))) quiet.done++;
     else quiet.waiting++;
   }
+  if (preview) { preview(decisions); return work; }
   const parts = [];
   if (quiet.done) parts.push(`${quiet.done} with their recent VODs done (saved, or nothing muted)`);
   if (quiet.waiting) parts.push(`${quiet.waiting} with nothing to save right now (nothing muted yet, all saved so far, or checked a moment ago)`);

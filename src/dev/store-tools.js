@@ -7,13 +7,14 @@ import { storeApi, WITH_PROGRESS } from '../store/api.js';
 import * as devDb from '../store/dev-db.js';
 import { audioRange, idb } from '../store/db.js';
 import { listSaved, loadRecord, loadSavedNums } from '../store/saved-db.js';
-import { framesOf } from '../store/compress-db.js';
+import { compressAt, framesOf } from '../store/compress-db.js';
 import { adtsInfo, splitAdts } from '../media/adts-muxer.js';
 import { decodeFrames, encoderDelay, encoderName, reencode } from '../media/aac-encode.js';
 import { partEntry } from '../storage/records.js';
 import { alertsIn } from './aggregate.js';
 import { crashOf } from './crash.js';
 import { sleepBetween, TICK_MS } from './sleep.js';
+import { stallsIn } from './stall.js';
 import { span } from './findings.js';
 import { compareSound, holeAt, peaks, rms, toPcm16 } from './sound.js';
 
@@ -27,6 +28,11 @@ const faults = () => (setup.on && setup.faults && setup.faults.until > Date.now(
 let channel = null;
 try { channel = new BroadcastChannel(CHANNEL); if (channel.unref) channel.unref(); } catch (e) { /* none */ }
 const alert = (alerts) => { if (alerts.length && channel) channel.postMessage({ type: 'dev-alert', alerts }); };
+
+const compressState = () => [...compressAt].map(([lane, x]) => ({ lane: String(lane), vod: x.vod, num: x.num, step: x.step, ms: Date.now() - x.at }));
+if (channel) channel.addEventListener('message', ({ data: m }) => {
+  if (m && m.type === 'dev-status?' && setup.on && compressAt.size) channel.postMessage({ type: 'dev-steps', id: m.id, steps: compressState() });
+});
 
 async function devLogAdd(lines) {
   const n = await devDb.devLogAdd(lines);
@@ -44,6 +50,27 @@ if (scope.addEventListener) {
   scope.addEventListener('unhandledrejection', (ev) => note(ev.reason, null));
 }
 
+// ---- compression that stays at the same place
+const told = new WeakMap(); // a place (compressAt's entry) -> how many times it was said
+function watchStalls(slept) {
+  if (slept) for (const x of compressAt.values()) x.at += slept; // (asleep isn't stuck)
+  for (const s of stallsIn(compressAt, told, Date.now())) {
+    if (!setup.on) continue;
+    const line = { t: Date.now(), where: 'storage', tab: setup.tab, ver: setup.version, level: 'trace', stage: 'compress', vod: s.vod, text: `compression stalled: ${s.num === null ? '' : `part ${s.num}, `}${s.step} for ${span(s.ms)}`, data: { stalled: true, stalledMs: s.ms, step: s.step, num: s.num, lane: s.lane, waiting: s.waiting, others: [...compressAt].map(([lane, x]) => ({ lane, vod: x.vod, num: x.num, step: x.step, ms: Date.now() - x.at })) } };
+    if (typeof s.num === 'number') line.seg = s.num;
+    if (s.fault) line.fault = 1;
+    devLogAdd([line]).catch(() => {});
+  }
+}
+// "Compression stops answering" (failure switch): until it's off.
+async function heldUp(vod) {
+  if (!faults() || !faults().hang) return;
+  const key = `made up ${Math.random()}`;
+  compressAt.set(key, { vod, num: null, step: 'stopped by a failure switch', at: Date.now(), fault: true });
+  while (faults() && faults().hang) await new Promise((r) => setTimeout(r, 1000));
+  compressAt.delete(key);
+}
+
 // ---- sleep
 const look = () => ({ wall: Date.now(), mono: performance.now() });
 let lastLook = null;
@@ -53,6 +80,7 @@ function watchSleep() {
   const timer = setInterval(() => {
     const now = look(), s = sleepBetween(lastLook, now, setup.own);
     lastLook = now;
+    watchStalls(s ? s.to - s.from : 0);
     if (s && setup.on) devLogAdd([{ t: s.to, where: 'storage', tab: setup.tab, ver: setup.version, level: 'trace', stage: 'sleep', text: `the computer was asleep for ${span(s.to - s.from)}`, data: s }]).catch(() => {});
   }, TICK_MS);
   if (timer.unref) timer.unref(); // (tests)
@@ -271,10 +299,12 @@ const devParts = (vod) => idb('parts', 'readonly', (parts, out) => {
 });
 
 // ---- what the page can ask
-const { saveRecord, putRecord, noteVodCheck } = storeApi;
+const { saveRecord, putRecord, noteVodCheck, compressVod } = storeApi;
 Object.assign(storeApi, {
   devLogAdd, devLogRead: devDb.devLogRead, devLogQuery: devDb.devLogQuery, devLogClear: devDb.devLogClear, devRequestCounts: devDb.devRequestCounts,
-  devStats: devDb.devStats, devToolPut: devDb.devToolPut, devToolGet: devDb.devToolGet, devToolList: devDb.devToolList, devAnswers: devDb.devAnswers,
+  devStats: devDb.devStats, devToolPut: devDb.devToolPut, devToolGet: devDb.devToolGet, devToolList: devDb.devToolList, devAnswers: devDb.devAnswers, devHistory: devDb.devHistory,
+  devCompressState: compressState,
+  compressVod: async (...a) => { await heldUp(a[0]); return compressVod(...a); },
   devSetup: (s) => { setup = Object.assign({ on: false, faults: null }, s); if (setup.on) watchSleep(); return true; },
   devPart, devParts, devSoundCheck, devCompareSound, devBenchmark, devHealth,
   // "Browser storage full" (failure switch).

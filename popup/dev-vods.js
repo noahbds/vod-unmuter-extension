@@ -37,7 +37,7 @@ export function vodsTab(app, result, words) {
 }
 
 // ---- one VOD
-const STATE_MARK = { saved: '', compressed: '', restorable: '!', failed: '×', gone: '', skipped: '' };
+const STATE_MARK = { saved: '', compressed: '', removed: '–', restorable: '!', failed: '×', gone: '', skipped: '' };
 export function vodPage(app, key) {
   const { d } = app;
   const v = app.vodByKey.get(key) || vodList(d).find((x) => x.key === key);
@@ -127,8 +127,9 @@ export function vodPage(app, key) {
     const r = await d.query({ vodExact: key, limit: 60000 });
     traces = r.lines;
     let stored = (d.parts && d.parts[key]) || [];
-    if (d.live && v.savedParts) try { stored = (await devAsk({ act: 'parts', vod: key })).parts; } catch (e) { /* the traces alone */ }
-    parts = partMap(traces.slice().sort((a, b) => a.t - b.t), stored, v.result === 'saved');
+    let known = !!d.page && (v.savedParts === 0 || stored.length > 0);
+    if (d.live && v.savedParts) try { stored = (await devAsk({ act: 'parts', vod: key })).parts; known = true; } catch (e) { /* the traces alone */ }
+    parts = partMap(traces.slice().sort((a, b) => a.t - b.t), stored, v.result === 'saved', known);
     drawMap();
     drawTime();
     list.set(traces.filter((l) => !isSelection(l)).concat(decisionLines(d, v.vodId)).sort((a, b) => b.t - a.t));

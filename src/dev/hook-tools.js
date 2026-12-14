@@ -5,13 +5,15 @@
 //   Crashes: uncaught errors of the extension's own code go to the dev log.
 //   Failure switches (Dev page, Tools): made-up failures of the extension's
 //     own downloads (shared/timed-fetch.js). The player's own requests never
-//     pass here. They end by themselves (`until`).
+//     pass here. (Two are the storage worker's: store-tools.js.) They end by themselves (`until`).
 //   Answers: Twitch's playlists and API replies as text (dev/answers.js).
+//   Player errors: the page sees the video stop ("Error #3000"), the copy of
+//     the hook that served its parts says which ones, and how (below).
 //   Live status: what this copy of the hook is doing, when the Dev page asks.
 import { scope } from '../shared/scope.js';
 import { channel, devHooks, devSink, INSTANCE, IS_PAGE, post, realFetch, settings, WHERE } from '../shared/state.js';
 import { headersOf, msSince, trace } from '../shared/logger.js';
-import { callStore } from '../storage/client.js';
+import { callStore, storeStatus } from '../storage/client.js';
 import { jobs, isCurrent } from '../recovery/recovery-state.js';
 import { aboutUrl, saveBytes, saveLimited, checkLimiterState } from '../recovery/probe-resolver.js';
 import { WORK_EVENT } from '../common/protocol.js';
@@ -69,6 +71,55 @@ devHooks.answer = (url, res, sentAt, body) => {
   }).catch(() => { /* the request was stopped */ });
 };
 
+// ---- player errors
+// How the last parts were given to the player, then what it was playing when
+// its video stopped with an error.
+const SERVED = 40, AROUND_SEC = 30, ANSWER_MS = 800;
+const served = new Map(); // "vod part" -> how
+const addLine = devSink.add;
+if (addLine) devSink.add = (l) => {
+  if (l.stage === 'play' && typeof l.seg === 'number' && l.data && l.data.result) {
+    const key = `${l.vod} ${l.seg}`;
+    served.delete(key);
+    served.set(key, l.data.result);
+    if (served.size > SERVED) served.delete(served.keys().next().value);
+  }
+  return addLine(l);
+};
+function playerError(e) {
+  const job = jobs.find((j) => isCurrent(j) && (!e.vodId || !j.vodId || String(j.vodId) === e.vodId));
+  if (!job) return false;
+  const near = job.segs.filter((s) => s.start + s.duration > e.atSec - AROUND_SEC && s.start < e.atSec + AROUND_SEC);
+  const at = near.find((s) => e.atSec >= s.start - 0.5 && e.atSec <= s.start + s.duration + 0.5);
+  const around = near.map((s) => ({ part: s.num, start: s.start, end: s.start + s.duration, source: s.source, served: served.get(`${job.vodKey} ${s.num}`) || 'not asked yet' }));
+  const how = at ? (around.find((x) => x.part === at.num) || {}).served : 'not a muted part: Twitch\'s own file, untouched';
+  trace('play', at || job, `the player stopped with an error at ${Math.round(e.atSec)} s${at ? `, in part ${at.num}` : ''}: ${e.message}`, Object.assign({ playerError: true, quality: job.dir, container: job.mp4 ? 'mp4' : 'ts', how, around }, e));
+  devSink.flush();
+  return true;
+}
+if (channel) channel.addEventListener('message', ({ data: m }) => {
+  if (m && m.type === 'dev-player-error' && settings.dev && playerError(m.error)) post({ type: 'dev-player-noted', id: m.id });
+});
+if (IS_PAGE && scope.document && scope.document.addEventListener) {
+  // (An element's error doesn't bubble: caught on the way down.)
+  scope.document.addEventListener('error', (ev) => {
+    const v = ev.target;
+    if (!settings.dev || !v || !/^(VIDEO|AUDIO)$/.test(v.tagName || '') || !v.error) return;
+    const m = /\/videos\/(\d+)/.exec(scope.location.pathname);
+    const e = { code: v.error.code, message: String(v.error.message || 'no reason given').slice(0, 300), atSec: v.currentTime, vodId: m ? m[1] : '', buffered: Array.from({ length: v.buffered.length }, (_, i) => [v.buffered.start(i), v.buffered.end(i)]) };
+    if (playerError(e) || !channel) return;
+    const id = Math.random().toString(36).slice(2);
+    let noted = false;
+    const on = ({ data: x }) => { if (x && x.type === 'dev-player-noted' && x.id === id) noted = true; };
+    channel.addEventListener('message', on);
+    post({ type: 'dev-player-error', id, error: e });
+    setTimeout(() => {
+      channel.removeEventListener('message', on);
+      if (!noted) trace('play', null, `the player stopped with an error at ${Math.round(e.atSec)} s: ${e.message}`, Object.assign({ playerError: true, how: 'no muted part of this VOD is known' }, e));
+    }, ANSWER_MS);
+  }, true);
+}
+
 // ---- failure switches
 const faults = () => { const f = settings.dev && settings.devFaults; return f && f.until > Date.now() ? f : null; };
 devSink.faults = () => !!faults();
@@ -110,7 +161,7 @@ devSink.flush = () => {
 // A VOD that finds the storage nearly full has the others compressed first
 // (page/auto-save.js): that comes with its own progress, `room` is that VOD.
 let compress = null, compressAt = 0;
-const COMPRESS_SILENT_MS = 60000; // it stopped without a word (storage full, a failure)
+const COMPRESS_SILENT_MS = 35 * 60000; // (longer than bridge.js waits for it) it stopped without a word
 if (IS_PAGE && scope.addEventListener) {
   scope.addEventListener(WORK_EVENT, ({ detail: d }) => {
     if (!d) return;
@@ -127,7 +178,7 @@ if (channel) {
     post({
       type: 'dev-status', id: m.id, instance: INSTANCE, where: WHERE, path: IS_PAGE && scope.location ? scope.location.pathname : '',
       checks: checkLimiterState(), saves: saveLimited.state(), heldBytes: saveBytes.held(), waitingForRoom: saveBytes.waiting(),
-      compress: compress && Date.now() - compressAt < COMPRESS_SILENT_MS ? compress : null,
+      compress: compress && Date.now() - compressAt < COMPRESS_SILENT_MS ? Object.assign({ silentMs: Date.now() - compressAt }, compress) : null, storage: storeStatus(),
       jobs: jobs.map((j) => ({
         vod: j.vodKey, q: j.dir, channel: j.channel, title: j.title, auto: !!j.auto, current: isCurrent(j), run: j.run, paused: !!j.paused, finished: !!j.finished,
         muted: j.segs.length, checked: j.done, restorable: j.segs.filter((s) => s.source).length, saved: j.segs.filter((s) => j.saved.has(s.num)).length,

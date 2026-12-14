@@ -5,6 +5,7 @@
 import { clock, findPlayer, h } from './dom.js';
 import { settings, ui } from './state.js';
 import { seekToTime } from './panel.js';
+import { skippedOver } from './watch-log.js';
 
 // Pure helper: finds a confirmed still-muted range ('no', not 'pending' or 'wait')
 // covering `currentTime` that hasn't just been auto-skipped. If an immediately
@@ -62,6 +63,7 @@ export function maybeSkipMuted(video) {
   ui.lastSkippedStart = hit.start;
   video.currentTime = hit.end;
   ui.currentTime = hit.end;
+  skippedOver(hit.start, hit.end);
   showSkipToast(hit, t);
   return true;
 }

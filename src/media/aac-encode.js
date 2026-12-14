@@ -6,6 +6,7 @@ import { pickAacConfig } from './aac-config.js';
 export { KBPS } from './aac-config.js';
 import { concat, wrapAdts } from './adts-muxer.js';
 import { wasmAvailable, wasmEncodePcm } from './aac-wasm.js';
+import { unlessStuck } from './stuck.js';
 
 
 // ---- re-encoding (saving step 2, "High" / "Small" quality) --------------
@@ -21,9 +22,10 @@ export const encoderName = async (kbps) => ((await pickAacConfig(48000, 2, kbps)
 
 export async function decodeFrames(frames, info) {
   const out = Array.from({ length: info.channels }, () => []);
-  let failed = null;
+  let failed = null, heard = 0;
   const dec = new scope.AudioDecoder({
     output: (a) => {
+      heard++;
       for (let c = 0; c < info.channels; c++) {
         const b = new Float32Array(a.numberOfFrames);
         a.copyTo(b, { planeIndex: c, format: 'f32-planar' });
@@ -37,7 +39,7 @@ export async function decodeFrames(frames, info) {
   frames.forEach((f, i) => dec.decode(new scope.EncodedAudioChunk({
     type: 'key', timestamp: Math.round((i * 1024 * 1e6) / info.sampleRate), data: f,
   })));
-  try { await dec.flush(); } finally { try { dec.close(); } catch (e) { /* already closed */ } }
+  try { await unlessStuck(dec.flush(), 'the audio decoder', () => heard); } finally { try { dec.close(); } catch (e) { /* already closed */ } }
   if (failed) throw failed;
   return out.map((parts) => {
     const ch = new Float32Array(parts.reduce((n, b) => n + b.length, 0));
@@ -73,7 +75,7 @@ async function encodePcm(chans, info, kbps) {
   const data = new scope.AudioData({ format: 'f32-planar', sampleRate: info.sampleRate, numberOfFrames: n, numberOfChannels: info.channels, timestamp: 0, data: planar });
   try {
     enc.encode(data);
-    await enc.flush();
+    await unlessStuck(enc.flush(), 'the AAC encoder', () => frames.length);
   } finally {
     data.close();
     try { enc.close(); } catch (e) { /* already closed */ }
@@ -85,7 +87,7 @@ async function encodePcm(chans, info, kbps) {
 // The encoder's start-up delay differs between systems (2112 samples on
 // macOS; FFmpeg's: 1024): measure it once by encoding noise and finding
 // where it lands. null: no AAC encoder here (or the WebAssembly one failed
-// to start: not remembered, tried again next time).
+// to start: not remembered, tried again next time). Throws if it got stuck.
 export async function encoderDelay(info, kbps) {
   const key = info.sampleRate + '|' + info.channels + '|' + kbps;
   if (delays.has(key)) return delays.get(key);
@@ -115,7 +117,7 @@ export async function encoderDelay(info, kbps) {
       }
       if (best > 0.8) delay = bestLag;
     }
-  } catch (e) { delay = null; }
+  } catch (e) { if (e && e.stuck) throw e; delay = null; }
   if (delay !== null || picked || !wasmAvailable()) delays.set(key, delay);
   return delay;
 }

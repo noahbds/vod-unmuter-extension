@@ -6,11 +6,15 @@
 // storage.local: devAlerts { key: { at, kind, text, vod } } (from the page
 // through bridge.js, or from here), devAlertsSeen (when the Dev page was last
 // opened), devAlertsOff (the Dev page's switch), devFaults { busy, slow,
-// silent, full, until } (set by the Dev page), devAnswers (the newest API
-// replies, as trace lines: apart from devBgLog, which is written often).
-import { api, devRun, devTrace, isDevMode, log, VERSION } from '../extension/state.js';
+// silent, full, hang, until } (set by the Dev page), devAnswers (the newest API
+// replies, as trace lines: apart from devBgLog, which is written often),
+// devLife (below: this worker's starts, and how late the alarms ring).
+import { api, devLastRuns, devRun, devRunUpdate, devTrace, EMPTY_STATE, isDevMode, log, session, VERSION } from '../extension/state.js';
+import { currentAutoList } from '../extension/followed.js';
+import { findWork } from '../extension/twitch-vods.js';
 import { badgeHooks, refreshBadge } from '../extension/results.js';
 import { relayHooks } from '../extension/menu-relay.js';
+import { watchedVods } from '../extension/leave-alone.js';
 import { pickTab, runsThisBuild, send, TWITCH_TABS } from '../extension/tabs.js';
 import { ACTION_DEV, ACTION_DEVLOG, ACTION_DEVLOG_CLEAR, ACTION_DEVTRACE, VU_STORAGE } from '../common/protocol.js';
 import { crashOf } from './crash.js';
@@ -96,13 +100,75 @@ globalThis.fetch = async function (url, init) {
   return r;
 };
 
+// ---- this worker's life
+// The browser stops it whenever it's idle and starts it again for an event.
+// devLife: { starts: [{ at, browser }], alarms: { name: { n, at, scheduled,
+// maxLateMs, late: [{ at, ms }] } } }. Late: over LATE_MS after its time (the
+// computer asleep, or the browser holding alarms back).
+const LATE_MS = 30000, STARTS_KEPT = 300, LATE_KEPT = 60;
+let lifeWrite = Promise.resolve();
+function life(change) {
+  lifeWrite = lifeWrite.then(async () => {
+    if (!isDevMode()) return;
+    const { devLife } = await api.storage.local.get({ devLife: null });
+    const x = Object.assign({ starts: [], alarms: {} }, devLife);
+    await change(x);
+    await api.storage.local.set({ devLife: x });
+  }).catch(() => {});
+  return lifeWrite;
+}
+const startedAt = Date.now();
+const SOON_MS = 400; // (isDevMode is known a moment after the start)
+setTimeout(() => life(async (x) => {
+  const { devSeen } = await session.get({ devSeen: false });
+  if (!devSeen) await session.set({ devSeen: true });
+  x.starts = x.starts.concat({ at: startedAt, browser: !devSeen || undefined }).slice(-STARTS_KEPT);
+}), SOON_MS);
+api.alarms.onAlarm.addListener((alarm) => {
+  const at = Date.now();
+  if (!alarm || !alarm.name || !(alarm.scheduledTime > 0)) return;
+  setTimeout(() => life((x) => {
+    const a = x.alarms[alarm.name] || (x.alarms[alarm.name] = { n: 0, maxLateMs: 0, late: [] });
+    const ms = Math.max(0, Math.round(at - alarm.scheduledTime));
+    Object.assign(a, { n: a.n + 1, at, scheduled: alarm.scheduledTime, maxLateMs: Math.max(a.maxLateMs, ms) });
+    if (ms > LATE_MS) a.late = a.late.concat({ at, ms }).slice(-LATE_KEPT);
+  }), SOON_MS);
+});
+
+// A run's tab closed while it was still compressing: said in the run (one
+// still saving: background.js).
+if (api.tabs && api.tabs.onRemoved) api.tabs.onRemoved.addListener((tabId) => {
+  if (!isDevMode()) return;
+  devLastRuns().then((runs) => {
+    for (const r of runs.slice(-10)) if (r.id && r.tab && r.tab.id === tabId && r.finishedAt && !r.compressedAt) devRunUpdate(r.id, (x) => { if (!x.compressedAt) x.tabClosedAt = Date.now(); });
+  }).catch(() => {});
+});
+
+// ---- what would a run pick?
+// The same choice as a run's, on a copy of the state: nothing is kept or saved.
+async function preview(force) {
+  const { autoState, savedCache } = await api.storage.local.get({ autoState: EMPTY_STATE, savedCache: null });
+  const saved = new Map(((savedCache && savedCache.vods) || []).filter((v) => v.vodId).map((v) => [String(v.vodId), v]));
+  const state = Object.assign({}, EMPTY_STATE, structuredClone(autoState));
+  let decisions = [];
+  const channels = await currentAutoList(), t0 = Date.now();
+  const work = await findWork(channels, state, force, saved, '', (list) => { decisions = list; }, await watchedVods());
+  return { at: Date.now(), ms: Date.now() - t0, channels: channels.length, work, errors: Object.entries(state.channels).filter(([c, x]) => x.error && channels.includes(c)).map(([c, x]) => ({ channel: c, error: x.error })),
+    decisions: decisions.map((d) => ({ channel: d.channel, vodId: d.vodId, live: d.live, endedAt: d.endedAt, muted: d.mutedSecondsApi, why: d.decision, saved: d.rec.saved, restorable: d.rec.restorable })) };
+}
+api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (!msg || msg.vu !== 'devPreview' || !isDevMode()) return undefined;
+  preview(msg.all ? 'all' : !!msg.force).then(sendResponse, (e) => sendResponse({ error: String((e && e.message) || e) }));
+  return true;
+});
+
 const endFaults = () => api.storage.local.set({ devFaults: null });
 api.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local') return;
   if (changes.devAlerts || changes.devAlertsSeen || changes.devAlertsOff) refreshBadge();
   if (!changes.devFaults) return;
   const f = changes.devFaults.newValue;
-  const on = f ? ['busy', 'slow', 'silent', 'full'].filter((k) => f[k]) : [];
+  const on = f ? ['busy', 'slow', 'silent', 'full', 'hang'].filter((k) => f[k]) : [];
   devRun({ at: Date.now(), kind: 'failure switches', reason: on.length ? `on: ${on.join(', ')}` : 'off' });
   if (on.length) api.alarms.create(FAULTS_ALARM, { when: f.until });
 });

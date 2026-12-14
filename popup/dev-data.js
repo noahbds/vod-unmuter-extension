@@ -3,7 +3,8 @@
 // fields, so every tab works on either:
 //   { name, live, now, version, vods, stats, lines (log lines), bg, runs,
 //     selections, muteWatch, autoState, tools, settings, error,
-//     answers (the background's API replies, as trace lines),
+//     life (the background's starts and late alarms), history (daily totals
+//     of VODs no longer in the log), answers (the background's API replies, as trace lines),
 //     answerTexts(ids) -> { id: text },
 //     query(filter) -> { lines (newest first), more, error } }
 import { api, ask } from './shared.js';
@@ -23,16 +24,17 @@ export function bgLines(d, f) {
 const newest = (a, b) => b.t - a.t || (b.id || 0) - (a.id || 0);
 
 export async function loadLive() {
-  const local = await api.storage.local.get({ devBgLog: [], devAnswers: [], devRuns: [], devInstall: false, devMuteWatch: {}, devSelections: [], autoState: {}, devAlertsOff: false, devFaults: null });
+  const local = await api.storage.local.get({ devBgLog: [], devAnswers: [], devRuns: [], devInstall: false, devMuteWatch: {}, devSelections: [], autoState: {}, devAlertsOff: false, devFaults: null, devLife: null });
   const settings = await api.storage.sync.get(null).catch(() => ({}));
   const reply = await ask(ACTION_DEVLOG, { limit: 40000 }, true);
   const ok = reply && !reply.error && !reply.noTab && !reply.noAccess;
   const d = {
     name: 'This browser', live: true, now: Date.now(), version: api.runtime.getManifest().version, userAgent: navigator.userAgent, dev: !!local.devInstall, settings,
-    bg: local.devBgLog, answers: local.devAnswers, runs: local.devRuns, muteWatch: local.devMuteWatch, selections: local.devSelections, autoState: local.autoState, alertsOff: local.devAlertsOff, faults: local.devFaults,
+    bg: local.devBgLog, answers: local.devAnswers, runs: local.devRuns, muteWatch: local.devMuteWatch, selections: local.devSelections, autoState: local.autoState, alertsOff: local.devAlertsOff, faults: local.devFaults, life: local.devLife || {}, history: {},
     page: ok, lines: (ok && reply.lines) || [], vods: (ok && reply.vods) || [], stats: (ok && reply.stats) || [], tools: (ok && reply.tools) || [], requests: (ok && reply.requests) || {},
     error: ok ? '' : `The Twitch page's part (log, requests, saved VODs) couldn't be read: ${reply && reply.oldPage ? OLD_PAGE : reply && reply.noAccess ? 'the extension isn\'t allowed on twitch.tv' : reply && reply.noTab ? 'no Twitch tab' : 'the Twitch tab didn\'t answer'}. Only the background's part is shown.`,
   };
+  if (ok) try { d.history = (await devAsk({ act: 'history' }, { open: false, quiet: true })).days || {}; } catch (e) { /* trends go without the oldest days */ }
   // (A few at a time: a long VOD's playlist is 400 KB.)
   d.answerTexts = async (ids) => {
     const out = {};
@@ -74,7 +76,7 @@ export async function runTool(dev, onstate) {
 // An opened export (dev-import.js): everything is in memory.
 export function fromParts(x) {
   const lines = x.allLines;
-  const d = Object.assign({ live: false, page: true, dev: true, error: '', tools: [], selections: [], muteWatch: {}, autoState: {}, settings: null, requests: {} }, x, {
+  const d = Object.assign({ live: false, page: true, dev: true, error: '', tools: [], selections: [], muteWatch: {}, autoState: {}, settings: null, requests: {}, life: {}, history: {} }, x, {
     lines: lines.filter((l) => l.level !== 'trace'), stats: [...foldAll(lines).values()],
   });
   const traces = lines.filter((l) => l.level === 'trace').sort(newest);
@@ -87,3 +89,18 @@ export function fromParts(x) {
   d.answerTexts = async () => ({}); // (each line has its own)
   return d;
 }
+
+// ---- what the extension holds right now (the State tab): not in any log
+const TWITCH = ['https://www.twitch.tv/*', 'https://m.twitch.tv/*', 'https://player.twitch.tv/*'];
+export const session = api.storage.session || api.storage.local;
+export async function backgroundState() {
+  const [alarms, held, tabs, bytes] = await Promise.all([
+    api.alarms.getAll().catch(() => []),
+    session.get({ autoBusyUntil: 0, autoTab: null, autoQueued: false, ownTab: null, compressTab: null, compressUntil: 0, menuUsedAt: 0 }).catch(() => ({})),
+    api.tabs.query({ url: TWITCH }).catch(() => []),
+    api.storage.local.get(null).then((all) => Object.entries(all).map(([k, v]) => [k, (JSON.stringify(v) || '').length])).catch(() => []),
+  ]);
+  return { at: Date.now(), alarms, held, tabs: tabs.map((t) => ({ id: t.id, path: new URL(t.url || 'https://x/').pathname, active: t.active, status: t.status, discarded: !!t.discarded })), bytes };
+}
+// Asked of the background, which answers itself.
+export const askBackground = (msg) => api.runtime.sendMessage(msg).then((r) => r || { error: 'no answer' }, (e) => ({ error: e.message }));

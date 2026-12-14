@@ -133,6 +133,7 @@ async function runPending(also, onProgress) {
   if (!list.length) return 0;
   const started = Date.now();
   const total = list.reduce((n, v) => n + v.segments, 0);
+  trace('compress', null, `after auto-save: ${list.length} VOD(s) to compress, ${total} part(s)`, { kbps, encoders: encoders(), vods: list.map((v) => v.vod), parts: total });
   let before = 0, freed = 0, changed = 0;
   const tell = (v, done) => { if (onProgress) onProgress({ done: before + done, total, vods: list.length, vod: v.vod, vodDone: done, vodTotal: v.segments }); };
   for (const v of list) {
@@ -147,6 +148,7 @@ async function runPending(also, onProgress) {
     changed += res.changed;
     if (res.info) for (const j of jobs) if (j.vodKey === v.vod) noteSaved(j, res.info);
     if (res.quotaExceeded) { noteStorageFull(); break; } // still marked
+    if (res.stuck) break; // still marked too: the next run goes on
     // (Marked again meanwhile: more parts were saved, another round.)
     const now = (await listSaved()).find((x) => x.vod === v.vod);
     if (now && now.toCompress && now.toCompress === v.toCompress) await updateVodInfo(v.vod, { toCompress: null });

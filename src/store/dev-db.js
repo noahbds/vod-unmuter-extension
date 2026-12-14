@@ -22,11 +22,12 @@
 //          line of stage 'answer' has the id in data.answer
 
 import { scope } from '../shared/scope.js';
-import { AGG, emptyStat, fold, foldAll, statKey } from '../dev/aggregate.js';
+import { addDays, AGG, emptyStat, fold, foldAll, statKey } from '../dev/aggregate.js';
 import { matcher } from '../dev/signals.js';
 
 const DEV_DB = 'vod-unmuter-dev';
 const META = '#meta';
+const HISTORY = '#history'; // { days }: the daily totals of summaries dropped since
 export const DEV_KEEP_LINES = 200000; // traces included: a 400-part VOD's check is a few thousand
 export const DEV_KEEP_DAYS = 7;
 const TOOLS_KEPT = 200;
@@ -146,7 +147,9 @@ async function rebuildStats() {
     // Oldest first, CHUNK lines in memory at a time.
     const all = new Map();
     const done = () => {
+      const kept = stats.get(HISTORY);
       stats.clear();
+      kept.onsuccess = () => { if (kept.result) stats.put(kept.result); };
       for (const s of all.values()) stats.put(s);
       stats.put({ vod: META, agg: AGG });
     };
@@ -179,8 +182,9 @@ export async function devStats(since = 0) {
     await building;
     list = await read();
   }
-  return (list || []).filter((s) => s.vod !== META && s.last >= since);
+  return (list || []).filter((s) => s.vod !== META && s.vod !== HISTORY && s.last >= since);
 }
+export const devHistory = () => run('stats', 'readonly', (stats, out) => { const r = stats.get(HISTORY); r.onsuccess = () => { out.value = (r.result && r.result.days) || {}; }; });
 
 export async function devLogPrune(now = Date.now()) {
   const cutoff = now - DEV_KEEP_DAYS * 864e5;
@@ -200,7 +204,13 @@ export async function devLogPrune(now = Date.now()) {
       };
     };
     const s = stats.getAll();
-    s.onsuccess = () => { for (const x of s.result) if (x.vod !== META && x.last < cutoff) stats.delete(x.vod); };
+    s.onsuccess = () => {
+      const old = s.result.filter((x) => x.vod !== META && x.vod !== HISTORY && x.last < cutoff);
+      if (!old.length) return;
+      const history = s.result.find((x) => x.vod === HISTORY) || { vod: HISTORY, days: {} };
+      for (const x of old) { addDays(history.days, x.days); stats.delete(x.vod); }
+      stats.put(history);
+    };
     const t = tools.getAll();
     t.onsuccess = () => { for (const x of t.result.sort((a, b) => b.at - a.at).slice(TOOLS_KEPT)) tools.delete(x.id); };
   });

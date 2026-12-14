@@ -2,6 +2,15 @@
 
 ## 2.2.1 (not released yet)
 
+- **Compressing no longer gets stuck.** In Firefox the encoder could stop
+  without a word, and everything waited for it, up to 30 minutes per run.
+  After 30 seconds of silence it's now started again and the part tried once
+  more; a part that still doesn't work stays as it was saved (bigger, same
+  sound) and the next one is done.
+- **Auto-save leaves alone the VODs you're done with:** those whose saved audio
+  you deleted (it used to save them again at the next check), and those you
+  already watched whole (at least 90% really played, over one or several
+  sittings). *Save it again* on a deleted VOD's page brings it back.
 - **Fewer useless requests on old VODs.** Once Source has lost a muted part,
   the extension no longer looks for it in 480p and 160p: they never had it
   either (0 of 865 and 0 of 872 parts on 69 VODs). It still looks in 720p,
@@ -9,7 +18,7 @@
   with smaller downloads, and to borrow sound when you watch in another
   quality than Source.
 - **"Check now" checks everything in one go.** It took only 2 VODs older than
-  36 hours per click, so after deleting many you had to click again and
+  36 hours per click, so with many of them you had to click again and
   again. The automatic checks keep that limit.
 - **After an update, auto-save no longer works in a Twitch tab that still runs
   the old version.** It uses another tab, or its own, until you reload it.

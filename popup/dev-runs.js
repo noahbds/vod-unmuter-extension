@@ -1,149 +1,140 @@
-// Dev page: the Auto-save runs tab. Each run: its whole timeline (what it
-// was doing when), then one bar per VOD, all starting at the left so they
-// compare, then in one line the VODs Twitch had nothing left of. A run still
-// going shows what it's at, from the live status (dev.js poll).
-import { runsOf, sleepsOf } from '../src/dev/findings.js';
-import { asleepMs, sleepsIn } from '../src/dev/sleep.js';
-import { el, link, muted, num, size, span, table, when } from './dev-ui.js';
+// Dev page: the Auto-save runs tab. Every run on one time axis, then a row
+// each; a click opens the run (dev-run.js). Saving and compressing are told
+// apart everywhere: only saving races against Twitch.
+import { COMPRESS, runsOf, sleepsOf } from '../src/dev/findings.js';
+import { VU_AUTO_CHECK_NOW } from '../src/common/protocol.js';
+import { asleepMs } from '../src/dev/sleep.js';
+import { askBackground } from './dev-data.js';
+import { lanes } from './dev-charts.js';
+import { badge, el, fill, legend, link, long, muted, num, plural, select, span, table, when } from './dev-ui.js';
 
-const PHASES = [['other', 'Opening the VOD'], ['check', 'Checking'], ['save', 'Saving'], ['compress', 'Compressing']];
-const NAME = Object.fromEntries(PHASES);
-const GAP = 50 * 6e4;
-const plural = (n, what) => `${num(n)} ${what}${n === 1 ? '' : 's'}`;
+const H = 36e5, GAP = 50 * 6e4;
+export const runKey = (r) => String(r.id || r.at);
+export const STARTED_BY = { alarm: 'Every 20 min', asked: 'You (Check now)', 'end-watch': 'New muting seen' };
+export const startedBy = (r) => STARTED_BY[r.kind] || r.kind;
+const MARKS = { installed: 'Extension installed or reloaded', 'browser started': 'Browser started', 'browser-start': 'Browser started', 'failure switches': 'Failure switches' };
+const C_LEVEL = { timeout: 'bad', failed: 'bad', closed: 'warn', silent: 'warn', done: 'good' };
 
-// A VOD's phases, one after the other from its start (and its compression,
-// done after the whole run): [kind, start, ms].
-// Their length is the time awake with workOf.
-function phasesOf(p) {
-  const out = [];
-  let at = p.start;
-  for (const [k, ms] of [['other', Math.max(0, p.ms - p.check - p.save - p.compress)], ['check', p.check], ['save', p.save], ['compress', p.compress]]) if (ms > 0) { out.push([k, at, ms]); at += ms; }
-  if (p.after) out.push(['compress', p.after.start, p.after.ms]);
-  return out;
+// A run in numbers: what the list and its own page both say.
+export function runFacts(r, app) {
+  const p = r.phases, live = liveOf(app, r);
+  const failed = p.filter((x) => !x.ok), withSound = p.filter((x) => x.ok && x.restorable);
+  const left = r.work ? Math.max(0, r.work.length - p.length) : 0;
+  const saving = !!app.d.live && left > 0 && !r.finishedAt && !r.closedAt && Date.now() - r.at < 60 * 6e4;
+  const savedTo = r.finishedAt || (saving ? Date.now() : Math.max(r.at + (r.ms || 0), ...p.map((x) => x.t)));
+  const sleeps = sleepsOf(app.d);
+  const c = r.compression && r.compression.kind === 'done' && !withSound.length ? Object.assign({}, r.compression, { kind: 'none' }) : r.compression;
+  return {
+    live, saving, left, failed, withSound, savedTo, sleeps, compression: c,
+    gone: p.filter((x) => x.ok && x.muted && !x.restorable), quiet: p.filter((x) => x.ok && !x.muted),
+    parts: p.reduce((n, x) => n + (x.saved || 0), 0), short: withSound.reduce((n, x) => n + Math.max(0, x.restorable - (x.saved || 0)), 0),
+    saveMs: p.length || saving ? savedTo - r.at - asleepMs(sleeps, r.at, savedTo) : null,
+    worked: !!(p.length || (r.work && r.work.length)),
+  };
 }
-
-const workOf = (p, sleeps) => phasesOf(p).map(([k, at, ms]) => [k, at, ms - asleepMs(sleeps, at, at + ms)]);
+export const compressBadge = (c) => (c ? badge(COMPRESS[c.kind], C_LEVEL[c.kind]) : '');
 
 // What the open Twitch tabs say about run `r` now: the VODs it's at, and
 // the compression after it.
 function liveOf(app, r) {
   const tabs = (app.d.live && app.live && Date.now() - app.live.at < 20000 && app.live.tabs) || [];
-  const done = new Set(r.phases.map((p) => p.vod));
-  const jobs = new Map();
+  const done = new Set(r.phases.map((p) => p.vod)), jobs = new Map();
   if (!r.finishedAt) for (const t of tabs) for (const j of t.jobs) if (j.auto && j.run === r.id && !done.has(j.vod)) jobs.set(j.vod, j);
   return { jobs: [...jobs.values()], compress: r.finishedAt && !r.compressedAt ? (tabs.find((t) => t.compress) || {}).compress : null };
 }
+export const doing = (j) => (j.room ? `storage nearly full: first compressing ${num(j.room.done)} of ${num(j.room.total)} older parts` : j.compressing ? `compressing ${num(j.compressDone)} of ${num(j.compressTotal)}` : j.checked < j.muted && !j.finished ? `checking ${num(j.checked)} of ${num(j.muted)}` : `saving ${num(j.saved)} of ${num(j.restorable)}`);
+export const squeezed = (c) => `compressing ${num(c.done)} of ${plural(c.total, 'part')}${c.vods > 1 ? `, ${plural(c.vods, 'VOD')}` : ''}${c.silentMs > 6e4 ? `, nothing new for ${span(c.silentMs)}` : ''}`;
+
+// What went wrong in a run, in a few words.
+export function runProblems(r, f) {
+  const out = [];
+  if (/^skipped/.test(r.result || '')) out.push(['Skipped, the one before was still going', '']);
+  else if (/^(error|could not|waiting)/.test(r.result || '')) out.push([r.result, 'bad']);
+  if (r.closedAt && !r.finishedAt) out.push([`Tab closed, ${plural(f.left, 'VOD')} left`, 'warn']);
+  else if (f.left && !f.saving && !r.finishedAt) out.push([`Never finished, ${plural(f.left, 'VOD')} left`, 'bad']);
+  if (f.failed.length) out.push([`${plural(f.failed.length, 'VOD')} failed`, 'bad']);
+  if (f.short) out.push([`${plural(f.short, 'part')} not saved`, 'warn']);
+  return out;
+}
+
+const SPANS = { 6: 'Last 6 hours', 24: 'Last 24 hours', 72: 'Last 3 days', 168: 'Last 7 days' };
+let view = { hours: '24', show: 'worked' }; // kept between visits
 
 export function runsTab(app) {
-  const box = el('div');
-  const open = new Set(); // folded parts the reader opened: kept when it's drawn again
-  let routine = false;
+  const box = el('div'), out = el('div'), asked = el('div', { id: 'runAsked' });
+  const hours = select({ 'aria-label': 'Time shown' }, Object.entries(SPANS), view.hours);
+  const show = select({ 'aria-label': 'Runs shown' }, [['worked', 'Runs that did something'], ['bad', 'Runs with a problem'], ['all', 'Every run']], view.show);
   const draw = () => {
-    const runs = runsOf(app.d).reverse(), sleeps = sleepsOf(app.d);
-    const idle = (r) => r.isRun && !r.phases.length && !(r.work && r.work.length) && !(r.gap > GAP) && !/skipped|error|^saving/.test(r.result || '');
-    const idles = runs.filter(idle).length;
-    const toggle = el('input', { type: 'checkbox' });
-    toggle.checked = routine;
-    toggle.addEventListener('change', () => { routine = toggle.checked; draw(); });
-    const shown = runs.filter((r) => routine || !idle(r));
-    const newest = runs.find((r) => r.isRun && r.finishedAt); // (the compression going on now is after this one)
-    box.replaceChildren(
-      el('div', { class: 'filters' }, idles ? el('label', null, toggle, ` Show also ${plural(idles, 'run')} with nothing to do`) : null, el('span', { class: 'grow' }), el('span', { class: 'legend' }, PHASES.concat(sleeps.length ? [['sleep', 'Computer asleep']] : []).map(([k, t]) => el('span', null, el('i', { class: `sw ${k}` }), t)))),
-      shown.length ? el('div', { id: 'runs' }, shown.map((r) => (r.isRun ? run(app, r, open, r === newest, sleeps) : el('div', { class: 'marker' }, el('span', { class: 't' }, when(r.at)), ` ${r.kind}${r.reason ? `: ${r.reason}` : ''}`)))) : muted('No auto-save run recorded yet.'));
+    view = { hours: hours.value, show: show.value };
+    const runs = runsOf(app.d), to = app.d.live ? Date.now() : app.d.now, from = to - Number(hours.value) * H;
+    const rows = runs.map((r) => ({ r, f: r.isRun ? runFacts(r, app) : null })).filter((x) => x.r.at >= from || x.r.end > from);
+    const bad = ({ r, f }) => f && (runProblems(r, f).some((p) => p[1]) || ['timeout', 'failed', 'closed', 'silent'].includes((f.compression || {}).kind));
+    const listed = rows.filter((x) => (show.value === 'all' ? true : show.value === 'bad' ? bad(x) : x.f ? x.f.worked || x.f.saving || bad(x) : true));
+    const sleeps = sleepsOf(app.d).filter((s) => s.to > from), worked = rows.filter((x) => x.f && x.f.worked);
+    const open = (r) => () => app.openRun(runKey(r));
+    const idle = rows.filter((x) => x.f).length - worked.length;
+    fill(out, 
+      worked.length || sleeps.length ? el('div', null, lanes([
+        { label: 'Saving', bars: worked.map(({ r, f }) => ({ cls: 'save', from: r.at, to: f.savedTo, tip: `${when(r.at)}: saving ${plural(f.parts, 'part')} took ${long(f.saveMs)}`, onclick: open(r) })) },
+        { label: 'Compressing', bars: worked.filter(({ f }) => f.compression && f.compression.kind !== 'none' && (f.compression.ms !== null || f.compression.kind === 'running')).map(({ r, f }) => ({ cls: f.compression.kind === 'timeout' ? 'stuck' : 'compress', from: r.finishedAt, to: r.compressedAt || to, tip: `${when(r.finishedAt)}: ${COMPRESS[f.compression.kind].toLowerCase()}${f.compression.ms !== null ? `, ${long(f.compression.ms)}` : ''}`, onclick: open(r) })) },
+        ...(sleeps.length ? [{ label: 'Computer asleep', bars: sleeps.map((s) => ({ cls: 'sleep', from: s.from, to: s.to, tip: `Asleep ${span(s.to - s.from)}, from ${when(s.from)}` })) }] : []),
+      ], { from, to, clock: true }),
+      worked.some(({ f }) => (f.compression || {}).kind === 'timeout') ? legend([['save', 'Saving'], ['compress', 'Compressing'], ['stuck', 'Compressing never answered']]) : null) : '',
+      listed.length ? runTable(app, listed.reverse()) : muted(show.value === 'bad' ? 'No run with a problem in this time.' : `No run did anything in this time${idle ? ` (${plural(idle, 'run')} found nothing to save)` : ''}.`),
+      idle && show.value !== 'all' ? el('p', { class: 'muted' }, `${plural(idle, 'run')} found nothing to save. `, link('Show every run', () => { show.value = 'all'; draw(); })) : '');
   };
+  for (const s of [hours, show]) s.addEventListener('change', draw);
+  box.append(el('div', { class: 'filters' }, hours, show, el('span', { class: 'grow' }), app.d.live ? controls(app, asked) : null), asked, out);
   draw();
   return { el: box, refresh: draw, live: true };
 }
 
-function fold(open, key, title, ...body) {
-  const d = el('details', { class: 'fold' }, el('summary', null, title), ...body);
-  d.open = open.has(key);
-  d.addEventListener('toggle', () => { if (d.open) open.add(key); else open.delete(key); });
-  return d;
+function runTable(app, rows) {
+  const cols = [
+    ['Started', ({ r }) => when(r.at)], ['Started by', ({ r }) => startedBy(r)],
+    ['VODs', ({ r, f }) => (r.work && r.work.length ? num(r.work.length) : ''), 'num'],
+    ['Found', ({ f }) => [f.withSound.length ? `${num(f.withSound.length)} with sound` : '', f.gone.length ? `${num(f.gone.length)} all deleted` : '', f.quiet.length ? `${num(f.quiet.length)} not muted` : ''].filter(Boolean).join(', ') || (f.worked ? '' : 'nothing to save')],
+    ['Parts saved', ({ f }) => (f.parts ? el('b', null, num(f.parts)) : ''), 'num'],
+    ['Saving took', ({ f }) => (f.saving ? el('span', { class: 'going' }, `saving, ${long(f.saveMs)}`) : long(f.saveMs)), 'num'],
+    ['Compressing', ({ r, f }) => { const c = f.compression; return !c || c.kind === 'none' ? '' : f.live.compress ? el('span', { class: 'going' }, squeezed(f.live.compress)) : [compressBadge(c), c.ms !== null && c.kind === 'done' ? ` ${long(c.ms)}` : '']; }],
+    ['Problems', ({ r, f }) => runProblems(r, f).map(([t, k]) => badge(t, k))],
+  ];
+  const body = rows.flatMap(({ r, f }) => {
+    if (!f) return [el('tr', { class: 'marker' }, el('td', null, when(r.at)), el('td', { colspan: String(cols.length - 1) }, `${MARKS[r.kind] || r.kind}${r.reason ? ` (${r.reason})` : ''}`))];
+    const tr = el('tr', { class: 'click', tabindex: '0', 'data-run': runKey(r), onclick: () => app.openRun(runKey(r)) }, cols.map(([, cell, c]) => el('td', { class: c }, cell({ r, f }))));
+    tr.addEventListener('keydown', (e) => { if (e.key === 'Enter') app.openRun(runKey(r)); });
+    if (!(r.gap > GAP)) return [tr];
+    const why = r.gapAsleep > r.gap / 2 ? `the computer was asleep for ${span(r.gapAsleep)} of it` : (r.inGap || []).length ? r.inGap.map((x) => `${(MARKS[x.kind] || x.kind).toLowerCase()} at ${when(x.at)}`).join(', ') : 'asleep or off, or the browser closed';
+    return [tr, el('tr', { class: 'marker gaprow' }, el('td', { colspan: String(cols.length) }, `Nothing ran for ${span(r.gap)}: ${why}`))];
+  });
+  return el('div', { class: 'scroll' }, el('table', { id: 'runs' }, el('thead', null, el('tr', null, cols.map(([t, , c]) => el('th', { class: c }, t)))), el('tbody', null, body)));
 }
 
-function run(app, r, open, newest, allSleeps) {
-  const { jobs, compress } = liveOf(app, r);
-  const now = Date.now();
-  const left = r.work ? r.work.length - r.phases.length : 0;
-  const saving = left > 0 && !r.finishedAt && !r.closedAt && app.d.live && now - r.at < 60 * 6e4;
-  const squeezing = newest ? compress : null;
-  const going = saving || !!squeezing;
-  const end = going ? now : r.end;
-  const sleeps = sleepsIn(allSleeps, r.at, end), asleep = asleepMs(sleeps, r.at, end), awake = end - r.at - asleep;
-  const saved = r.phases.filter((p) => p.ok && p.restorable), failed = r.phases.filter((p) => !p.ok), gone = r.phases.filter((p) => p.ok && p.muted && !p.restorable), none = r.phases.filter((p) => p.ok && !p.muted);
-  const parts = saved.reduce((n, p) => n + (p.saved || 0), 0);
-  const sum = [
-    parts ? `${plural(parts, 'part')} of ${plural(saved.length, 'VOD')} saved` : '', failed.length ? el('span', { class: 'bad' }, `${num(failed.length)} failed`) : '',
-    gone.length ? `${num(gone.length)} all deleted` : '', none.length ? `${num(none.length)} with nothing muted` : '', saving && left > jobs.length ? `${num(left - jobs.length)} waiting` : '',
-  ].filter(Boolean);
-  const facts = [r.kind === 'alarm' ? 'every 20 min' : r.kind, r.ms != null ? `chosen in ${span(r.ms)}` : '', r.ver ? `version ${r.ver}` : ''].filter(Boolean).join(' · ');
-  const longest = Math.max(1, ...saved.concat(failed).map((p) => workOf(p, sleeps).reduce((n, [, , ms]) => n + ms, 0)));
-  return el('div', { class: 'run' + (r.gap > GAP ? ' aftergap' : '') },
-    r.gap > GAP ? el('div', { class: 'gap' }, `Nothing ran for ${span(r.gap)} before this, from ${when(r.at - r.gap)}${(r.inGap || []).length ? ` (meanwhile: ${r.inGap.map((x) => `${x.kind} ${when(x.at)}`).join(', ')})` : r.gapAsleep > r.gap / 2 ? `: the computer was asleep for ${span(r.gapAsleep)} of it` : ': computer asleep or off, or the browser closed'}`) : null,
-    el('div', { class: 'run-head' }, el('b', null, when(r.at)), el('b', null, r.work && r.work.length ? plural(r.work.length, 'VOD') : r.result || (r.closedAt ? 'stopped' : 'started')),
-      el('span', { class: 'run-sum' }, sum.map((x, i) => [i ? ' · ' : '', x])), el('span', { class: 'grow' }), el('span', { class: 'muted' }, facts),
-      r.phases.length || r.finishedAt || going ? el('b', { class: going ? 'going' : null }, saving ? `running, ${long(awake)}` : squeezing ? `compressing, ${long(awake)}` : `took ${long(awake)}`) : null,
-      asleep ? el('span', { class: 'muted' }, `+ ${long(asleep)} asleep`) : null),
-    r.closedAt && !r.finishedAt ? el('div', { class: 'gap' }, `Its Twitch tab was closed at ${when(r.closedAt)}: the rest is tried again in the next run.`) : null,
-    r.phases.length || going ? timeline(app, r, end, jobs, squeezing, sleeps) : null,
-    saved.length || failed.length || jobs.length ? el('div', { class: 'gantt' },
-      jobs.map((j) => nowRow(app, j)),
-      failed.concat(saved).map((p) => vodRow(app, r, p, longest, squeezing, sleeps))) : null,
-    gone.length ? fold(open, `${r.id || r.at} gone`, `${plural(gone.length, 'VOD')} with nothing left on Twitch`, el('div', { class: 'gone-list' }, gone.map((p) => el('span', null, link(p.channel || p.vodId || 'VOD', () => app.openVod(p.vod), p.title), el('span', { class: 'muted' }, ` ${plural(p.muted, 'part')}, ${span(p.ms)}`))))) : null,
-    r.settings || r.selection ? fold(open, `${r.id || r.at} why`, [r.selection ? `Why each of ${r.selection.length} recent VODs was taken or left` : '', r.settings ? 'settings used' : ''].filter(Boolean).join(', '),
-      r.selection ? table([['Channel', (x) => x.channel], ['VOD', (x) => x.vodId], ['Ended', (x) => (x.live ? 'live' : when(Date.parse(x.endedAt)))], ['Muted', (x) => (x.muted == null ? '?' : `${x.muted} s`), 'num'], ['Decision', (x) => (/^to save/.test(x.why) ? el('b', null, x.why) : x.why)]], r.selection.slice().sort((a, b) => /^to save/.test(b.why) - /^to save/.test(a.why))) : null,
-      r.settings ? el('pre', null, JSON.stringify(r.settings, null, 1)) : null) : null);
-}
+// ---- run now, and what a run would pick
+export const decisionTable = (app, list) => table([
+  ['Channel', (x) => x.channel], ['VOD', (x) => { const v = app.vods.find((y) => y.vodId && y.vodId === String(x.vodId)); return v && v.key ? link(x.vodId, () => app.openVod(v.key), v.title) : x.vodId; }],
+  ['Ended', (x) => (x.live ? 'live' : when(Date.parse(x.endedAt)))], ['Muted', (x) => (x.muted == null ? '?' : `${num(x.muted)} s`), 'num'], ['Saved', (x) => (x.restorable ? `${num(x.saved)} of ${num(x.restorable)}` : ''), 'num'],
+  ['Decision', (x) => (/^to save/.test(x.why) ? el('b', null, x.why) : x.why)],
+], list.slice().sort((a, b) => /^to save/.test(b.why) - /^to save/.test(a.why)));
 
-// 90000 -> "1:30"
-const clock = (ms) => { const s = Math.round(ms / 1000), two = (n) => String(n).padStart(2, '0'); return s >= 3600 ? `${Math.floor(s / 3600)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}` : `${Math.floor(s / 60)}:${two(s % 60)}`; };
-const long = (ms) => (ms < 60e3 ? span(ms) : clock(ms));
-// The whole run on one line (two where it worked on two VODs at once).
-const STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200].map((s) => s * 1000);
-function timeline(app, r, end, jobs, squeezing, sleeps) {
-  const start = Math.min(r.at, ...r.phases.map((p) => p.start)), total = Math.max(1, end - start);
-  const x = (ms) => `${((100 * ms) / total).toFixed(3)}%`;
-  const bar = (k, at, ms, title, vod, cls = '') => el('i', { class: `sw ${k} ${cls}`, style: `left:${x(at - start)};width:${x(ms)}`, title, onclick: vod ? () => app.openVod(vod) : null });
-  const lanes = [];
-  const place = (from, to) => { let i = lanes.findIndex((l) => l.to <= from + 50); if (i < 0) i = lanes.push({ to: 0, bars: [] }) - 1; lanes[i].to = to; return lanes[i].bars; };
-  // In the order they happened, so a line is only added for what really ran at the same time.
-  for (const p of r.phases.slice().sort((a, b) => a.start - b.start)) {
-    const during = phasesOf(p).filter(([, at]) => !p.after || at !== p.after.start), bars = place(p.start, p.t);
-    for (const [k, at, ms] of during) bars.push(bar(k, at, ms, `${p.channel || p.vodId}: ${NAME[k].toLowerCase()}, ${span(ms - asleepMs(sleeps, at, at + ms))}`, p.vod));
-  }
-  // What it's at now: from the end of the last VOD of that line.
-  for (const j of jobs) { const from = Math.max(r.at + (r.ms || 0), ...lanes.slice(0, 1).map((l) => l.to)); place(from, end).push(bar(j.room ? 'compress' : j.checked < j.muted && !j.finished ? 'check' : 'save', from, Math.max(0, end - from), `${j.channel || 'VOD'}: ${doing(j)}`, j.vod, 'now')); }
-  const after = r.phases.filter((p) => p.after).sort((a, b) => a.after.start - b.after.start);
-  if (after.length) for (const p of after) place(p.after.start, p.after.start + p.after.ms).push(bar('compress', p.after.start, p.after.ms, `${p.channel || p.vodId}: compressing, ${span(p.after.ms - asleepMs(sleeps, p.after.start, p.after.start + p.after.ms))}, ${size(p.after.freed)} freed`, p.vod));
-  else if (r.compressedAt - r.finishedAt > 1000) place(r.finishedAt, r.compressedAt).push(bar('compress', r.finishedAt, r.compressedAt - r.finishedAt, `Compressing: ${span(r.compressedAt - r.finishedAt)}`));
-  if (squeezing) { const from = Math.max(r.finishedAt, ...after.map((p) => p.after.start + p.after.ms)); place(from, end).push(bar('compress', from, Math.max(0, end - from), squeezed(squeezing), null, 'now')); }
-  // Over everything: nothing was done meanwhile.
-  for (const l of lanes) for (const s of sleeps) l.bars.push(bar('sleep', s.from, s.to - s.from, `Computer asleep, ${span(s.to - s.from)}, from ${when(s.from)}`));
-  const step = STEPS.find((s) => total / s <= 8) || total;
-  const ticks = [];
-  for (let t = 0; t <= total * 0.96; t += step) ticks.push(el('span', { style: `left:${x(t)}` }, t ? clock(t) : when(start)));
-  return el('div', { class: 'whole' }, lanes.map((l) => el('div', { class: 'track' }, l.bars)), el('div', { class: 'ticks' }, ticks));
-}
-
-const doing = (j) => (j.room ? `storage nearly full: first compressing ${num(j.room.done)} of ${num(j.room.total)} older parts` : j.compressing ? `compressing ${num(j.compressDone)} of ${num(j.compressTotal)}` : j.checked < j.muted && !j.finished ? `checking ${num(j.checked)} of ${num(j.muted)}` : `saving ${num(j.saved)} of ${num(j.restorable)}`);
-export const squeezed = (c) => `compressing ${num(c.done)} of ${plural(c.total, 'part')}${c.vods > 1 ? `, ${plural(c.vods, 'VOD')}` : ''}`;
-const bar = (k, done, of) => el('span', { class: 'lane' }, el('i', { class: `sw ${k} now`, style: `width:${of ? (100 * done) / of : 0}%` }));
-const name = (app, key, channel, title) => el('span', { class: 'who' }, link(channel || 'VOD', () => app.openVod(key), title), title ? el('span', { class: 'muted', title }, title) : null);
-
-function nowRow(app, j) {
-  const checking = j.checked < j.muted && !j.finished;
-  return [name(app, j.vod, j.channel, j.title), j.room ? bar('compress', j.room.done, j.room.total) : j.compressing ? bar('compress', j.compressDone, j.compressTotal) : checking ? bar('check', j.checked, j.muted) : bar('save', j.saved, j.restorable),
-    el('span', { class: 'going' }, doing(j)), el('span', { class: 'num' }, 'now')];
-}
-function vodRow(app, r, p, longest, squeezing, sleeps) {
-  const info = (r.vods || []).find((v) => String(v.vodId) === String(p.vodId)) || {};
-  const phases = workOf(p, sleeps), ms = phases.reduce((n, [, , x]) => n + x, 0);
-  const at = squeezing && !p.after && squeezing.vod === p.vod;
-  const what = !p.ok ? el('span', { class: 'bad' }, `failed: ${p.error}`) : el('span', null, p.saved < p.restorable ? el('b', { class: 'warn' }, `${num(p.saved)} of ${plural(p.restorable, 'part')}`) : plural(p.saved, 'part'),
-    info.bytes ? ` · ${size(info.bytes)}${p.after && p.after.freed ? ` → ${size(info.bytes - p.after.freed)}` : ''}` : '', p.muted > p.restorable ? el('span', { class: 'muted' }, ` · ${num(p.muted - p.restorable)} deleted`) : '',
-    at ? el('span', { class: 'going' }, ` · compressing ${num(squeezing.vodDone)} of ${num(squeezing.vodTotal)}`) : '');
-  return [name(app, p.vod, p.channel || p.vodId, p.title),
-    at ? bar('compress', squeezing.vodDone, squeezing.vodTotal) : el('span', { class: 'lane' }, phases.map(([k, , x]) => el('i', { class: `sw ${k}`, style: `width:${(100 * x) / longest}%`, title: `${NAME[k]}: ${span(x)}` }))),
-    what, el('span', { class: 'num' }, span(ms))];
+function controls(app, out) {
+  const say = (...x) => fill(out, ...x);
+  const go = (label, all, title) => el('button', { type: 'button', title, onclick: async (e) => {
+    const b = e.target;
+    b.disabled = true;
+    say(muted('Starting a run…'));
+    const r = await askBackground({ vu: VU_AUTO_CHECK_NOW, all });
+    b.disabled = false;
+    say(el('p', null, r.error ? `It didn't start: ${r.error}` : r.busy ? 'A run is already going: another one follows it.' : r.noTab ? 'It needs a Twitch tab, and none could be opened.' : r.noAccess ? 'The extension isn\'t allowed on twitch.tv.' : r.work ? `Started: ${plural(r.work, 'VOD')} sent.` : r.ok === false ? 'It could not reach the Twitch tab.' : 'It ran: nothing to save.'));
+  } }, label);
+  const preview = el('button', { type: 'button', id: 'preview', title: 'Asks Twitch and chooses like a run would. Nothing is saved or remembered.', onclick: async () => {
+    preview.disabled = true;
+    say(muted('Asking Twitch…'));
+    const r = await askBackground({ vu: 'devPreview' });
+    preview.disabled = false;
+    if (r.error) { say(el('p', null, `The preview failed: ${r.error}`)); return; }
+    say(el('section', { class: 'panel' }, el('div', { class: 'detail-head' }, el('h2', null, `The next run would save ${plural(r.work.length, 'VOD')}`), el('span', { class: 'muted' }, `${plural(r.channels, 'channel')}, asked in ${span(r.ms)}, nothing was started`), el('span', { class: 'grow' }), link('Close', () => say())),
+      r.errors.length ? el('p', { class: 'bad' }, `Not read: ${r.errors.map((x) => `${x.channel} (${x.error})`).join(', ')}`) : null, r.decisions.length ? decisionTable(app, r.decisions) : muted('No recent VOD.')));
+  } }, 'Preview the next run');
+  return [preview, go('Run now', false, 'As the menu\'s "Check now": also VODs looked at a moment ago'), go('Run now, older VODs too', true, 'Every VOD of the last 7 days at once, instead of 2 per run')];
 }

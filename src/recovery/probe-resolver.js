@@ -21,8 +21,10 @@ export function makeLimiter(max, recoverMs = 5000, name = 'requests') {
   const waiting = [];
   const next = () => { while (active < limit && waiting.length) waiting.shift()(); };
   const limited = (task) => new Promise((resolve, reject) => {
+    const asked = Date.now();
     waiting.push(() => {
       active++;
+      limited.waited = Date.now() - asked; // for the task to read as it starts (dev version's trace)
       task().then(resolve, reject).finally(() => { active--; next(); });
     });
     next();
@@ -158,14 +160,26 @@ export async function fetchPatient(limiter, url, init, kind = 'save') {
   return last;
 }
 
+// The file itself arrives after the headers, where the request's own trace
+// ends. (No `status`: it isn't another request.)
+export function traceBody(url, kind, bytes, t0) {
+  if (tracing()) trace('request', aboutUrl(url), `${kind}: ${bytes} B downloaded in ${msSince(t0)} ms: ${url}`, { phase: 'body', bodyOf: kind, url, size: bytes, bodyMs: msSince(t0), part: numOf(url) });
+}
+
 // fetchPatient, then the file's bytes: { r, bytes } (bytes: null when it
 // wasn't found). A body that stops coming, or breaks off, is asked once more.
+// `ms`: { head, body }, how long each took.
 export async function downloadPatient(limiter, url, init, kind) {
+  const asked = Date.now();
   for (let attempt = 0; ; attempt++) {
     const r = await fetchPatient(limiter, url, init, kind);
     if (!r || !r.ok) return { r, bytes: null };
     const t0 = Date.now();
-    try { return { r, bytes: await readBody(r) }; } catch (e) {
+    try {
+      const bytes = await readBody(r);
+      traceBody(url, kind, bytes.length, t0);
+      return { r, bytes, ms: { head: t0 - asked, body: msSince(t0) } };
+    } catch (e) {
       trace('request', aboutUrl(url), `${kind}: the download broke off after ${msSince(t0)} ms: ${url}`, { kind, url, error: e, ms: msSince(t0), attempt: attempt + 1, part: numOf(url) });
       if (attempt) throw e;
     }
@@ -179,7 +193,7 @@ export async function downloadPatient(limiter, url, init, kind) {
 // 404, 503 or 'network error'], ms }) until the check that asked reads it.
 const answers = new Map();
 // `kind`: 'check', or 'probe' when the player waits (request-stats.js).
-async function probeOnce(url, kind = 'check') {
+async function probeOnce(url, kind = 'check', waitMs = 0) {
   const note = { tries: [], ms: 0 };
   answers.set(url, note);
   if (answers.size > 500) answers.delete(answers.keys().next().value); // the player's own probes are never read back
@@ -199,7 +213,7 @@ async function probeOnce(url, kind = 'check') {
       note.tries.push(r.status);
       if (tracing()) {
         trace('request', aboutUrl(url), `${kind} GET ${r.status} in ${Date.now() - t0} ms (${taken ? 'body handed to saving' : 'body aborted after the headers'}): ${url}`,
-          { kind, url, status: r.status, bytes: taken ? bodySize(r) : 0, ms: Date.now() - t0, attempt: attempt + 1, headers: headersOf(r), bodyHandedToSaving: taken, part: numOf(url), method: 'GET + abort (HEAD fails CORS on Twitch\'s CDN)' });
+          { kind, url, status: r.status, bytes: taken ? bodySize(r) : 0, ms: Date.now() - t0, attempt: attempt + 1, headers: headersOf(r), bodyHandedToSaving: taken, waitMs: attempt ? undefined : waitMs, part: numOf(url), method: 'GET + abort (HEAD fails CORS on Twitch\'s CDN)' });
       }
       if (isBusy(r.status)) {
         await backOff(limited, r, attempt);
@@ -228,7 +242,7 @@ const numOf = (url) => { const m = /\/(\d+)(?:-muted|-unmuted)?\.(?:ts|mp4)(?:\?
 export function probe(url, urgent) {
   if (known.has(url)) return Promise.resolve(known.get(url));
   if (!pending.has(url)) {
-    const p = urgent ? probeOnce(url, 'probe') : limited(() => probeOnce(url, 'check'));
+    const p = urgent ? probeOnce(url, 'probe') : limited(() => probeOnce(url, 'check', limited.waited));
     pending.set(url, p);
     p.finally(() => pending.delete(url));
   }

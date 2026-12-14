@@ -8,8 +8,8 @@ import { fileOf, HANG_MS, isAborted, isBusyStatus, isGoneStatus, severity } from
 import { addSleep } from './sleep.js';
 
 // Changed whenever what is kept changes: the summaries are then rebuilt.
-export const AGG = 2;
-const KEEP = { slow: 40, errors: 25, crashes: 25, checks: 40, saves: 40, compress: 40, auto: 40, sleeps: 300 };
+export const AGG = 3;
+const KEEP = { slow: 40, errors: 25, crashes: 25, checks: 40, saves: 40, compress: 40, auto: 40, sleeps: 300, stalls: 40, playerErrors: 25 };
 
 // Times are counted in buckets (each 25% longer than the one before):
 // enough for a median, a few numbers per VOD instead of every request's.
@@ -26,13 +26,17 @@ export function percentile(hist, p) {
 export const emptyStat = (vod) => ({
   vod, first: null, last: null, reqFirst: null, reqLast: null, lines: 0, stages: {}, versions: {}, kinds: {}, hist: {}, bytes: 0, bytesBy: {}, handed: 0,
   busy: 0, netErrors: 0, unknown: 0, notSaved: 0, aborted: 0, downloads: {}, slow: [], errors: [], errorCount: 0, crashes: [],
-  checks: [], saves: [], compress: [], auto: [], play: { total: 0, how: {} }, gate: { n: 0, ms: 0, max: 0 }, despiteAudio: 0, savedFrom: {}, faults: 0, sleeps: [],
+  checks: [], saves: [], compress: [], auto: [], play: { total: 0, how: {} }, gate: { n: 0, ms: 0, max: 0 }, despiteAudio: 0, savedFrom: {}, faults: 0, sleeps: [], stalls: [], playerErrors: [], days: {},
 });
 
 // The VOD a line is about: its folder, or the one in its request's URL.
 export const statKey = (l) => l.vod || (l.stage === 'request' && l.data && String(l.data.url || '').split('?')[0].split('/').slice(-3, -2)[0]) || '';
 
 const push = (s, name, item) => { s[name].push(item); if (s[name].length > KEEP[name]) s[name].shift(); };
+// Totals per day (UTC) and version, for the trends. They outlive the lines
+// (store/dev-db.js devHistory).
+export const dayKey = (l) => `${new Date(l.t).toISOString().slice(0, 10)}|${l.ver || '?'}`;
+export const addDays = (into, days) => { for (const [k, d] of Object.entries(days || {})) { const x = into[k] || (into[k] = {}); for (const [f, n] of Object.entries(d)) x[f] = (x[f] || 0) + n; } return into; };
 const inc = (o, k, n = 1) => { o[k] = (o[k] || 0) + n; };
 const brief = (l) => ({ t: l.t, where: l.where, text: String(l.text).slice(0, 300), seg: l.seg, q: l.q, stage: l.stage });
 
@@ -49,19 +53,62 @@ export function fold(s, l) {
   if (l.stage === 'crash') { push(s, 'crashes', Object.assign(brief(l), { file: d.file, line: d.line, stack: String(d.stack || '').slice(0, 1500) })); return s; }
   // Made up with the Dev page's failure switches: not a problem of the extension.
   if (severity(l) === 'bad' && !l.fault) { s.errorCount++; push(s, 'errors', brief(l)); }
+  if (!l.fault) foldDay(s, l, d);
+  if (l.stage === 'compress' && d.stalled) { if (!d.waiting && !l.fault) push(s, 'stalls', { t: l.t, ms: d.stalledMs, step: d.step, num: d.num }); return s; }
+  if (d.playerError) push(s, 'playerErrors', { t: l.t, seg: l.seg, atSec: d.atSec, message: d.message, how: d.how, quality: d.quality, container: d.container });
   if (l.stage === 'request' && d.kind && d.status !== undefined) foldRequest(s, l, d);
   else if (l.stage === 'request' && /no answer after/.test(l.text) && !l.fault) s.unknown++;
   else if (l.stage === 'check') foldCheck(s, l, d);
   else if (l.stage === 'save') foldSave(s, l, d);
-  else if (l.stage === 'compress' && d.ms !== undefined) push(s, 'compress', { t: l.t, ms: d.ms, changed: d.changed, freed: d.freedBytes, parts: d.parts, encoder: d.encoder, encoders: d.encoders, stretches: (d.stretches || []).length, run: l.run });
+  else if (l.stage === 'compress' && d.ms !== undefined) push(s, 'compress', { t: l.t, ms: d.ms, changed: d.changed, freed: d.freedBytes, parts: d.parts, encoder: d.encoder, encoders: d.encoders, stretches: (d.stretches || []).length, failed: (d.count || {}).failed || 0, kept: (d.count || {}).kept || 0, already: (d.count || {}).already || 0, quota: !!d.quotaExceeded, run: l.run });
   else if (l.stage === 'auto-save' && d.vodId && d.result) {
     const step = (re) => (d.steps || []).filter((x) => re.test(x.step)).reduce((n, x) => n + (x.ms || 0), 0);
-    push(s, 'auto', { t: l.t, start: l.t - (d.ms || 0), ms: d.ms, vodId: d.vodId, ok: !!d.result.ok, error: d.result.error, muted: d.result.muted, restorable: d.result.restorable, saved: d.result.saved, run: l.run || d.result.run, check: step(/^check/), save: step(/^save/), compress: step(/^compress/), playlists: step(/playlist|TwitchNoSub/) });
+    push(s, 'auto', { t: l.t, start: l.t - (d.ms || 0), ms: d.ms, vodId: d.vodId, ok: !!d.result.ok, error: d.result.error, muted: d.result.muted, restorable: d.result.restorable, saved: d.result.saved, run: l.run || d.result.run, check: step(/^check/), save: step(/^save/), compress: step(/^compress/), playlists: step(/playlist|TwitchNoSub/), segs: segsOf(d.steps), viewer: /viewer/.test(d.tab || '') });
     if (d.meta && d.meta.channel) s.channel = d.meta.channel;
     if (d.meta && d.meta.title) s.title = d.meta.title;
   } else if (l.stage === 'play' && d.result) { s.play.total++; inc(s.play.how, String(d.result).slice(0, 80)); }
   else if (l.stage === 'limit' && d.waitedForRoomMs !== undefined) { s.gate.n++; s.gate.ms += d.waitedForRoomMs; s.gate.max = Math.max(s.gate.max, d.waitedForRoomMs); }
   return s;
+}
+
+// Auto-save's steps as they happened: [[kind, start (ms after the VOD's own
+// start), ms, name]]. A step says when it ended and, except the first, how
+// long it took.
+const STEP_KINDS = [[/^check/, 'check'], [/^save/, 'save'], [/^compress/, 'compress']];
+export function segsOf(steps) {
+  const out = [];
+  let before = 0;
+  for (const x of steps || []) {
+    if (!(x.atMs >= 0) || x.step === 'error') continue;
+    const ms = Math.max(0, x.ms >= 0 ? x.ms : x.atMs - before);
+    out.push([(STEP_KINDS.find(([re]) => re.test(x.step)) || [, 'other'])[1], Math.max(0, x.atMs - ms), ms, x.step]);
+    before = x.atMs;
+  }
+  return out.slice(0, 12);
+}
+
+// What a saved part's time went on (recovery/save-jobs.js `timing`).
+export const PART_STEPS = { queueMs: 'Waiting for a slot', roomMs: 'Waiting for memory room', headMs: 'Twitch answering', bodyMs: 'Downloading', neighborsMs: 'Reading it, and the sound around it', turnMs: 'Waiting to store', packMs: 'Packing', storeMs: 'Storing' };
+function foldDay(s, l, d) {
+  const add = (f, n = 1) => { if (n) { const k = dayKey(l), x = s.days[k] || (s.days[k] = {}); x[f] = (x[f] || 0) + n; } };
+  if (l.stage === 'request' && d.kind && d.status !== undefined) {
+    add('requests');
+    add('bytes', Number(d.bytes) || 0);
+    if (d.ms >= 0) { add('requestMs', d.ms); add('timed'); }
+    if (isGoneStatus(d.status)) add('gone');
+    if (isBusyStatus(d.status) || (d.status === 'error' && !isAborted(d))) add('failed');
+  } else if (l.stage === 'save' && /^part \d+ saved/.test(l.text)) {
+    add('saved');
+    add('stored', Number(d.storedBytes) || 0);
+    if (d.timing) {
+      add('timedParts');
+      for (const k of Object.keys(PART_STEPS)) add(k, Number(d.timing[k] ?? d[k]) || 0);
+    }
+  } else if (l.stage === 'compress' && d.stalled) { if (!d.waiting) add('stalls'); } else if (l.stage === 'compress' && l.vod && d.ms !== undefined) {
+    add('compressed', d.changed || 0);
+    if (d.changed) add('compressMs', d.ms);
+    add('freed', d.freedBytes || 0);
+  } else if (l.stage === 'auto-save' && d.result && d.vodId) { add('vods'); if (!d.result.ok) add('vodsFailed'); }
 }
 
 function foldRequest(s, l, d) {
@@ -127,6 +174,8 @@ export function alertsIn(lines) {
   for (const l of lines) {
     if (l.fault) continue;
     if (l.stage === 'crash') out.push({ key: `crash ${String(l.text).slice(0, 120)}`, at: l.t, kind: 'crash', text: String(l.text).slice(0, 200), vod: l.vod || '' });
+    else if (l.data && l.data.playerError) out.push({ key: `player ${l.vod} ${Math.floor(l.t / 36e5)}`, at: l.t, kind: 'player', text: String(l.text).slice(0, 200), vod: l.vod || '' });
+    else if (l.stage === 'compress' && l.data && l.data.stalled && !l.data.waiting) out.push({ key: `stall ${l.vod} ${Math.floor(l.t / 36e5)}`, at: l.t, kind: 'stall', text: String(l.text).slice(0, 200), vod: l.vod || '' });
     else if (l.stage === 'request' && l.data && l.data.ms >= HANG_MS) out.push({ key: `hang ${statKey(l)} ${Math.floor(l.t / 36e5)}`, at: l.t, kind: 'hang', text: `a request got no answer for ${Math.round(l.data.ms / 1000)} s`, vod: statKey(l) });
   }
   return out;

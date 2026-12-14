@@ -12,6 +12,19 @@ export const GAP_MS = 50 * 6e4; // auto-save runs every 20 min: a longer silence
 const HUNG_RUN_MS = 2 * 36e5;
 const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 export const span = (ms) => (ms == null ? '' : ms < 1000 ? `${Math.round(ms)} ms` : ms < 6e4 ? `${(ms / 1000).toFixed(ms < 1e4 ? 1 : 0)} s` : ms < 36e5 ? `${Math.round(ms / 6e4)} min` : ms < 48 * 36e5 ? `${(ms / 36e5).toFixed(1)} h` : `${(ms / 864e5).toFixed(1)} days`);
+// How a run's compression ended. `outcome` is recorded since 2.2.1; before,
+// only when it was over, which was also said when the page stopped waiting.
+export const COMPRESS_LIMIT_MS = 30 * 6e4; // src/extension/bridge.js
+export const COMPRESS = { none: 'Nothing to compress', running: 'Compressing', done: 'Compressed', timeout: 'Never answered', failed: 'Failed', closed: 'Tab closed', silent: 'No word of its end' };
+export function compressOf(r, now) {
+  if (!r.finishedAt) return null;
+  const ms = r.compressedAt ? r.compressedAt - r.finishedAt : null;
+  const kind = r.compress && r.compress.outcome ? r.compress.outcome
+    : ms !== null ? (Math.abs(ms - COMPRESS_LIMIT_MS) < 5000 ? 'timeout' : 'done')
+      : r.tabClosedAt || r.closedAt ? 'closed' : now - r.finishedAt < COMPRESS_LIMIT_MS + 6e4 ? 'running' : 'silent';
+  return { kind, ms, inferred: kind === 'timeout' && !(r.compress && r.compress.outcome), error: r.compress && r.compress.error, freed: r.compress && r.compress.freed, more: !!(r.compress && r.compress.more) };
+}
+const clockOf = (s) => `${Math.floor(s / 3600)}:${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 export const isRun = (r) => !['installed', 'browser-start', 'browser started', 'failure switches'].includes(r.kind) && !r.reason;
 
 // Every rule: { id, title, what it means, find(d) -> [{ level, at, vod,
@@ -25,6 +38,10 @@ export const RULES = [
     for (const c of all) { const k = c.text; if (!by.has(k)) by.set(k, []); by.get(k).push(c); }
     return [...by.values()].map((list) => { const c = list.sort((a, b) => b.t - a.t)[0]; return { level: 3, at: c.t, vod: c.vod, text: `${c.text}${list.length > 1 ? ` (${list.length} times)` : ''}, in the ${c.where}`, filter: { stages: ['crash'] } }; });
   } },
+  { id: 'player-error', title: 'The player stopped with an error', about: 'Twitch shows "Error #3000" or the like. "As it is": the file is Twitch\'s own, untouched. "Spliced": the extension put sound into it.', find: (d) => d.stats.filter((s) => (s.playerErrors || []).length).map((s) => {
+    const x = s.playerErrors[s.playerErrors.length - 1], n = s.playerErrors.length;
+    return { level: 3, at: x.t, vod: s.vod, count: n, text: `${n > 1 ? `${n} times, last ` : ''}at ${clockOf(x.atSec)}${x.seg == null ? '' : `, part ${x.seg}`} (${x.how}): ${x.message}`, filter: { vod: s.vod, stages: ['play'], words: 'the player stopped' } };
+  }) },
   { id: 'hang', title: 'A request hung', about: 'No answer for over 30 s. Since 2.2.0 a silent connection is dropped after 30 s and asked again.', find: (d) => d.stats.filter((s) => s.slow.length).map((s) => {
     const worst = s.slow.reduce((a, b) => (b.ms > a.ms ? b : a));
     return { level: worst.ms > 3 * 6e4 ? 3 : 2, at: s.slow[s.slow.length - 1].t, vod: s.vod, count: s.slow.length, text: `${plural(s.slow.length, 'request')} got no answer for up to ${span(worst.ms)}`, filter: { vod: s.vod, stages: ['request'], minMs: 30000 } };
@@ -45,6 +62,24 @@ export const RULES = [
   } },
   { id: 'stuck-run', title: 'A run never finished', about: 'VODs were sent to a Twitch tab, which never said it was done.', find: (d) => d.runs.filter((r) => r.work && r.work.length && !r.finishedAt && (r.closedAt || d.now - r.at > HUNG_RUN_MS))
     .map((r) => ({ level: 2, at: r.at, text: `${plural(r.work.length, 'VOD')} sent, ${(r.vods || []).length} done, then ${r.closedAt ? 'the Twitch tab was closed' : 'silence'}`, tab: 'runs' })) },
+  { id: 'compress-timeout', title: 'Compression never answered', about: 'The page stopped waiting after 30 min. What was saved is safe, only bigger than it should be.', find: (d) => {
+    const list = d.runs.filter((r) => { const c = compressOf(r, d.now); return c && c.kind === 'timeout'; });
+    return list.length ? [{ level: 3, at: list[list.length - 1].at, count: list.length, text: `after ${plural(list.length, 'run')}, compressing gave no answer for 30 min`, tab: 'compression' }] : [];
+  } },
+  { id: 'compress-stall', title: 'Compression stood still', about: 'The same part, at the same step, for over a minute. A part takes well under a second.', find: (d) => d.stats.filter((s) => (s.stalls || []).length).map((s) => {
+    const x = s.stalls.reduce((a, b) => (b.ms > a.ms ? b : a));
+    return { level: x.ms >= 5 * 6e4 ? 3 : 2, at: s.stalls[s.stalls.length - 1].t, vod: s.vod, count: s.stalls.length, text: `${x.num == null ? '' : `part ${x.num}, `}${x.step}: ${span(x.ms)} or more`, filter: { vod: s.vod, stages: ['compress'], words: 'stalled' } };
+  }) },
+  { id: 'compress-failed', title: 'Some parts could not be compressed', about: 'They stay as they were downloaded: they play, but take more room.', find: (d) => d.stats.flatMap((s) => {
+    const x = s.compress[s.compress.length - 1];
+    return x && (x.failed || x.quota) ? [{ level: 2, at: x.t, vod: s.vod, count: x.failed, text: x.quota ? 'the browser had no room left to write them' : plural(x.failed, 'part'), filter: { vod: s.vod, stages: ['compress'] } }] : [];
+  }) },
+  { id: 'late-alarm', title: 'The browser rang late', about: 'An alarm came long after its time, without the computer having slept.', find: (d) => {
+    const sleeps = sleepsOf(d);
+    const late = Object.entries((d.life && d.life.alarms) || {}).flatMap(([name, a]) => (a.late || []).map((x) => Object.assign({ name }, x))).filter((x) => x.ms - asleepMs(sleeps, x.at - x.ms, x.at) > 5 * 6e4).sort((a, b) => a.at - b.at);
+    const worst = late.reduce((a, b) => (b.ms > a.ms ? b : a), { ms: 0 });
+    return late.length ? [{ level: 1, at: late[late.length - 1].at, count: late.length, text: `${plural(late.length, 'time')}, up to ${span(worst.ms)} (${worst.name})`, tab: 'state' }] : [];
+  } },
   { id: 'twitch-busy', title: 'Twitch was busy', about: 'Answers 429 or 5xx: the extension slows down and asks again.', find: (d) => d.stats.filter((s) => s.busy).map((s) => ({ level: s.busy > 20 ? 2 : 1, at: s.last, vod: s.vod, count: s.busy, text: `${plural(s.busy, 'busy answer')}`, filter: { vod: s.vod, stages: ['request'], status: 'bad' } })) },
   { id: 'network', title: 'Network errors', about: 'The connection failed, or an answer broke off.', find: (d) => d.stats.filter((s) => s.netErrors).map((s) => ({ level: s.netErrors > 10 ? 2 : 1, at: s.last, vod: s.vod, count: s.netErrors, text: `${plural(s.netErrors, 'request')} failed`, filter: { vod: s.vod, stages: ['request'], status: 'error' } })) },
   { id: 'unknown', title: 'A check got no verdict', about: 'Twitch gave no usable answer for a file after several tries.', find: (d) => d.stats.filter((s) => s.unknown).map((s) => ({ level: 1, at: s.last, vod: s.vod, count: s.unknown, text: `${plural(s.unknown, 'file')} never answered`, filter: { vod: s.vod, stages: ['request'], words: 'no answer after' } })) },
@@ -166,9 +201,10 @@ export function vodList(d) {
 
 // Each muted part of a VOD, from its traces: [{ num, start, state, from,
 // source, asked, seen, requests }], by number. `allSaved`: the VOD's record
-// says so, but not how each part is stored (older exports).
-export const PART_STATES = { saved: 'Saved', compressed: 'Saved, compressed', restorable: 'Restorable, not saved', failed: 'Failed', gone: 'Deleted by Twitch', skipped: 'Not checked' };
-export function partMap(lines, stored = [], allSaved = false) {
+// says so, but not how each part is stored (older exports). `known`: `stored` is all
+// there is now, so a part saved once and not in it was deleted since.
+export const PART_STATES = { saved: 'Saved', compressed: 'Saved, compressed', removed: 'Saved, then deleted here', restorable: 'Restorable, not saved', failed: 'Failed', gone: 'Deleted by Twitch', skipped: 'Not checked' };
+export function partMap(lines, stored = [], allSaved = false, known = false) {
   const parts = new Map();
   const at = (n) => { if (!parts.has(n)) parts.set(n, { num: n, state: 'skipped', seen: 0 }); return parts.get(n); };
   for (const l of lines) {
@@ -184,6 +220,7 @@ export function partMap(lines, stored = [], allSaved = false) {
   }
   for (const l of lines) if (typeof l.seg === 'number' && parts.has(l.seg)) parts.get(l.seg).seen++;
   for (const s of stored) Object.assign(at(s.num), { state: s.fmt === 'aac' && s.kbps ? 'compressed' : 'saved', bytes: s.bytes, fmt: s.fmt, kbps: s.kbps });
+  if (known) { const now = new Set(stored.map((s) => s.num)); for (const p of parts.values()) if (p.state === 'saved' && !now.has(p.num)) p.state = 'removed'; }
   if (allSaved && !stored.length) for (const p of parts.values()) if (p.state === 'restorable') p.state = 'saved';
   return [...parts.values()].sort((a, b) => a.num - b.num);
 }
@@ -273,6 +310,7 @@ export function runsOf(d) {
       }
     }
     const ends = [r.compressedAt, r.finishedAt, ...out.phases.map((p) => Math.max(p.t, p.after ? p.after.start + p.after.ms : 0))].filter(Boolean);
+    out.compression = compressOf(r, d.now);
     out.end = ends.length ? Math.max(...ends) : r.at + (r.ms || 0);
     out.sleeps = sleepsIn(sleeps, r.at, out.end);
     out.asleep = asleepMs(sleeps, r.at, out.end);
