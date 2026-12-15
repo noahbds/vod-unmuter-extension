@@ -12,7 +12,7 @@
 // (`lead` with its first part, `trail` with its last: recovery/save-jobs.js).
 import { log } from './log.js';
 import { audioRange, idb } from './db.js';
-import { listSaved, loadRecord, putRecord, savedChanged } from './saved-db.js';
+import { listSaved, loadRecord, putRecord, savedChanged, vodTotals } from './saved-db.js';
 import { adtsInfo, splitAdts } from '../media/adts-muxer.js';
 import { decodeFrames, encoderDelay, encoderName, reencode } from '../media/aac-encode.js';
 import { pickAacConfig } from '../media/aac-config.js';
@@ -166,7 +166,7 @@ async function compressOne(vod, kbps, lanes, onProgress) {
       if (delay !== null) prev = { num, frames };
       if (next && recBytes(next) < recBytes(rec)) {
         at(n, num, 'writing');
-        const res = await putRecord(vod, num, next, true, false);
+        const res = await putRecord(vod, num, next, true, false, false);
         if (res && res.quotaExceeded) { full = true; return; }
         if (res) info = res;
         freed += recBytes(rec) - recBytes(next);
@@ -189,6 +189,7 @@ async function compressOne(vod, kbps, lanes, onProgress) {
     }
   };
   await Promise.all(Array.from({ length: atOnce }, lane));
+  if (info) { at(1, null, 'counting what is stored'); info = (await vodTotals(vod)) || info; }
   at(1, null, 'noting how the parts are stored');
   await noteParts(vod, notes, parts);
   return Object.assign({ changed: count.aac, freed, count, info, encoders: atOnce, encoder: timings.length ? await encoderName(kbps) : undefined, stretches: timings }, full ? { quotaExceeded: true } : {}, gaveUp ? { stuck: true } : {});

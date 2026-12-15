@@ -9,7 +9,7 @@
 // changes.
 import { callStore, connectStore, onSavedChange, STORE_CHANNEL } from '../storage/client.js';
 import { log } from '../shared/logger.js';
-import { RESTRICTED } from '../shared/state.js';
+import { channel, RESTRICTED } from '../shared/state.js';
 import { PAGE_SAVED_LIST, postToBridge } from '../common/protocol.js';
 
 function startStoreWorker() {
@@ -36,9 +36,10 @@ const SETTLE_MS = 3000;
 const MAX_WAIT_MS = 15000;
 function startSavedListCopy() {
   if (location.hostname !== 'www.twitch.tv' || window !== window.top) return;
-  let timer = null, firstChange = 0;
+  let timer = null, initTimer = null, firstChange = 0;
   async function sendList() {
     timer = null;
+    initTimer = null;
     firstChange = 0;
     const vods = await callStore('listSaved').catch(() => undefined);
     if (!Array.isArray(vods)) return; // storage unavailable here
@@ -52,7 +53,18 @@ function startSavedListCopy() {
     clearTimeout(timer);
     timer = setTimeout(sendList, Math.max(0, Math.min(SETTLE_MS, firstChange + MAX_WAIT_MS - now)));
   });
-  setTimeout(sendList, 4000);
+  if (channel) {
+    channel.addEventListener('message', (ev) => {
+      if (ev.data && ev.data.type === 'devClear' && ev.data.all) {
+        clearTimeout(timer);
+        clearTimeout(initTimer);
+        timer = null;
+        initTimer = null;
+        firstChange = 0;
+      }
+    });
+  }
+  initTimer = setTimeout(sendList, 4000);
 }
 
 export function startStoreRelay() {

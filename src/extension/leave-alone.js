@@ -58,6 +58,7 @@ function changePlayed(change) {
   return writes;
 }
 export const watchedVods = async () => (await api.storage.local.get({ watchedVods: {} })).watchedVods;
+export const waitLeaveAloneIdle = () => writes.then(() => {});
 
 // Why to leave this VOD alone: '' | 'deleted' | 'watched'. Not while it's
 // live: what was watched isn't the whole of it yet.

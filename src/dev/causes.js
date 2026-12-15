@@ -8,12 +8,16 @@ import { addSleep, asleepMs } from './sleep.js';
 const MIN = 6e4, H = 36e5, DAY = 864e5;
 export const CAUSES = { asleep: 'Computer asleep', closed: 'Browser closed', noticed: 'Muting noticed late', checked: 'Checked late', fast: 'Gone within the hour', slow: 'First look too late', unknown: 'Not known' };
 
-// How much of a time nothing could run: { asleep, closed } (ms).
+// How much of a time nothing could run: { asleep, closed } (ms); and
+// `unseen`, the part of it before the first record of the extension running
+// (or after the last): nothing says whether it ran then.
 export function offTime(d, stretches = stretchesOf(d)) {
   const sleeps = sleepsOf(d);
+  const first = stretches.length ? stretches[0].from : Infinity, last = stretches.length ? stretches[stretches.length - 1].to : -Infinity;
   return (from, to) => {
     const cut = (state) => stretches.filter((x) => x.state === state).reduce((n, x) => n + Math.max(0, Math.min(to, x.to) - Math.max(from, x.from)), 0);
-    return { asleep: Math.min(to - from, Math.max(cut('asleep'), asleepMs(sleeps, from, to))), closed: cut('closed') };
+    const unseen = stretches.length ? Math.max(0, Math.min(to, first) - from) + Math.max(0, to - Math.max(from, last)) : Math.max(0, to - from);
+    return { asleep: Math.min(to - from, Math.max(cut('asleep'), asleepMs(sleeps, from, to))), closed: cut('closed'), unseen };
   };
 }
 
@@ -29,6 +33,7 @@ export function whyLost(r, off) {
     const x = off(r.endedAt, first.at), after = `${gone}, ${span(late)} after the stream`;
     if (late > 20 * MIN && x.closed > late / 2) return { cause: 'closed', text: `${after}: the browser was closed for ${span(x.closed)} of that.` };
     if (late > 20 * MIN && x.asleep > late / 2) return { cause: 'asleep', text: `${after}: the computer slept ${span(x.asleep)} of that.` };
+    if (late > 20 * MIN && x.unseen > late / 2) return { cause: 'unknown', text: `${after}: the extension's records don't cover ${span(x.unseen)} of that, so whether it was running isn't known.` };
     if (r.mutedAt && first.at - r.mutedAt > 20 * MIN) return { cause: 'checked', text: `${after}: the muting was seen ${span(first.at - r.mutedAt)} before that check.` };
     if (late <= H) return { cause: 'fast', text: `${after}: deleted within the hour, nothing would have saved them much sooner.` };
     if (r.mutedAt && r.mutedAt - r.endedAt > 30 * MIN) return { cause: 'noticed', text: `${after}: the muting only showed ${span(r.mutedAt - r.endedAt)} after the end.` };
@@ -41,6 +46,7 @@ export function whyLost(r, off) {
   const gap = at[1].at - at[0].at, x = off(at[0].at, at[1].at), what = `${plural(r.lost, 'part')} deleted in the ${span(gap)} between two checks`;
   if (x.closed > gap / 2) return { cause: 'closed', text: `${what}: the browser was closed for ${span(x.closed)} of that.` };
   if (x.asleep > gap / 2) return { cause: 'asleep', text: `${what}: the computer slept ${span(x.asleep)} of that.` };
+  if (x.unseen > gap / 2) return { cause: 'unknown', text: `${what}: the extension's records don't cover ${span(x.unseen)} of that.` };
   return { cause: 'checked', text: `${what}, not saved in between though the extension was running.` };
 }
 // { cause: { n: VODs, parts, list } } over every record, the biggest first.

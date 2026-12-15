@@ -66,7 +66,10 @@ export function startPageBridge() {
     }
     if (request.action === ACTION_DEVLOG || request.action === ACTION_DEVLOG_CLEAR) {
       if (!store) return { error: 'unavailable' };
-      if (request.action === ACTION_DEVLOG_CLEAR) return { cleared: await store.devLogClear() };
+      if (request.action === ACTION_DEVLOG_CLEAR) {
+        if (relay) relay.postMessage({ type: 'devClear', all: false });
+        return { cleared: await store.devLogClear() };
+      }
       return {
         lines: (await store.devLog(Math.min(Number(request.limit) || 20000, 40000), Number(request.since) || 0)) || [],
         vods: await store.list(),

@@ -42,3 +42,4 @@ devSink.add = (line) => {
 devSink.wanted = devWanted;
 // Right away (tests, and before the auto-save tab closes).
 devSink.flush = () => { if (timer) { clearTimeout(timer); timer = null; } flush(); };
+devSink.clear = () => { if (timer) { clearTimeout(timer); timer = null; } queue = []; };

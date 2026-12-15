@@ -6,7 +6,7 @@ import { CHANNEL } from '../common/protocol.js';
 import { storeApi, WITH_PROGRESS } from '../store/api.js';
 import * as devDb from '../store/dev-db.js';
 import { audioRange, idb } from '../store/db.js';
-import { listSaved, loadRecord, loadSavedNums } from '../store/saved-db.js';
+import { invalidateSavedTotal, listSaved, loadRecord, loadSavedNums, savedChanged } from '../store/saved-db.js';
 import { compressAt, framesOf } from '../store/compress-db.js';
 import { adtsInfo, splitAdts } from '../media/adts-muxer.js';
 import { decodeFrames, encoderDelay, encoderName, reencode } from '../media/aac-encode.js';
@@ -358,6 +358,24 @@ const devParts = (vod) => idb('parts', 'readonly', (parts, out) => {
   v.onsuccess = () => { out.value = k.result.map((key, i) => Object.assign({ num: Number(String(key).split('|')[1]) }, v.result[i])).sort((a, b) => a.num - b.num); };
 });
 
+async function devClearAll() {
+  invalidateSavedTotal();
+  const ok = await idb(['audio', 'parts', 'vods', 'gone'], 'readwrite', (audio, parts, vods, gone, out) => {
+    audio.clear();
+    parts.clear();
+    vods.clear();
+    gone.clear();
+    out.value = true;
+  });
+  if (!ok) return null;
+  invalidateSavedTotal();
+  savedChanged();
+  cost = { ms: 0, lines: 0, writes: 0, since: Date.now() };
+  takeTimes();
+  await devDb.devLogClear();
+  return true;
+}
+
 // ---- what the page can ask
 const { saveRecord, putRecord, noteVodCheck, compressVod, compressVods } = storeApi;
 // The time each part took, noted when its VOD is done; then its sound is tested.
@@ -372,7 +390,7 @@ async function timed(run) {
   }
 }
 Object.assign(storeApi, {
-  devLogAdd, devLogRead: devDb.devLogRead, devLogQuery: devDb.devLogQuery, devLogClear: devDb.devLogClear, devRequestCounts: devDb.devRequestCounts,
+  devLogAdd, devLogRead: devDb.devLogRead, devLogQuery: devDb.devLogQuery, devLogClear: devDb.devLogClear, devClearAll, devRequestCounts: devDb.devRequestCounts,
   devStats: devDb.devStats, devToolPut: devDb.devToolPut, devToolGet: devDb.devToolGet, devToolList: devDb.devToolList, devAnswers: devDb.devAnswers, devHistory: devDb.devHistory,
   devCompressState: compressState,
   compressVod: async (...a) => { await heldUp(a[0]); return timed(() => compressVod(...a)); },

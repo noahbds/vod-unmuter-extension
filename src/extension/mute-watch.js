@@ -38,6 +38,7 @@ function updateWatch(change) {
   writes = run.catch(() => {});
   return run;
 }
+export const waitMuteWatchIdle = () => writes.then(() => {});
 
 let started = false;
 export function startMuteWatch() {

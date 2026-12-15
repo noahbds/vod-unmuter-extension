@@ -23,6 +23,7 @@ async function run(mode, work) {
 export const listKept = async () => ((await run('readonly', (a) => a.getAll())) || []).sort((x, y) => y.at - x.at);
 export const zipOf = (id) => run('readonly', (a, z) => z.get(id));
 export const forget = (id) => run('readwrite', (a, z) => { a.delete(id); z.delete(id); });
+export const clearKept = () => run('readwrite', (a, z) => { a.clear(); z.clear(); });
 export const setOpen = async (id, open) => { const x = (await listKept()).find((e) => e.id === id); if (x) await run('readwrite', (a) => { a.put(Object.assign(x, { open })); }); };
 // Adds one; the same name again replaces it. The oldest of its kind go.
 export async function keep({ name, zip, kind, why = '', open = false, at = Date.now() }) {

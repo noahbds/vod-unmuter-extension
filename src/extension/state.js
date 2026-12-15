@@ -1,6 +1,7 @@
 // Background: shared by its modules. Logging, and the auto-save state kept in
 // storage.local ("autoState", shown by the popup).
 import { BADGE_CSS, WHERE_CSS } from '../common/log-style.js';
+import { BUILD } from '../common/build.js';
 
 export const api = globalThis.browser || globalThis.chrome;
 export const session = api.storage.session || api.storage.local; // survives the worker sleeping
@@ -31,6 +32,9 @@ const describe = (o) => {
 export const DEV_BG_LINES = 5000;
 export const DEV_RUNS = 1000;
 export const VERSION = (() => { try { return api.runtime.getManifest().version; } catch (e) { return ''; } })();
+// On log lines: the build ("2.2.1+1a2b3c4d"), as the page's lines have it, so
+// two builds of one version are told apart (dev/perf.js byVersion).
+export const LOG_VERSION = BUILD || VERSION;
 let devMode = null;
 let devLines = [];
 let devTimer = null;
@@ -42,9 +46,13 @@ export function setDevMode(on) {
 }
 function devLine(level, text, extra) {
   if (devMode === false) return;
-  devLines.push(Object.assign({ t: Date.now(), where: 'background', level, text }, VERSION ? { ver: VERSION } : null, extra));
+  devLines.push(Object.assign({ t: Date.now(), where: 'background', level, text }, LOG_VERSION ? { ver: LOG_VERSION } : null, extra));
   if (devLines.length > 500) devLines.splice(0, devLines.length - 500);
   if (devMode && !devTimer) devTimer = setTimeout(flushDevLines, 500);
+}
+export function clearDevBuffer() {
+  if (devTimer) { clearTimeout(devTimer); devTimer = null; }
+  devLines = [];
 }
 let devWrite = Promise.resolve();
 function flushDevLines() {
@@ -123,3 +131,4 @@ export function updateState(change) {
   stateQueue = run.catch(() => {});
   return run;
 }
+export const waitStateIdle = () => Promise.all([devWrite, stateQueue]).then(() => {});

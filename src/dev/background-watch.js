@@ -37,9 +37,10 @@ const archive = () => change('devArchive', {}, async (old) => {
   const now = addToArchive(old, fromBackground({ autoState, runs: devRuns, muteWatch: devMuteWatch }));
   return JSON.stringify(now) === JSON.stringify(old) ? old : now;
 });
-const space = (cache) => (cache && cache.at ? change('devSpace', [], (list) => addSample(list, sampleOf(cache))) : null);
+const space = (cache) => (cache && cache.at ? change('devSpace', [], (list) => (!list.length && !(cache.vods && cache.vods.length) ? list : addSample(list, sampleOf(cache)))) : null);
 let soon = null;
 const archiveSoon = () => { if (!soon) soon = setTimeout(() => { soon = null; archive(); }, 1500); };
+export function cancelWatchSoon() { if (soon) { clearTimeout(soon); soon = null; } return writes.then(() => {}); }
 
 // ---- a picture of the state when something goes wrong
 async function pageState() {
@@ -58,7 +59,7 @@ const snapshot = (alert) => change('devSnapshots', [], async (list) => {
 
 api.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local') return;
-  if (changes.autoState || changes.devRuns || changes.devMuteWatch) archiveSoon();
+  if ([changes.autoState, changes.devRuns, changes.devMuteWatch].some((c) => c && c.newValue !== undefined)) archiveSoon();
   if (changes.savedCache) space(changes.savedCache.newValue);
   if (changes.devAlerts) {
     const before = changes.devAlerts.oldValue || {};
@@ -75,8 +76,10 @@ sendHooks.sent = (tabId, message, reply, ms) => {
   if (!isDevMode()) return;
   const what = [message && message.vu, message && message.action, message && message.dev && message.dev.act].filter(Boolean).join(' ');
   const error = reply && reply.error && reply.error !== 'unavailable' ? String(reply.error).slice(0, 200) : undefined;
-  const outcome = !reply ? 'none' : error ? 'error' : ms > LATE_MS && !SLOW_BY_DESIGN.test(what) ? 'late' : 'answered';
-  // The Dev page's own questions (its tools, its reading of the log): only the bad ones.
-  if (outcome === 'answered' && message && (message.action === ACTION_DEV || /^dev/.test(message.action))) return;
+  // The Dev page's own questions (its tools, its reading of the log): only
+  // the bad ones. Slow isn't bad for them: an export reads the whole log.
+  const devOwn = !!(message && (message.action === ACTION_DEV || /^dev/.test(message.action || '')));
+  const outcome = !reply ? 'none' : error ? 'error' : ms > LATE_MS && !devOwn && !SLOW_BY_DESIGN.test(what) ? 'late' : 'answered';
+  if (outcome === 'answered' && devOwn) return;
   devTrace('message', `background → tab ${tabId}, ${what}: ${outcome === 'none' ? `no answer in ${ms} ms` : outcome === 'error' ? `failed: ${error}` : `answered in ${ms} ms`}`, { from: 'background', to: 'page', tabId, what, outcome, ms, error });
 };

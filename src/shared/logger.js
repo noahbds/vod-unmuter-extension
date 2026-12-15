@@ -111,7 +111,7 @@ export function trace(stage, about, text, data, where = WHERE) {
   if (!devWanted()) return;
   const line = { t: Date.now(), where, level: 'trace', stage, text: shortUrl(text) };
   const job = about && (about.job || (about.vodKey ? about : null));
-  if (job) { line.vod = job.vodKey; line.q = job.dir; if (job.run) line.run = job.run; }
+  if (job) { line.vod = job.vodKey; line.q = job.dir; if (job.run && typeof job.run !== 'object') line.run = String(job.run); }
   if (about && typeof about.num === 'number') line.seg = about.num;
   if (data !== undefined) {
     let d = scrub(data);

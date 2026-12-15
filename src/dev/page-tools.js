@@ -148,6 +148,19 @@ const ACTS = {
   tool: async (d) => ({ tool: await callStore('devToolGet', [String(d.id)]) }),
   answers: async (d) => ({ answers: (await callStore('devAnswers', [[].concat(d.ids || []).slice(0, 20)])) || {} }),
   tools: async () => ({ tools: await callStore('devToolList') }),
+  async clearAll() {
+    const broadcast = (all) => {
+      if (!channel) return;
+      const ear = new BroadcastChannel(channel.name);
+      ear.postMessage({ type: 'devClear', all });
+      ear.close();
+    };
+    broadcast(true);
+    await new Promise((r) => setTimeout(r, 50));
+    const ok = await callStore('devClearAll');
+    broadcast(false);
+    return ok ? { cleared: true } : null;
+  },
 };
 
 scope.__vodUnmuterDevTools = {

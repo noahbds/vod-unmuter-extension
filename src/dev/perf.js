@@ -73,8 +73,22 @@ const group = (days, part) => {
   return out;
 };
 export const byDay = (days) => Object.entries(group(days, 0)).map(([day, x]) => Object.assign({ day }, x)).sort((a, b) => (a.day < b.day ? -1 : 1));
-const order = (v) => String(v).split('.').map((n) => String(parseInt(n, 10) || 0).padStart(4, '0')).join('');
-export const byVersion = (days) => Object.entries(group(days, 1)).map(([ver, x]) => Object.assign({ ver }, x)).sort((a, b) => (order(a.ver) < order(b.ver) ? -1 : 1));
+// "2.2.1+1a2b3c4d": the version's numbers. Two builds of one version (the
+// hash says nothing of which is newer) by the days they were seen: the one
+// first seen earlier, then the one still seen later. A bare "2.2.1" (lines
+// that didn't know their build) comes before that version's builds.
+const order = (v) => String(v).split('+')[0].split('.').map((n) => String(parseInt(n, 10) || 0).padStart(4, '0')).join('');
+export const byVersion = (days) => {
+  const seen = {};
+  for (const k of Object.keys(days)) {
+    const [day, ver] = k.split('|'), x = seen[ver] || (seen[ver] = { first: day, last: day });
+    if (day < x.first) x.first = day;
+    if (day > x.last) x.last = day;
+  }
+  const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+  return Object.entries(group(days, 1)).map(([ver, x]) => Object.assign({ ver }, x)).sort((a, b) => cmp(order(a.ver), order(b.ver))
+    || cmp(a.ver.includes('+'), b.ver.includes('+')) || cmp(seen[a.ver].first, seen[b.ver].first) || cmp(seen[a.ver].last, seen[b.ver].last) || cmp(a.ver, b.ver));
+};
 const per = (a, b) => (b ? (a || 0) / b : null);
 export const RATES = {
   bytesPerPart: ['Downloaded per saved part', (x) => per(x.bytes, x.saved)],

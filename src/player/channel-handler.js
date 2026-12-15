@@ -113,7 +113,7 @@ if (channel) {
       }
       // "Ahead of me": after 20 s of continuous playback, everything before
       // the position (minus those 20 s) is behind you, watched or skipped.
-      const run = job.run && Math.abs(m.from - job.run.end) <= 1.5 ? job.run : (job.run = { start: m.from, end: m.from });
+      const run = job.playStretch && Math.abs(m.from - job.playStretch.end) <= 1.5 ? job.playStretch : (job.playStretch = { start: m.from, end: m.from });
       run.end = m.to;
       if (run.end - run.start >= AHEAD_MIN_PLAY) {
         const pos = run.end - AHEAD_MIN_PLAY;

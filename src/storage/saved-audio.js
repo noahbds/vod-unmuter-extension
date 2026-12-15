@@ -55,6 +55,7 @@ export function noteStorageFull(e) {
   if (!storageFull) log('warn', 'browser storage for twitch.tv is full: saving stopped', e || '');
   storageFull = true;
 }
+export function clearStorageFull() { storageFull = false; }
 
 // Adds a segment (or replaces it, for compression) and keeps the VOD's
 // totals up to date. `onQuotaExceeded(vod)` is called if storage is full.

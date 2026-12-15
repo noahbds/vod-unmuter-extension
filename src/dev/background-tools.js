@@ -9,16 +9,17 @@
 // silent, full, hang, until } (set by the Dev page), devAnswers (the newest API
 // replies, as trace lines: apart from devBgLog, which is written often),
 // devLife (below: this worker's starts, and how late the alarms ring).
-import { api, devLastRuns, devRun, devRunUpdate, devTrace, EMPTY_STATE, isDevMode, log, session, VERSION } from '../extension/state.js';
+import { api, clearDevBuffer, devLastRuns, devRun, devRunUpdate, devTrace, EMPTY_STATE, isDevMode, log, LOG_VERSION, session, waitStateIdle } from '../extension/state.js';
 import { currentAutoList } from '../extension/followed.js';
 import { findWork } from '../extension/twitch-vods.js';
 import { badgeHooks, refreshBadge } from '../extension/results.js';
-import { relayHooks } from '../extension/menu-relay.js';
-import { noteWanted, watchedVods } from '../extension/leave-alone.js';
+import { askTwitchTab, relayHooks } from '../extension/menu-relay.js';
+import { noteWanted, waitLeaveAloneIdle, watchedVods } from '../extension/leave-alone.js';
+import { waitMuteWatchIdle } from '../extension/mute-watch.js';
 import { pickTab, runsThisBuild, send, TWITCH_TABS } from '../extension/tabs.js';
 import { ACTION_DEV, ACTION_DEVLOG, ACTION_DEVLOG_CLEAR, ACTION_DEVTRACE, VU_STORAGE } from '../common/protocol.js';
-import { noteAwake } from './background-watch.js';
-import './background-export.js';
+import { cancelWatchSoon, noteAwake } from './background-watch.js';
+import { cancelAutoExport } from './background-export.js';
 import { crashOf } from './crash.js';
 import { answerId, answerKind, answerTitle, readAnswer } from './answers.js';
 
@@ -84,7 +85,7 @@ async function keepAnswer(url, body, res, ms) {
   const a = readAnswer({ url, body, status: res.status, ms, text: await res.text() });
   if (!isDevMode()) return;
   const t = Date.now();
-  const line = { t, where: 'background', level: 'trace', ver: VERSION, stage: 'answer', text: answerTitle(a), data: Object.assign(a.data, { answer: answerId(t), key: a.key, same: a.same, text: a.text }) };
+  const line = { t, where: 'background', level: 'trace', ver: LOG_VERSION, stage: 'answer', text: answerTitle(a), data: Object.assign(a.data, { answer: answerId(t), key: a.key, same: a.same, text: a.text }) };
   answersWrite = answersWrite.then(async () => {
     const { devAnswers } = await api.storage.local.get({ devAnswers: [] });
     const old = devAnswers.findIndex((l) => l.data.key === a.key && l.data.same === a.same);
@@ -121,12 +122,15 @@ function life(change) {
 }
 const startedAt = Date.now();
 const SOON_MS = 400; // (isDevMode is known a moment after the start)
-setTimeout(() => life(async (x) => {
-  const { devSeen } = await session.get({ devSeen: false });
-  if (!devSeen) await session.set({ devSeen: true });
-  x.starts = x.starts.concat({ at: startedAt, browser: !devSeen || undefined }).slice(-STARTS_KEPT);
-  noteAwake(startedAt, devSeen ? '' : 'browser');
-}), SOON_MS);
+let startTimer = setTimeout(() => {
+  startTimer = null;
+  life(async (x) => {
+    const { devSeen } = await session.get({ devSeen: false });
+    if (!devSeen) await session.set({ devSeen: true });
+    x.starts = x.starts.concat({ at: startedAt, browser: !devSeen || undefined }).slice(-STARTS_KEPT);
+    noteAwake(startedAt, devSeen ? '' : 'browser');
+  });
+}, SOON_MS);
 api.alarms.onAlarm.addListener((alarm) => {
   const at = Date.now();
   if (!alarm || !alarm.name || !(alarm.scheduledTime > 0)) return;
@@ -160,6 +164,50 @@ async function preview(force) {
   return { at: Date.now(), ms: Date.now() - t0, channels: channels.length, work, errors: Object.entries(state.channels).filter(([c, x]) => x.error && channels.includes(c)).map(([c, x]) => ({ channel: c, error: x.error })),
     decisions: decisions.map((d) => ({ channel: d.channel, vodId: d.vodId, live: d.live, endedAt: d.endedAt, muted: d.mutedSecondsApi, why: d.decision, saved: d.rec.saved, restorable: d.rec.restorable })) };
 }
+const KEEP_LOCAL = new Set([
+  'devInstall', 'devRules', 'devFilters', 'devAlertsOff', 'devAutoExport',
+  // Session keys, in case storage.session falls back to storage.local:
+  'ownTab', 'menuUsedAt', 'autoTab', 'autoBusyUntil', 'autoQueued', 'compressTab', 'compressUntil', 'devSeen',
+]);
+const CLEAR_LOCAL = [
+  'autoState', 'watchedVods', 'savedCache', 'followedChannels',
+  'devBgLog', 'devAnswers', 'devRuns', 'devMuteWatch', 'devSelections',
+  'devAlerts', 'devAlertsSeen', 'devFaults', 'devLife', 'devArchive',
+  'devSpace', 'devAwake', 'devSnapshots', 'devLastExport', 'devNotes',
+  'devKnown', 'devRecord', 'devAutoLast',
+];
+async function wipeLocal() {
+  clearTimeout(startTimer);
+  startTimer = null;
+  cancelAutoExport();
+  clearDevBuffer();
+  await Promise.all([waitStateIdle(), answersWrite, lifeWrite, cancelWatchSoon(), waitLeaveAloneIdle(), waitMuteWatchIdle()]);
+  clearDevBuffer();
+  const all = await api.storage.local.get(null).catch(() => null);
+  const drop = [...new Set([...CLEAR_LOCAL, ...Object.keys(all || {}).filter((k) => !KEEP_LOCAL.has(k))])];
+  if (drop.length) await api.storage.local.remove(drop);
+  clearDevBuffer();
+}
+async function clearEverything() {
+  try { if (api.alarms && api.alarms.clear) await api.alarms.clear(FAULTS_ALARM); } catch (e) { /* none */ }
+  // First wipe storage.local so open Twitch tabs receive clean settings
+  // (devFaults off, followedLogins empty) before their own logs are cleared.
+  await wipeLocal();
+  const tab = await askTwitchTab({ action: ACTION_DEV, dev: { act: 'clearAll' } }, true);
+  const tabOk = !!(tab && tab.cleared && !tab.error && !tab.noTab && !tab.noAccess && !tab.oldPage);
+  const tabWhy = tabOk ? '' : tab && tab.oldPage ? 'the open Twitch tab still runs older extension code: reload that tab'
+    : tab && tab.noAccess ? 'the extension isn\'t allowed on twitch.tv'
+    : (tab && typeof tab.error === 'string' && tab.error) || 'the Twitch tab didn\'t answer';
+  // Second pass: drop anything logged in the background while reaching the tab.
+  await wipeLocal();
+  try {
+    if (session.remove) await session.remove(['deletedVodCache', 'deletedVodCacheV2']);
+    else await session.set({ deletedVodCache: null, deletedVodCacheV2: null });
+  } catch (e) { /* ignore */ }
+  await refreshBadge();
+  return { ok: tabOk, tabError: tabWhy };
+}
+
 // "Allow again": a VOD auto-save leaves alone.
 api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg || msg.vu !== 'devWanted' || !isDevMode()) return undefined;
@@ -171,12 +219,18 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   preview(msg.all ? 'all' : !!msg.force).then(sendResponse, (e) => sendResponse({ error: String((e && e.message) || e) }));
   return true;
 });
+api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (!msg || msg.vu !== 'devClearAll' || !isDevMode()) return undefined;
+  clearEverything().then(sendResponse, (e) => sendResponse({ ok: false, error: String((e && e.message) || e) }));
+  return true;
+});
 
 const endFaults = () => api.storage.local.set({ devFaults: null });
 api.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local') return;
+  if (changes.devBgLog && (!changes.devBgLog.newValue || !changes.devBgLog.newValue.length)) clearDevBuffer();
   if (changes.devAlerts || changes.devAlertsSeen || changes.devAlertsOff) refreshBadge();
-  if (!changes.devFaults) return;
+  if (!changes.devFaults || changes.devFaults.newValue === undefined) return;
   const f = changes.devFaults.newValue;
   const on = f ? ['busy', 'slow', 'silent', 'full', 'hang'].filter((k) => f[k]) : [];
   devRun({ at: Date.now(), kind: 'failure switches', reason: on.length ? `on: ${on.join(', ')}` : 'off' });

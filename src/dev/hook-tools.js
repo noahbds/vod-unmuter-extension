@@ -13,10 +13,15 @@
 //     (jumps, waits, pauses), for the VOD's page (dev/playback.js).
 //   Live status: what this copy of the hook is doing, when the Dev page asks.
 import { scope } from '../shared/scope.js';
-import { channel, devHooks, devSink, INSTANCE, IS_PAGE, post, realFetch, segments, settings, vodIdsByBase, WHERE } from '../shared/state.js';
-import { headersOf, msSince, trace } from '../shared/logger.js';
+import { BUILD } from '../common/build.js';
+import { channel, devHooks, devSink, INSTANCE, IS_PAGE, known, post, realFetch, segments, settings, vodIdsByBase, WHERE } from '../shared/state.js';
+import { headersOf, logLines, msSince, trace } from '../shared/logger.js';
 import { callStore, storeStatus } from '../storage/client.js';
+import { dropGoneQueue } from '../storage/gone-cache.js';
+import { clearStorageFull } from '../storage/saved-audio.js';
 import { jobs, isCurrent } from '../recovery/recovery-state.js';
+import { requestStats } from '../recovery/request-stats.js';
+import { sendResult } from '../recovery/ui-report.js';
 import { aboutUrl, saveBytes, saveLimited, checkLimiterState } from '../recovery/probe-resolver.js';
 import { WORK_EVENT } from '../common/protocol.js';
 import { fileOf } from './signals.js';
@@ -242,7 +247,7 @@ devSink.flush = () => {
   const now = JSON.stringify([!!settings.dev, settings.devFaults || null]);
   if (now === told) return;
   told = now;
-  callStore('devSetup', [{ on: !!settings.dev, version: settings.version, tab: scope.__vodUnmuterTab || '', own: !!scope.location && scope.location.pathname === '/robots.txt', faults: settings.devFaults || null, hidden: !!(scope.document && scope.document.hidden) }]).catch(() => {});
+  callStore('devSetup', [{ on: !!settings.dev, version: BUILD || settings.version, tab: scope.__vodUnmuterTab || '', own: !!scope.location && scope.location.pathname === '/robots.txt', faults: settings.devFaults || null, hidden: !!(scope.document && scope.document.hidden) }]).catch(() => {});
 };
 
 // ---- live status
@@ -264,6 +269,31 @@ if (IS_PAGE && scope.addEventListener) {
 if (channel) {
   channel.addEventListener('message', (ev) => {
     const m = ev.data;
+    if (m && m.type === 'devClear' && settings.dev) {
+      if (devSink.clear) devSink.clear();
+      lastAnswers.clear();
+      served.clear();
+      logLines.length = 0;
+      requestStats.clear();
+      if (m.all) {
+        dropGoneQueue();
+        clearStorageFull();
+        if (!jobs.some((j) => !j.finished)) known.clear();
+        for (const job of jobs) {
+          job.noSave = true;
+          job.forceSave = false;
+          job.pinned = false;
+          job.behind = 0;
+          job.saved.clear();
+          job.savedBytes = 0;
+          job.savedAt = null;
+          for (const s of job.segs) if (s.source === 'saved') s.source = null;
+          if (job.finished) sendResult(job);
+        }
+        if (IS_PAGE) { try { scope.localStorage.removeItem('vod-unmuter-follows-hash'); } catch (e) { /* ignore */ } }
+      }
+      return;
+    }
     if (m && m.type === 'dev-job?' && settings.dev) { const job = jobParts(m.vod, m.q); if (job) post({ type: 'dev-job', id: m.id, job }); return; }
     if (!m || m.type !== 'dev-status?' || !settings.dev) return;
     post({

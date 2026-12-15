@@ -15,11 +15,11 @@
 //   dev-export.js / dev-import.js   everything as a ZIP, and back
 // What counts as a problem: src/dev/findings.js, the same on both.
 import { $, api, ask } from './shared.js';
-import { devAsk, fromParts, loadLive, readPage, setStats } from './dev-data.js';
+import { askBackground, devAsk, fromParts, loadLive, readPage, setStats } from './dev-data.js';
 import { allTraces } from './dev-gather.js';
 import { exportBox, exportFacts, timeInput, timeOf } from './dev-exportbox.js';
 import { exportsTab } from './dev-exports.js';
-import { forget, keep, listKept, setOpen, zipOf } from './dev-library.js';
+import { clearKept, keep, listKept, setOpen, zipOf } from './dev-library.js';
 import { notesTab } from './dev-notes.js';
 import { palette, paletteItems } from './dev-palette.js';
 import { dragToZoom, pictureButton } from './dev-chart-tools.js';
@@ -306,20 +306,25 @@ $('clear').addEventListener('click', async () => {
   if (!r || r.error) { $('pageError').hidden = false; $('pageError').textContent = 'Only the background\'s part was emptied: the Twitch tab didn\'t answer.'; }
 });
 
-// The page as on the first day. What the user set up (rules, saved searches,
-// alerts and automatic exports on or off) stays, and nothing of the
-// extension itself is touched.
+// Everything as on the first day: all saved audio, VOD and auto-save history,
+// logs, graphs, notes and kept exports go. Settings, auto-save channels, rules,
+// saved searches, and alert / automatic-export switches stay.
 $('clearAll').addEventListener('click', async () => {
-  if (!await confirmBox({ title: 'Clear everything on this page?', text: 'This empties all the logs, and also the VODs\' check history, the graphs over weeks, your notes and the exports kept here. It can\'t be undone: export first if you may need it. Saved audio, the extension\'s settings, and your rules and saved searches stay.', button: 'Clear everything' })) return;
+  if (!await confirmBox({ title: 'Clear everything?', text: 'This removes all saved audio (pinned VODs included), every VOD\'s check and auto-save history, watched progress, all logs, graphs, notes and kept exports, as if the extension had never recorded anything. It can\'t be undone: if Twitch has already deleted the original sound, those VODs will be muted again. Your settings, auto-save channels, rules and saved searches stay.', button: 'Clear everything' })) return;
   $('clearAll').disabled = true;
+  clearTimeout(liveTimer);
+  clearInterval(recordTimer);
+  recording = 0;
+  recordButton();
   const failed = [];
-  await api.storage.local.set({ devBgLog: [], devAnswers: [], devRuns: [], devMuteWatch: {}, devSelections: [], devAlerts: {}, devLife: null, devSnapshots: [], devLastExport: null, devKnown: {}, devRecord: 0, devArchive: {}, devSpace: [], devAwake: [], devNotes: {}, devFaults: null });
-  try { for (const x of await listKept()) await forget(x.id); } catch (e) { failed.push('the kept exports'); }
-  const r = await ask(ACTION_DEVLOG_CLEAR, null, true);
-  if (!r || r.error) failed.push('the log and the traces (the Twitch tab didn\'t answer)');
+  try { await clearKept(); } catch (e) { failed.push('the kept exports'); }
+  const r = await askBackground({ vu: 'devClearAll' });
+  if (!r || r.error) failed.push(`the background's data (${(r && r.error) || 'no answer'})`);
+  else if (!r.ok) failed.push(`twitch.tv's storage: saved audio, check history and the page's logs (${r.tabError || 'the Twitch tab didn\'t answer'})`);
   $('clearAll').disabled = false;
   if (!failed.length) { history.replaceState(null, '', '#overview'); location.reload(); return; }
   await load();
+  if (liveOn()) poll();
   $('pageError').hidden = false;
   $('pageError').textContent = `Not everything was emptied. Still there: ${failed.join(', ')}.`;
 });

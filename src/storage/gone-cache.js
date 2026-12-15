@@ -53,3 +53,8 @@ export async function loadGone(job) {
 }
 
 export const clearGone = (vod) => callStore('clearGone', [vod]).catch(() => {});
+export function dropGoneQueue() {
+  clearTimeout(goneTimer);
+  goneTimer = null;
+  goneQueue.clear();
+}

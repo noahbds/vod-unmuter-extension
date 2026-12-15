@@ -29,9 +29,11 @@ export async function autoExport(kind, why) {
 // (An alarm made again starts its wait again: only when there is none.)
 if (api.alarms.get) Promise.resolve(api.alarms.get(ALARM)).then((a) => { if (!a) api.alarms.create(ALARM, { delayInMinutes: 60, periodInMinutes: DAY_MIN }); }).catch(() => {});
 api.alarms.onAlarm.addListener((a) => { if (a && a.name === ALARM) autoExport('daily', ''); });
+let problemTimer = null;
+export function cancelAutoExport() { clearTimeout(problemTimer); problemTimer = null; }
 api.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local' || !changes.devAlerts) return;
   const before = changes.devAlerts.oldValue || {}, fresh = Object.entries(changes.devAlerts.newValue || {}).filter(([k, a]) => !before[k] && Date.now() - a.at < 5 * 6e4);
   // (A little later: what follows the problem is part of it.)
-  if (fresh.length) setTimeout(() => autoExport('problem', fresh[fresh.length - 1][1].text), SETTLE_MS);
+  if (fresh.length) { clearTimeout(problemTimer); problemTimer = setTimeout(() => { problemTimer = null; autoExport('problem', fresh[fresh.length - 1][1].text); }, SETTLE_MS); }
 });

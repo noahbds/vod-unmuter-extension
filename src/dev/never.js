@@ -10,7 +10,8 @@ export const NEVER = [
   ['empty', 'A part saved without sound', (l, d) => (l.stage === 'save' && /^part \d+ saved/.test(l.text) && (size(d.storedBytes) <= 0 || (d.audio && d.audio.frames === 0)) ? `${d.storedBytes || 0} bytes, ${d.audio ? d.audio.frames : '?'} frames` : '')],
   ['grown', 'Stored bigger than its own sound', (l, d) => (l.stage === 'save' && /^part \d+ saved/.test(l.text) && d.audio && size(d.audio.bytes) > 0 && size(d.storedBytes) > d.audio.bytes * 1.05 + 2000 ? `${d.storedBytes} bytes for ${d.audio.bytes} of sound` : '')],
   ['phantom', 'Restorable, though every file was deleted', (l, d) => (l.stage === 'check' && d.source && !d.savedCopy && !d.confirmedByPlayback && Array.isArray(d.asked) && d.asked.length && d.asked.every((a) => /^deleted/.test(a.answer)) ? `source ${d.source}` : '')],
-  ['count', 'A check whose parts don\'t add up', (l, d) => { const m = l.stage === 'check' && /^check done.*?(\d+)\/(\d+) restorable/.exec(l.text); if (!m || d.deleted === undefined) return ''; const n = size(d.restored) + size(d.deleted) + size(d.unknown) + size(d.skipped); return n !== Number(m[2]) ? `${n} counted, ${m[2]} muted` : ''; }],
+  ['count', 'A check whose parts don\'t add up', (l, d) => { const m = l.stage === 'check' && /^check done.*?(\d+)\/(\d+) restorable/.exec(l.text); if (!m || d.deleted === undefined) return ''; const n = size(d.restored) + size(d.deleted) + size(d.unknown); // (skipped: some of the deleted, not checked one by one)
+    return n !== Number(m[2]) ? `${n} counted, ${m[2]} muted` : size(d.skipped) > size(d.deleted) ? `${d.skipped} skipped, only ${d.deleted} deleted` : ''; }],
   ['more', 'More than there is', (l, d) => { const r = l.stage === 'auto-save' && d.vodId && d.result; return r && r.ok && (size(r.restorable) > size(r.muted) || size(r.saved) > size(r.muted)) ? `${r.saved} saved, ${r.restorable} restorable, of ${r.muted} muted` : ''; }],
   ['silent', 'Played muted, though it was saved', (l, d) => (l.stage === 'play' && d.savedCopy && d.sourceBefore === 'saved' && d.result !== undefined && !d.sourceAfter && !/aborted/.test(l.text) ? String(d.result).slice(0, 120) : '')],
   ['swelled', 'Compression made it bigger', (l, d) => (l.stage === 'compress' && d.changed > 0 && d.freedBytes < 0 ? `${-d.freedBytes} bytes more` : '')],
@@ -24,7 +25,7 @@ export function brokenRules(l) {
 }
 
 // ---- what Twitch changed
-const TAGS = /^#(EXTM3U|EXTINF|ID3-EQUIV-TDTG|EXT-X-(VERSION|TARGETDURATION|MEDIA-SEQUENCE|DISCONTINUITY|DISCONTINUITY-SEQUENCE|PLAYLIST-TYPE|ENDLIST|STREAM-INF|MEDIA|MAP|BYTERANGE|BITRATE|GAP|PROGRAM-DATE-TIME|INDEPENDENT-SEGMENTS|START|SESSION-DATA|TWITCH-ELAPSED-SECS|TWITCH-TOTAL-SECS))(:|$)/;
+const TAGS = /^#(EXTM3U|EXTINF|ID3-EQUIV-TDTG|EXT-X-(VERSION|TARGETDURATION|MEDIA-SEQUENCE|DISCONTINUITY|DISCONTINUITY-SEQUENCE|PLAYLIST-TYPE|ENDLIST|STREAM-INF|MEDIA|MAP|BYTERANGE|BITRATE|GAP|PROGRAM-DATE-TIME|INDEPENDENT-SEGMENTS|START|SESSION-DATA|TWITCH-ELAPSED-SECS|TWITCH-TOTAL-SECS|TWITCH-INFO|TWITCH-DISCONTINUITY))(:|$)/;
 const SESSION = new Set(['ABS', 'CLUSTER', 'MANIFEST-CLUSTER', 'ORIGIN', 'SERVING-ID', 'SUPPRESS', 'USER-COUNTRY', 'USER-IP', 'B', 'C', 'D', 'FUTURE', 'NODE', 'MANIFEST-NODE', 'MANIFEST-NODE-TYPE', 'SERVER-TIME', 'STREAM-TIME', 'REGION', 'TRANSCODESTACK', 'TRANSCODEMODE', 'VIDEO-SESSION-ID', 'BROADCAST-ID', 'com.amazon.ivs.unavailable-media']);
 const QUALITY = /^(chunked|audio_only|\d{3,4}p\d{2,3})$/, NEED = { master: ['#EXT-X-STREAM-INF'], quality: ['#EXTINF', '#EXT-X-TARGETDURATION', '#EXT-X-PLAYLIST-TYPE', '#EXT-X-TWITCH-TOTAL-SECS'] };
 export const knownQuality = (q) => QUALITY.test(q);
