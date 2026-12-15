@@ -32,6 +32,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import zlib from 'node:zlib';
+import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import * as esbuild from 'esbuild';
@@ -171,6 +172,14 @@ function zip(dir, names, outFile) {
 // already hooked worker) sees the flag and stops.
 const guard = (flag, code) => `(() => {\n  'use strict';\n  if (globalThis.${flag}) return;\n  globalThis.${flag} = true;\n${code.trimEnd()}\n})();\n`;
 
+// This build's name, in the page's and the background's code
+// (src/common/build.js): the version and a hash of the sources.
+function buildId() {
+  const hash = createHash('sha256');
+  for (const f of sourceFiles().concat('manifest.json', 'build.mjs').sort()) hash.update(f + '\0').update(fs.readFileSync(path.join(ROOT, f)));
+  return `${JSON.parse(readText('manifest.json')).version}+${hash.digest('hex').slice(0, 8)}`;
+}
+
 async function bundle(entry, define = {}) {
   const result = await esbuild.build({
     absWorkingDir: ROOT,   // metafile paths are relative to it, wherever the build runs from
@@ -185,7 +194,7 @@ async function bundle(entry, define = {}) {
     loader: { '.png': 'dataurl' }, // the extension's logo on its own Twitch tab (ui/work-page.js)
     metafile: true,
     logLevel: 'silent',
-    define,
+    define: { __VU_BUILD__: JSON.stringify(buildId()), ...define },
   });
   const inputs = Object.keys(result.metafile.inputs).map((f) => f.split(path.sep).join('/'));
   return { code: result.outputFiles[0].text, inputs };
@@ -214,7 +223,7 @@ export async function buildBundles() {
     out[rel] = b.code;
     inputs[rel] = b.inputs;
   }
-  return { ...out, workerCode, inputs };
+  return { ...out, workerCode, inputs, build: buildId() };
 }
 
 // Every module under src/ must end up in a bundle (a file nothing imports is
@@ -269,7 +278,7 @@ function checkSyntax(files, bundles) {
 // ---------------------------------------------------------------- build
 async function main() {
   const base = checkSources();
-  const { workerCode, inputs, ...bundles } = await buildBundles();
+  const { workerCode, inputs, build, ...bundles } = await buildBundles();
   checkAllBundled(inputs);
   checkSyntax(sourceFiles().filter((f) => !isModule(f)).concat(Object.keys(bundles)), bundles);
   for (const [rel, from] of Object.entries(VENDOR)) {
@@ -280,6 +289,7 @@ async function main() {
   await sandboxCheck(bundles[HOOK]);
   await uiSandboxCheck(bundles[UI]);
   const kb = (code) => (code.length / 1024).toFixed(0) + ' KB';
+  console.log(`build    ${build}`);
   console.log(`hook     ${HOOK} from ${inputs.page.length} modules (${kb(bundles[HOOK])}, of which the player worker's copy ${kb(workerCode)}): checked (page + worker sandbox)`);
   console.log(`ui       ${UI} from ${inputs.ui.length} modules (${kb(bundles[UI])}): checked (page sandbox)`);
 

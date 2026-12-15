@@ -3,6 +3,7 @@
 
 import { clock, h, mb, span, speakerIcon } from './dom.js';
 import { ui } from './state.js';
+import { PAGE_DELETED, postToBridge } from '../common/protocol.js';
 import { diagButton } from './diagnostics.js';
 import { checkingText, mainReason, QUALITY_LABEL, REASON_SHORT, REPO, verdictBox, viaText } from './explanations.js';
 
@@ -229,6 +230,8 @@ function savedSection() {
   const send = (type, extra) => (e) => {
     e.stopPropagation();
     if (ui.channel) ui.channel.postMessage(Object.assign({ type, vodKey: state.vodKey }, extra || {}));
+    // Auto-save leaves it alone once deleted, until you ask for it again.
+    if (ui.vodId && (type === 'deleteSaved' || type === 'saveNow')) postToBridge(window, PAGE_DELETED, { vodId: ui.vodId, undo: type === 'saveNow' });
   };
   const link = (label, type, extra) => h('button', { class: 'vu-link', onclick: send(type, extra) }, label);
   let body;

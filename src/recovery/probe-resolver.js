@@ -194,9 +194,19 @@ export function probe(url, urgent) {
 export const allDirs = (job) => renditions.get(job.vodBase) || FALLBACK_DIRS;
 // Other qualities to borrow sound from, best first. Measured: audio_only,
 // 480p and up all carry the same sound as Source (identical bytes), and
-// audio_only is by far the smallest download; 360p and 160p have much
-// lower-bitrate sound (~67 and ~50 kbps), so they come last.
-export const donorDirs = (job) => saveDirs(job).filter((d) => d !== job.dir);
+// audio_only is by far the smallest download; 360p has much lower-bitrate
+// sound (~67 kbps), so it comes last. 160p is left out: it was only asked
+// once every other file was gone, and was gone too, 872 times out of 872
+// (69 VODs, 2026-12-12).
+const NEVER_LEFT = /^160p/;
+// Once Source has lost a part, 480p never had it either: 0 of 865 (the same
+// VODs) and 0 of 164 (32 other VODs), where 720p, 360p, audio_only and 1080p
+// each had some. So it isn't asked after Source. It stays for saving, and for
+// borrowing when you watch another quality: a 480p file is ~2 MB, Source ~10.
+const NOT_AFTER_SOURCE = /^480p/;
+export const donorDirs = (job) => saveDirs(job).filter((d) => d !== job.dir && !(job.dir === 'chunked' && NOT_AFTER_SOURCE.test(d)));
+// The qualities a check asks, as the panel lists them.
+export const checkedDirs = (job) => { const others = donorDirs(job); return allDirs(job).filter((d) => d === job.dir || others.includes(d)); };
 // Other qualities: only the original file name. Twitch's "-unmuted"
 // backup does exist in other qualities (seen in 360p30), but asking it of
 // every quality would double the check's requests; saving tries it in the
@@ -404,7 +414,8 @@ export function describeTried(job, tried) {
 // full-quality sound (see donorDirs).
 export function saveDirs(job) {
   const height = (d) => (d === 'chunked' ? 1e4 : parseInt(d, 10) || 0);
-  const dirs = allDirs(job).filter((d) => d !== 'audio_only');
+  // (160p only when it's the one being watched: see NEVER_LEFT.)
+  const dirs = allDirs(job).filter((d) => d !== 'audio_only' && (d === job.dir || !NEVER_LEFT.test(d)));
   const good = dirs.filter((d) => height(d) >= 480).sort((a, b) => height(a) - height(b));
   const low = dirs.filter((d) => height(d) < 480).sort((a, b) => height(b) - height(a));
   return ['audio_only', ...good, ...low];

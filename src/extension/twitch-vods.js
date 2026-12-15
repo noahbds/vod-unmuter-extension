@@ -1,6 +1,7 @@
 // Background: which VODs of the auto-save channels may still have originals
 // to save (Twitch's API).
 import { gql as twitchGql } from '../common/twitch.js';
+import { leaveAlone } from './leave-alone.js';
 import { hoursAgo, log } from './state.js';
 
 // How far back. Twitch often deletes muted parts' originals within a day or
@@ -8,7 +9,8 @@ import { hoursAgo, log } from './state.js';
 // "How long Twitch keeps the original audio"). So VODs up to a week
 // old are checked once (a VOD with nothing left costs a sample of 24 parts:
 // scan-scheduler.js), at most LATE_PER_RUN of them per run (the others wait
-// for later runs), so a first run doesn't check dozens at once.
+// for later runs), so a first run doesn't check dozens at once. The menu's
+// "Check now" button (`force` 'all') takes them all.
 const WINDOW_HOURS = 7 * 24;
 const LATE_AFTER_HOURS = 36;
 const LATE_PER_RUN = 2;
@@ -93,7 +95,8 @@ const GQL_BATCH = 15;
 // copy of the saved list): a VOD whose restorable parts are all saved, checked
 // after its stream ended, needs no new check, even if auto-save never saw it
 // (saved while watching) or forgot it.
-export async function findWork(channels, state, force, saved = new Map()) {
+// `watched`: what you played of each VOD (leave-alone.js).
+export async function findWork(channels, state, force, saved = new Map(), watched = {}) {
   const now = Date.now();
   const work = [];
   // Channels with nothing to do get one summary line, not one line each
@@ -136,7 +139,14 @@ export async function findWork(channels, state, force, saved = new Map()) {
         const what = `VOD ${v.id} (${live ? 'still live' : 'ended ' + hoursAgo(endedAt)})`;
         if (!live && now - endedAt > WINDOW_HOURS * 36e5) continue;
         const rec = state.vods[v.id] || (state.vods[v.id] = { channel: login, createdAt: v.createdAt });
-        Object.assign(rec, { channel: login, createdAt: v.createdAt, title: v.title, live, endedAt: live ? null : endedAt });
+        Object.assign(rec, { channel: login, createdAt: v.createdAt, title: v.title, live, endedAt: live ? null : endedAt, length: v.lengthSeconds });
+        // Yours to decide, so even for "Check now" and whatever Twitch mutes later.
+        rec.skip = leaveAlone(v.id, { deleted: state.deleted, watched, live, length: v.lengthSeconds }) || null;
+        if (rec.skip) {
+          Object.assign(rec, { done: true, error: null });
+          notes.push(`${what}: done (${rec.skip === 'deleted' ? 'you deleted its saved audio' : 'you watched it whole'}: left alone)`);
+          continue;
+        }
         const mutedSeconds = mutedSecondsOf(v);
         const s = saved.get(String(v.id));
         if (!rec.done && !live && s && s.restorable > 0 && s.segments >= s.restorable && s.checkedAt > endedAt && !(mutedSeconds > partsSeconds(s.muted || s.restorable))) {
@@ -176,7 +186,7 @@ export async function findWork(channels, state, force, saved = new Map()) {
   }
   let lateTaken = 0;
   for (const c of candidates.sort(saveFirst)) {
-    if (c.late && lateTaken >= LATE_PER_RUN) { c.note(`${c.what}: older than ${LATE_AFTER_HOURS} h, checked in a later run (${LATE_PER_RUN} such VODs per run)`); continue; }
+    if (c.late && force !== 'all' && lateTaken >= LATE_PER_RUN) { c.note(`${c.what}: older than ${LATE_AFTER_HOURS} h, checked in a later run (${LATE_PER_RUN} such VODs per run)`); continue; }
     if (c.late) lateTaken++;
     c.note(`${c.what}: to save${c.late ? ' (older VOD: Twitch may have kept "-unmuted" backups)' : c.lasting === 'short' || c.lasting === 'none' ? ' (first: this channel\'s sound goes fast)' : ''}`);
     c.rec.runMutedSeconds = c.mutedSeconds; // what this run is sent for (results.js)

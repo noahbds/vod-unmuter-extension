@@ -31,7 +31,8 @@ export const watchListeners = [];
 const emit = (e) => { for (const fn of watchListeners) try { fn(e); } catch (err) { /* a listener's problem */ } };
 
 // Done ones too: Twitch can mute more of them later.
-const watched = (rec, now) => (rec.live && !rec.done) || (rec.endedAt && now - rec.endedAt < WATCH_HOURS * 36e5);
+// (Not those auto-save leaves alone: leave-alone.js.)
+const watched = (rec, now) => !rec.skip && ((rec.live && !rec.done) || (rec.endedAt && now - rec.endedAt < WATCH_HOURS * 36e5));
 const name = (rec, id) => `${rec.channel || 'a channel'}'s VOD ${id}`;
 const minutes = (ms) => `${Math.max(0, Math.round(ms / 6e4))} min`;
 

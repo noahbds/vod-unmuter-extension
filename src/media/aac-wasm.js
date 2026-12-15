@@ -17,6 +17,7 @@
 // raw AAC: each gets its 7-byte ADTS header here.
 import { log } from '../store/log.js';
 import { wrapAdts } from './adts-muxer.js';
+import { unlessStuck } from './stuck.js';
 
 const IDLE_MS = 30000; // the worker (and its memory) goes after this long unused
 
@@ -65,7 +66,7 @@ const stop = () => pool.forEach(stopOne);
 async function start() {
   const w = await makeWorker(encoderUrl);
   const waiting = new Map();
-  let next = 0, broken = null;
+  let next = 0, broken = null, answers = 0;
   const fail = (e) => {
     broken = e;
     for (const p of waiting.values()) p.reject(e);
@@ -74,6 +75,7 @@ async function start() {
   const onMessage = (d) => {
     const p = d && waiting.get(d.id);
     if (!p) return;
+    answers++;
     waiting.delete(d.id);
     if (d.success) p.resolve(d.data);
     else p.reject(d.error instanceof Error ? d.error : new Error(String((d.error && d.error.message) || d.error)));
@@ -91,6 +93,8 @@ async function start() {
   let tail = Promise.resolve();
   return {
     call,
+    answers: () => answers,
+    broken: () => !!broken,
     ctxs: new Map(), // "rate|channels|bitrate" -> Promise of { ctx, frameSize }
     // One encode at a time: a ctx holds one stream.
     queue(fn) {
@@ -117,46 +121,67 @@ function encoder(slot) {
 
 // chans: one Float32Array per channel. Returns the ADTS frames, the
 // encoder's start-up frames included (aac-encode.js cuts them, as with
-// WebCodecs).
+// WebCodecs). An encoder that crashed or stopped answering is replaced, and
+// the part encoded once more with the new one.
 export async function wasmEncodePcm(chans, info, kbps) {
+  try { return await encodeOnce(chans, info, kbps); } catch (e) {
+    if (!e || !e.replaced) throw e;
+    log('info', `${e.message}: started again`);
+    return encodeOnce(chans, info, kbps);
+  }
+}
+
+async function encodeOnce(chans, info, kbps) {
   const slot = pool.reduce((best, s) => (s.busy < best.busy ? s : best));
   slot.busy++;
+  let mine = null, enc = null;
   try {
-    const enc = await encoder(slot);
-    return await enc.queue(async () => {
-      const key = info.sampleRate + '|' + info.channels + '|' + kbps;
-      if (!enc.ctxs.has(key)) {
-        const p = enc.call({ type: 'init', data: { numberOfChannels: info.channels, sampleRate: info.sampleRate, bitrate: kbps * 1000 } });
-        enc.ctxs.set(key, p);
-        p.catch(() => enc.ctxs.delete(key));
-      }
-      const { ctx, frameSize } = await enc.ctxs.get(key);
-      const n = chans[0].length, C = info.channels;
-      const sent = [];
-      for (let off = 0; off < n; off += frameSize) {
-        const buf = new Float32Array(frameSize * C); // the last one padded with silence
-        const m = Math.min(frameSize, n - off);
-        for (let c = 0; c < C; c++) {
-          const ch = chans[c];
-          for (let i = 0; i < m; i++) buf[i * C + c] = ch[off + i];
-        }
-        sent.push(enc.call({ type: 'encode', data: { ctx, audioData: buf.buffer, timestamp: off } }, [buf.buffer]));
-      }
-      const results = await Promise.all(sent);
-      results.push(await enc.call({ type: 'flush', data: { ctx } }));
-      const frames = [];
-      for (const r of results) {
-        for (const p of r.packets) {
-          const f = wrapAdts(new Uint8Array(p.encodedData), info.sampleRate, C);
-          if (f) frames.push(f);
-        }
-      }
-      return frames;
-    });
+    mine = encoder(slot);
+    // (Waiting behind another part: that one's answers count too.)
+    return await unlessStuck(mine.then((x) => { enc = x; return encodeWith(x, chans, info, kbps); }), 'the AAC encoder', () => (enc ? enc.answers() + 1 : 0));
+  } catch (e) {
+    if (e && (e.stuck || (enc && enc.broken()))) {
+      if (slot.running === mine) stopOne(slot);
+      e.replaced = true;
+    }
+    throw e;
   } finally {
     slot.busy--;
     clearTimeout(slot.idleTimer);
     if (!slot.busy) slot.idleTimer = setTimeout(() => stopOne(slot), IDLE_MS);
     if (slot.idleTimer && slot.idleTimer.unref) slot.idleTimer.unref(); // Node (tests): doesn't keep it running
   }
+}
+
+function encodeWith(enc, chans, info, kbps) {
+  return enc.queue(async () => {
+    const key = info.sampleRate + '|' + info.channels + '|' + kbps;
+    if (!enc.ctxs.has(key)) {
+      const p = enc.call({ type: 'init', data: { numberOfChannels: info.channels, sampleRate: info.sampleRate, bitrate: kbps * 1000 } });
+      enc.ctxs.set(key, p);
+      p.catch(() => enc.ctxs.delete(key));
+    }
+    const { ctx, frameSize } = await enc.ctxs.get(key);
+    const n = chans[0].length, C = info.channels;
+    const sent = [];
+    for (let off = 0; off < n; off += frameSize) {
+      const buf = new Float32Array(frameSize * C); // the last one padded with silence
+      const m = Math.min(frameSize, n - off);
+      for (let c = 0; c < C; c++) {
+        const ch = chans[c];
+        for (let i = 0; i < m; i++) buf[i * C + c] = ch[off + i];
+      }
+      sent.push(enc.call({ type: 'encode', data: { ctx, audioData: buf.buffer, timestamp: off } }, [buf.buffer]));
+    }
+    const results = await Promise.all(sent);
+    results.push(await enc.call({ type: 'flush', data: { ctx } }));
+    const frames = [];
+    for (const r of results) {
+      for (const p of r.packets) {
+        const f = wrapAdts(new Uint8Array(p.encodedData), info.sampleRate, C);
+        if (f) frames.push(f);
+      }
+    }
+    return frames;
+  });
 }

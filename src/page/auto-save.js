@@ -189,7 +189,7 @@ async function autoSave(vodId, meta) {
     out.vodKey = job.vodKey;
     out.mutedSeconds = job.segs.reduce((sum, s) => sum + s.duration, 0);
     // Parts saved so far, for our own tab's page (ui/work-page.js).
-    let compressing = false;
+    let compressing = false; // or how far it is: { done, total, … } (compressPending)
     const progress = () => {
       try {
         scope.dispatchEvent(new CustomEvent(WORK_EVENT, { detail: {
@@ -206,7 +206,7 @@ async function autoSave(vodId, meta) {
       const compressNow = async (also) => {
         compressing = true;
         progress();
-        const freed = await compressPending({ also });
+        const freed = await compressPending({ also, onProgress: (p) => { compressing = p; } });
         compressing = false;
         return freed;
       };
