@@ -155,7 +155,7 @@ async function compressOne(vod, kbps, lanes, onProgress) {
       } catch (e) {
         count.failed++;
         log('warn', `compressing part ${num} of VOD ${vod} to AAC ${kbps} kbps failed, it stays lossless`, e);
-        if (e && (e.stuck || e.replaced) && watchers.trouble) watchers.trouble({ kind: 'failed', vod, num, why: e.message });
+        if (e && (e.stuck || e.replaced) && watchers.trouble) watchers.trouble(Object.assign({ kind: 'failed', vod, num, why: e.message }, e.input ? { input: e.input } : {}));
         if (e && e.stuck && ++stuckNow >= STUCK_IN_A_ROW && !gaveUp) {
           gaveUp = true;
           if (watchers.trouble) watchers.trouble({ kind: 'gaveUp', vod, num, why: `${stuckNow} parts in a row got stuck`, left: parts.size - done });
@@ -187,6 +187,7 @@ async function compressOne(vod, kbps, lanes, onProgress) {
       await compressStretch(nums, n + 1);
       timings.push({ from: nums[0], to: nums[nums.length - 1], parts: nums.length, ms: Date.now() - t0, lane: n + 1 });
     }
+    compressAt.delete(n + 1); // nothing left for this lane: it isn't still at its last step (it waits for the others)
   };
   await Promise.all(Array.from({ length: atOnce }, lane));
   if (info) { at(1, null, 'counting what is stored'); info = (await vodTotals(vod)) || info; }

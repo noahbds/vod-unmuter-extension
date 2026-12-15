@@ -65,7 +65,7 @@ export function fold(s, l) {
   if (l.stage === 'conflict') { push(s, 'conflicts', { t: l.t, what: d.what, when: d.when, where: d.where || l.where, code: d.code, tab: l.tab }); return s; }
   if (l.stage === 'storage' && d.removed) { push(s, 'removed', { t: l.t, why: d.why, reason: d.reason, parts: d.parts, bytes: d.bytes, vods: (d.vods || []).map((v) => v.vod).slice(0, 20) }); return s; }
   if (l.stage === 'sound') { push(s, 'sounds', { t: l.t, tested: (d.sample || []).length, sample: d.sample, unreadable: d.unreadable, silent: d.silent, gaps: d.gaps, holes: d.holes, joins: d.joins }); return s; }
-  if (l.stage === 'compress' && d.trouble) { push(s, 'restarts', { t: l.t, kind: d.trouble, num: d.num ?? l.seg, why: d.why, again: d.again, ranMs: d.ranMs, parts: d.parts, unanswered: d.unanswered, hidden: d.hidden, left: d.left, tab: l.tab }); return s; }
+  if (l.stage === 'compress' && d.trouble) { push(s, 'restarts', { t: l.t, kind: d.trouble, num: d.num ?? l.seg, why: d.why, again: d.again, ranMs: d.ranMs, parts: d.parts, unanswered: d.unanswered, hidden: d.hidden, left: d.left, input: d.input, tab: l.tab }); return s; }
   if (d.playerError) push(s, 'playerErrors', { t: l.t, seg: l.seg, atSec: d.atSec, message: d.message, how: d.how, quality: d.quality, container: d.container });
   if (l.stage === 'request' && d.kind && d.status !== undefined) foldRequest(s, l, d);
   else if (l.stage === 'request' && /no answer after/.test(l.text) && !l.fault) s.unknown++;

@@ -72,8 +72,17 @@ setTimeout(archiveSoon, 2000); // (what was there before this version)
 // ---- messages to the Twitch tabs
 const LATE_MS = 5000;
 const SLOW_BY_DESIGN = /diag|autocompress|compress|follows|autosave/i;
+// Tabs closed lately (tabId -> when): one closed while a message was on its
+// way can't answer it, and that's not the tab's fault (e.g. our own tab,
+// closed once nothing needs it, just as the Dev page asks it something).
+const closed = new Map();
+api.tabs.onRemoved.addListener((tabId) => {
+  closed.set(tabId, Date.now());
+  for (const [id, at] of closed) if (Date.now() - at > 5 * 6e4) closed.delete(id);
+});
 sendHooks.sent = (tabId, message, reply, ms) => {
   if (!isDevMode()) return;
+  if (!reply && closed.has(tabId) && closed.get(tabId) >= Date.now() - ms) return;
   const what = [message && message.vu, message && message.action, message && message.dev && message.dev.act].filter(Boolean).join(' ');
   const error = reply && reply.error && reply.error !== 'unavailable' ? String(reply.error).slice(0, 200) : undefined;
   // The Dev page's own questions (its tools, its reading of the log): only

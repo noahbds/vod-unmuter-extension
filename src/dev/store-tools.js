@@ -89,7 +89,7 @@ watchers.trouble = (x) => {
   }
   const line = { t: Date.now(), where: 'storage', tab: setup.tab, ver: setup.version, level: 'trace', stage: 'compress', text: '', data: Object.assign({}, x, { trouble: x.kind, vod, num, hidden: setup.hidden, silentFor: x.silent ? limits.lookMs * limits.looks : undefined }) };
   delete line.data.kind;
-  line.text = x.kind === 'restart' ? `encoder started again${x.again ? ' (second time for this part)' : ''}: ${x.why}${x.ranMs >= 0 ? `, after ${span(x.ranMs)} and ${x.parts} part(s)` : ''}` : x.kind === 'failed' ? `part ${num} left lossless: ${x.why}` : `compressing given up until the next run: ${x.why}`;
+  line.text = x.kind === 'restart' ? `encoder started again${x.again ? ' (second time for this part)' : ''}: ${x.why}${x.ranMs >= 0 ? `, after ${span(x.ranMs)} and ${x.parts} part(s)` : ''}` : x.kind === 'failed' ? `part ${num} left lossless: ${x.why}${x.input ? ` (its sound: ${x.input.bad} unusable sample(s), ${x.input.clamped} out of range, peak ${x.input.peak})` : ''}` : `compressing given up until the next run: ${x.why}`;
   if (vod) line.vod = vod;
   if (typeof num === 'number') line.seg = num;
   devLogAdd([line]).catch(() => {});

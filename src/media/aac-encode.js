@@ -134,6 +134,25 @@ export async function encoderDelay(info, kbps) {
 // overlap cleanly with the previous segment's last frame. Two more frames
 // of lead keep those out of what's kept (FFmpeg's encoder, delay 1024: a
 // dropout of ~10 ms at each join without them; Chrome's: no difference).
+// Samples an encoder can't take (NaN, ±Infinity from a bad decode, or far
+// out of range) can make it loop for ever: made silent, or clamped. Returns
+// what was found: { samples, bad, clamped, peak }.
+const CLAMP = 16; // (decoded audio stays around ±1)
+export function cleanPcm(chans) {
+  let bad = 0, clamped = 0, peak = 0, samples = 0;
+  for (const ch of chans) {
+    samples += ch.length;
+    for (let i = 0; i < ch.length; i++) {
+      const v = ch[i];
+      if (v !== v || v === Infinity || v === -Infinity) { ch[i] = 0; bad++; continue; }
+      const a = v < 0 ? -v : v;
+      if (a > peak) peak = a;
+      if (a > CLAMP) { ch[i] = v < 0 ? -1 : 1; clamped++; }
+    }
+  }
+  return { samples, bad, clamped, peak: Math.round(peak * 1000) / 1000 };
+}
+
 export async function reencode(prevTail, cur, info, kbps, delay, frameCount, nextHead = null) {
   const K = Math.ceil(delay / 1024) + 3;
   const lead = 1024 * K - delay; // samples placed before the segment start
@@ -147,7 +166,12 @@ export async function reencode(prevTail, cur, info, kbps, delay, frameCount, nex
     if (after) x.set(nextHead[c], lead + n);
     return x;
   });
-  const frames = await encodePcm(input, info, kbps);
+  const seen = cleanPcm(input);
+  let frames;
+  try { frames = await encodePcm(input, info, kbps); } catch (e) {
+    if (e && typeof e === 'object') e.input = seen; // (what the encoder was given, for the logs)
+    throw e;
+  }
   const keep = frames.slice(K, K + frameCount); // output frame K starts exactly at the segment start
   return keep.length >= frameCount - 2 ? concat(keep) : null;
 }
