@@ -2,10 +2,25 @@
 // its numbers in data-tip (dev-ui.js shows it), and every chart a table near it.
 import { el, hms } from './dev-ui.js';
 
-const NS = 'http://www.w3.org/2000/svg';
-const svg = (tag, attrs, ...kids) => { const e = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs || {})) if (v !== null && v !== undefined) e.setAttribute(k, v); e.append(...kids.flat().filter(Boolean)); return e; };
 const STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 14400, 21600, 43200, 86400, 172800].map((s) => s * 1000);
 const stepFor = (total, most) => STEPS.find((s) => total / s <= most) || total;
+
+// A time since the start, said with its unit (an axis of "1:30" reads as
+// hours as easily as minutes): 0, 30 s, 1 min, 1 min 30 s, 2 h 15 min.
+export function since(ms) {
+  const s = Math.round(ms / 1000);
+  if (!s) return '0';
+  if (s < 60) return `${s} s`;
+  const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, r = s % 60;
+  if (h) return m ? `${h} h ${m} min` : `${h} h`;
+  return r ? `${m} min ${r} s` : `${m} min`;
+}
+// Round times since 0 for an axis up to `total`: [[t, text]].
+export function sinceTicks(total, most = 8) {
+  const out = [];
+  for (let t = 0, step = stepFor(Math.max(1, total), most); t <= total; t += step) out.push([t, since(t)]);
+  return out;
+}
 
 // Rows of bars over one time axis. rows: [{ label, bars: [{ cls, from, to,
 // tip, onclick, text }] }]. `clock`: the axis says the time of day, else the
@@ -17,7 +32,7 @@ export function lanes(rows, { from, to, clock = false, place = false, marks = []
     const off = new Date(from).getTimezoneOffset() * 6e4; // (round times of day here, not in UTC)
     for (let t = Math.ceil((from - off) / step) * step + off; t < to; t += step) ticks.push([x(t), step >= 864e5 || new Date(t).getHours() + new Date(t).getMinutes() + new Date(t).getSeconds() === 0 ? new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: step < 6e4 ? '2-digit' : undefined, hour12: false })]);
   } else if (place) for (let t = Math.ceil(from / step) * step; t < to; t += step) ticks.push([x(t), hms(t)]);
-  else for (let t = 0; t <= total; t += step) ticks.push([(100 * t) / total, t ? hms(t) : '0']);
+  else for (let t = 0; t <= total; t += step) ticks.push([(100 * t) / total, since(t)]);
   const line = ([p]) => el('i', { class: 'gridline', style: `left:${p}%` });
   return el('div', { class: 'lanes' }, rows.map((r) => [
     el('div', { class: 'lane-label' }, r.label),
@@ -27,25 +42,19 @@ export function lanes(rows, { from, to, clock = false, place = false, marks = []
   el('div'), el('div', { class: 'lane-ticks' }, ticks.filter(([p]) => p < 97).map(([p, t]) => el('span', { style: `left:${p}%` }, t))));
 }
 
-// Filled steps, stacked: how many at once. series: [{ cls, name, values }].
-export function area(series, { from, step, most, label }) {
-  const n = series.length ? series[0].values.length : 0, W = 1000, H = 90;
-  const base = new Array(n).fill(0);
-  const shapes = series.map((s) => {
-    const top = s.values.map((v, i) => base[i] + v);
-    const y = (v) => H - (H * v) / Math.max(1, most);
-    let d = `M0 ${y(base[0] || 0)}`;
-    for (let i = 0; i < n; i++) d += `V${y(top[i])}H${((i + 1) * W) / n}`;
-    for (let i = n - 1; i >= 0; i--) d += `V${y(base[i])}H${(i * W) / n}`;
-    top.forEach((v, i) => { base[i] = v; });
-    return svg('path', { d: `${d}Z`, class: `fill ${s.cls}` });
-  });
-  const hits = Array.from({ length: n }, (_, i) => el('i', { style: `left:${(100 * i) / n}%;width:${100 / n}%`, 'data-tip': `${hms(i * step)}: ${series.map((s) => `${s.values[i]} ${s.name.toLowerCase()}`).join(', ')}` }));
-  const t = stepFor(n * step, 8), ticks = [];
-  for (let x = 0; x < n * step; x += t) ticks.push([(100 * x) / (n * step), x ? hms(x) : '0']);
-  return el('div', { class: 'lanes' }, el('div', { class: 'lane-label' }, label, el('span', { class: 'muted' }, `at most ${most}`)),
-    el('div', { class: 'area' }, svg('svg', { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none', 'aria-hidden': 'true' }, shapes), hits),
-    el('div'), el('div', { class: 'lane-ticks' }, ticks.filter(([p]) => p < 97).map(([p, x]) => el('span', { style: `left:${p}%` }, x))));
+// Bars from zero, one a row, each cut into its parts on one time scale (a
+// VOD's time: opening, checking, saving). rows: [{ label, sub (muted, after
+// the label), parts: [{ cls, ms, tip }], value (at the right), onclick, cls
+// ('group': rows that add up several) }]. The axis says the time since 0.
+export function ranked(rows, { most, label }) {
+  const total = Math.max(1, most), at = (t) => (100 * t) / total, ticks = sinceTicks(total, 6);
+  return el('div', { class: 'ranked', role: 'group', 'aria-label': label }, rows.map((r) => [
+    el('div', { class: `lane-label${r.cls ? ` ${r.cls}` : ''}` }, r.label, r.sub ? el('span', { class: 'sub' }, r.sub) : null),
+    el('div', { class: `rk-track${r.cls ? ` ${r.cls}` : ''}` }, ticks.slice(1).map(([t]) => el('i', { class: 'gridline', style: `left:${at(t)}%` })),
+      el(r.onclick ? 'button' : 'div', { type: r.onclick ? 'button' : null, class: 'rk-bar', onclick: r.onclick || null, 'aria-label': r.onclick ? r.parts.map((x) => x.tip).join('; ') : null },
+        r.parts.filter((x) => x.ms > 0).map((x) => el('i', { class: `rk-seg ${x.cls}`, style: `width:${at(x.ms).toFixed(3)}%`, 'data-tip': x.tip })))),
+    el('div', { class: 'rk-value' }, r.value || '')]),
+  el('div'), el('div', { class: 'lane-ticks' }, ticks.filter(([t]) => at(t) < 95).map(([t, v]) => el('span', { class: t ? 'mid' : null, style: `left:${at(t)}%` }, v))), el('div'));
 }
 
 // One measure over days or versions: columns from zero, the last one named.

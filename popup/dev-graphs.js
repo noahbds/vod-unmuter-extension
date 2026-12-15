@@ -38,9 +38,9 @@ export function markersOf(d, from, to) {
 }
 
 // Lines over one axis, one scale. series: [{ cls, name, points: [{ x, y, tip,
-// onclick }], step (holds its value until the next point), dots (default: up
-// to 60 points) }]; x: { from, to, ticks: [[x, text]] }; y: { most, fmt,
-// limit: { at, text } }; marks: markersOf; extra: dots without a line.
+// onclick, label (written next to its dot) }], step (holds its value until the
+// next point), dots (default: up to 60 points) }]; x: { from, to, ticks: [[x, text]] }; y: { most, fmt,
+// limit: { at, text } }; marks: markersOf (`text`: written on it); extra: dots without a line.
 export function lineChart(series, { x, y, marks = [], height = 140, label, extra }) {
   const W = 1000, from = x.from, total = Math.max(1e-9, x.to - x.from), most = Math.max(1e-9, y.most);
   const px = (v) => (100 * (v - from)) / total, py = (v) => 100 - (100 * Math.min(v, most)) / most;
@@ -49,10 +49,10 @@ export function lineChart(series, { x, y, marks = [], height = 140, label, extra
     s.points.forEach((p, i) => { if (p.y === null) return; const X = (px(p.x) * W) / 100, Y = (py(p.y) * height) / 100; d += !d || s.points[i - 1].y === null ? `M${X} ${Y}` : s.step ? `H${X}V${Y}` : `L${X} ${Y}`; });
     return svg('path', { d, class: `line ${s.cls}`, 'vector-effect': 'non-scaling-stroke' });
   });
-  const dots = series.concat(extra || []).flatMap((s) => (s.dots ?? s.points.length <= 60 ? s.points : s.points.filter((p) => p.onclick || p.mark)).filter((p) => p.y !== null).map((p) => el(p.onclick ? 'button' : 'i', { type: p.onclick ? 'button' : null, class: `pt ${p.cls || s.cls}`, style: `left:${px(p.x).toFixed(3)}%;top:${py(p.y).toFixed(2)}%`, 'data-tip': p.tip, 'aria-label': p.onclick ? p.tip : null, onclick: p.onclick || null })));
+  const dots = series.concat(extra || []).flatMap((s) => (s.dots ?? s.points.length <= 60 ? s.points : s.points.filter((p) => p.onclick || p.mark)).filter((p) => p.y !== null).map((p) => el(p.onclick ? 'button' : 'i', { type: p.onclick ? 'button' : null, class: `pt ${p.cls || s.cls}`, style: `left:${px(p.x).toFixed(3)}%;top:${py(p.y).toFixed(2)}%`, 'data-tip': p.tip, 'aria-label': p.onclick ? p.tip : null, onclick: p.onclick || null }, p.label ? el('span', { class: `pt-label${px(p.x) > 70 ? ' left' : ''}` }, p.label) : null)));
   const plot = el('div', { class: 'plot', style: `height:${height}px`, role: 'img', 'aria-label': label, 'data-from': x.time ? x.from : null, 'data-to': x.time ? x.to : null },
     numberTicks(most).map((v) => el('i', { class: 'hline', style: `top:${py(v)}%` })),
-    marks.map((m) => el('i', { class: `event ${m.kind}`, style: `left:${Math.max(0, px(m.from))}%;width:${m.to > m.from ? `${Math.min(100, px(m.to)) - Math.max(0, px(m.from))}%` : '7px'}`, 'data-tip': m.tip })),
+    marks.map((m) => el('i', { class: `event ${m.kind}`, style: `left:${Math.max(0, px(m.from))}%;width:${m.to > m.from ? `${Math.min(100, px(m.to)) - Math.max(0, px(m.from))}%` : '7px'}`, 'data-tip': m.tip }, m.text ? el('span', null, m.text) : null)),
     y.limit && y.limit.at <= most ? el('i', { class: 'hline limit', style: `top:${py(y.limit.at)}%`, 'data-tip': y.limit.text }) : null,
     svg('svg', { viewBox: `0 0 ${W} ${height}`, preserveAspectRatio: 'none', 'aria-hidden': 'true' }, paths), el('i', { class: 'cross', hidden: '' }), dots);
   crosshair(plot, series, (f) => from + f * total);
