@@ -69,7 +69,10 @@ export async function loadRecord(vod, num) {
 // record with its totals, undefined when it was already saved (and not
 // `replace`), or { quotaExceeded } when storage is full. `notify` false:
 // the caller tells the other tabs once it's done with a batch (savedChanged).
-export async function putRecord(vod, num, rec, replace, notify = true) {
+// `totals`: false to leave out the VOD's segments and bytes (they read every
+// part entry of the VOD: compression, which writes each part in turn, asks
+// vodTotals once at the end instead).
+export async function putRecord(vod, num, rec, replace, notify = true, totals = true) {
   const bytes = recBytes(rec);
   const key = vod + '|' + num;
   try {
@@ -85,6 +88,7 @@ export async function putRecord(vod, num, rec, replace, notify = true) {
         v.onsuccess = () => {
           const info = v.result || newVod(vod);
           if (!v.result) vods.put(info);
+          if (!totals) { out.value = Object.assign({}, info); return; }
           const all = parts.getAll(audioRange(vod));
           all.onsuccess = () => { out.value = Object.assign({}, info, { segments: all.result.length, bytes: sum(all.result) }); };
         };
@@ -98,6 +102,19 @@ export async function putRecord(vod, num, rec, replace, notify = true) {
     log('warn', `could not save the sound of part ${num} of VOD ${vod}`, e);
     return null;
   }
+}
+
+// A VOD's record with its segments and bytes, as putRecord gives it; null
+// when it has none.
+export function vodTotals(vod) {
+  return idb(['parts', 'vods'], 'readonly', (parts, vods, out) => {
+    const v = vods.get(vod);
+    v.onsuccess = () => {
+      if (!v.result) return;
+      const all = parts.getAll(audioRange(vod));
+      all.onsuccess = () => { out.value = Object.assign({}, v.result, { segments: all.result.length, bytes: sum(all.result) }); };
+    };
+  }).catch(() => null);
 }
 
 // Removes saved copies. The VOD's record stays, even with no part left: it

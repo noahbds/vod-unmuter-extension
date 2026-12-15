@@ -1,6 +1,7 @@
 // Background: which VODs of the auto-save channels may still have originals
 // to save (Twitch's API).
 import { gql as twitchGql } from '../common/twitch.js';
+import { leaveAlone } from './leave-alone.js';
 import { hoursAgo, log } from './state.js';
 
 // How far back. Twitch often deletes muted parts' originals within a day or
@@ -94,7 +95,8 @@ const GQL_BATCH = 15;
 // copy of the saved list): a VOD whose restorable parts are all saved, checked
 // after its stream ended, needs no new check, even if auto-save never saw it
 // (saved while watching) or forgot it.
-export async function findWork(channels, state, force, saved = new Map()) {
+// `watched`: what you played of each VOD (leave-alone.js).
+export async function findWork(channels, state, force, saved = new Map(), watched = {}) {
   const now = Date.now();
   const work = [];
   // Channels with nothing to do get one summary line, not one line each
@@ -137,7 +139,14 @@ export async function findWork(channels, state, force, saved = new Map()) {
         const what = `VOD ${v.id} (${live ? 'still live' : 'ended ' + hoursAgo(endedAt)})`;
         if (!live && now - endedAt > WINDOW_HOURS * 36e5) continue;
         const rec = state.vods[v.id] || (state.vods[v.id] = { channel: login, createdAt: v.createdAt });
-        Object.assign(rec, { channel: login, createdAt: v.createdAt, title: v.title, live, endedAt: live ? null : endedAt });
+        Object.assign(rec, { channel: login, createdAt: v.createdAt, title: v.title, live, endedAt: live ? null : endedAt, length: v.lengthSeconds });
+        // Yours to decide, so even for "Check now" and whatever Twitch mutes later.
+        rec.skip = leaveAlone(v.id, { deleted: state.deleted, watched, live, length: v.lengthSeconds }) || null;
+        if (rec.skip) {
+          Object.assign(rec, { done: true, error: null });
+          notes.push(`${what}: done (${rec.skip === 'deleted' ? 'you deleted its saved audio' : 'you watched it whole'}: left alone)`);
+          continue;
+        }
         const mutedSeconds = mutedSecondsOf(v);
         const s = saved.get(String(v.id));
         if (!rec.done && !live && s && s.restorable > 0 && s.segments >= s.restorable && s.checkedAt > endedAt && !(mutedSeconds > partsSeconds(s.muted || s.restorable))) {

@@ -140,6 +140,7 @@ async function runPending(also, onProgress) {
     changed += res.changed;
     if (res.info) for (const j of jobs) if (j.vodKey === v.vod) noteSaved(j, res.info);
     if (res.quotaExceeded) { noteStorageFull(); break; } // still marked
+    if (res.stuck) break; // still marked too: the next run goes on
     // (Marked again meanwhile: more parts were saved, another round.)
     const now = (await listSaved()).find((x) => x.vod === v.vod);
     if (now && now.toCompress && now.toCompress === v.toCompress) await updateVodInfo(v.vod, { toCompress: null });

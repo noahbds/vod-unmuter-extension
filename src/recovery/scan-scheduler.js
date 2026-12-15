@@ -48,11 +48,21 @@ async function checkSegments(job, order, sample, report) {
   const sampleQueue = sample ? order.filter((s) => sample.has(s)) : [];
   const restQueue = sample ? order.filter((s) => !sample.has(s)) : order.slice();
   const take = () => (sampleQueue.length ? sampleQueue.shift() : pickNextSegment(restQueue, job.position));
+  // An old VOD whose sample may find nothing left: the rest waits for the
+  // sample's verdict, or every free worker would ask about it meanwhile (an
+  // all-deleted VOD cost ~100 parts in every quality instead of the sample).
+  const gated = !!sample && !!job.endedAt && Date.now() - job.endedAt > SKIP_REST_AFTER_H * 36e5;
+  let inSample = 0;
+  const waiting = [];
+  const release = () => { if (!sampleQueue.length && !inSample) for (const w of waiting.splice(0)) w(); };
   const worker = async () => {
     for (;;) {
       if ((sample && job.skipRest) || job.paused) break;
+      if (gated && !sampleQueue.length && inSample) { await new Promise((r) => waiting.push(r)); continue; }
       const s = take();
       if (!s) break;
+      const ofSample = !!sample && sample.has(s);
+      if (ofSample) inSample++;
       try { await resolveSegment(s, report); } catch (e) { log('warn', `${jobName(job)}: checking ${partName(s)} failed, it stays muted for now`, e); }
       job.done++;
       if (s.source) job.found++;
@@ -63,6 +73,7 @@ async function checkSegments(job, order, sample, report) {
         if (job.sample.done === job.sample.size && !job.sample.found && !job.sample.unknown &&
             job.endedAt && Date.now() - job.endedAt > SKIP_REST_AFTER_H * 36e5) job.skipRest = true;
       }
+      if (ofSample) { inSample--; release(); }
       throttledProgress(job);
     }
   };

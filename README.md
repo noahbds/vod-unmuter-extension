@@ -263,7 +263,7 @@ on this computer only.
 
 **Managing it:**
 - In the **player**: hover the counter → *Saved on this computer* → *Delete
-  saved audio for this VOD*. *Save it again* undoes that during the session.
+  saved audio for this VOD*. *Save it again* undoes that.
 - In the **popup**, *Saved* tab: saved VODs grouped by channel (with a total and **Delete
   channel**). Each one says how much is saved and why the rest isn't (e.g.
   "94 / 108 parts saved · 14 deleted by Twitch before saving"), with buttons
@@ -311,6 +311,12 @@ playing them.
   weeks. So VODs from 36 hours to 7 days old are checked once
   too, at most 2 per run (the menu's "Check now" takes them all). One with
   nothing left costs a sample of 24 parts.
+
+- **VODs it leaves alone:** one whose saved audio you deleted, and one you
+  already watched whole (at least 90% of it really played, in one go or
+  several; jumping to the end doesn't count). Even for "Check now", and
+  whatever Twitch mutes later. *Save it again* on a deleted VOD's page brings
+  it back. Opening such a VOD yourself still saves it as usual.
 
 - **Right after a stream ends:** Twitch mutes a VOD a few minutes after its
   stream ends (not while it's live), and can delete the originals of muted

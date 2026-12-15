@@ -15,6 +15,7 @@ import './explanations.js';
 import './panel.js';
 import './skip-muted.js';
 import { startUiLoop } from './seekbar.js';
+import { startWatchLog } from './watch-log.js';
 
 if (isBackupPage()) {
   const start = () => renderBackupPage().catch((e) => { document.body.textContent = String(e); });
@@ -27,4 +28,5 @@ if (isBackupPage()) {
 } else {
   window.__vodUnmuterDiag = buildDiag;
   startUiLoop();
+  startWatchLog();
 }
