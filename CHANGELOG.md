@@ -6,7 +6,9 @@
   without a word, and everything waited for it, up to 30 minutes per run.
   After 30 seconds of silence it's now started again and the part tried once
   more; a part that still doesn't work stays as it was saved (bigger, same
-  sound) and the next one is done.
+  sound) and the next one is done. It is also lighter on long VODs: each
+  part written no longer re-counts every part of the VOD (1,818 parts meant
+  3.3 million reads), only once at the end.
 - **Auto-save leaves alone the VODs you're done with:** those whose saved audio
   you deleted (it used to save them again at the next check), and those you
   already watched whole (at least 90% really played, over one or several
@@ -16,7 +18,9 @@
   either (0 of 865 and 0 of 872 parts on 69 VODs). It still looks in 720p,
   1080p, 360p and audio-only, which do have some. 480p is still used to save
   with smaller downloads, and to borrow sound when you watch in another
-  quality than Source.
+  quality than Source. And a VOD older than 36 hours with nothing left now
+  costs only its sample of 24 parts: the rest no longer starts before the
+  sample's verdict (it asked about ~100 more parts in every quality).
 - **"Check now" checks everything in one go.** It took only 2 VODs older than
   36 hours per click, so with many of them you had to click again and
   again. The automatic checks keep that limit.
