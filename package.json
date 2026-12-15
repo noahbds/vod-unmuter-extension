@@ -19,6 +19,6 @@
   "devDependencies": {
     "@mediabunny/aac-encoder": "1.66.6",
     "esbuild": "^0.28.2",
-    "web-ext": "^10.8.0"
+    "web-ext": "^10.9.0"
   }
 }
