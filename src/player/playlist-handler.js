@@ -8,6 +8,7 @@ import { log, shortUrl } from '../shared/logger.js';
 import { currentJob, forgetCurrent, jobs, switchVod } from '../recovery/recovery-state.js';
 import { scheduleResult, sendState } from '../recovery/ui-report.js';
 import { checkAll, checkMore } from '../recovery/scan-scheduler.js';
+import { bestToken, viewerAuth } from './ssai-token.js';
 
 // ------------------------------------------------------------ playlists
 export function readMaster(text, masterUrl) {
@@ -252,13 +253,20 @@ async function maybeUnwrapWeaverMaster(playlistUrl, text, res, init) {
   const idMatch = String(playlistUrl || '').match(VOD_MASTER_RE);
   if (!idMatch || !/\/v\d+\/vod\//.test(text)) return null;
   try {
-    const gqlRes = await gql(
-      'query($id: ID!) { videoPlaybackAccessToken(id: $id, params: {platform: "_", playerBackend: "mediaplayer", playerType: "site"}) { value signature } }',
-      { variables: { id: idMatch[1] }, fetchImpl: (u, o) => realFetch.call(scope, u, o) },
-    );
-    if (!gqlRes.ok) return null;
-    const j = await gqlRes.json();
-    const tok = j && j.data && j.data.videoPlaybackAccessToken;
+    // With the viewer's login when there is one: anonymous tokens stop at
+    // 1080p (ssai-token.js).
+    const ask = async (auth) => {
+      const r = await gql(
+        'query($id: ID!) { videoPlaybackAccessToken(id: $id, params: {platform: "_", playerBackend: "mediaplayer", playerType: "site"}) { value signature } }',
+        { variables: { id: idMatch[1] }, token: auth || undefined, fetchImpl: (u, o) => realFetch.call(scope, u, o) },
+      );
+      if (!r.ok) return { status: r.status, tok: null };
+      const j = await r.json().catch(() => null);
+      return { status: r.status, tok: (j && j.data && j.data.videoPlaybackAccessToken) || null };
+    };
+    const got = await bestToken(ask, viewerAuth());
+    if (got.status && got.status !== 200) return null;
+    const tok = got.tok;
     if (!tok || !tok.value || !tok.signature) return null;
     const u2 = new URL(playlistUrl);
     u2.searchParams.set('sig', tok.signature);
