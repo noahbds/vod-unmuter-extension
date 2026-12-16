@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.0.3 (2026-12-16)
+
+- The same as 3.0.1, for addons.mozilla.org: 3.0.1 and 3.0.2 were only
+  signed for self-distribution, and those version numbers can't be published
+  there.
+
 ## 3.0.1 (2026-12-16)
 
 - **The best quality is kept on VODs with Twitch's SSAI.** When the extension

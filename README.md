@@ -34,7 +34,10 @@ after Twitch deletes it.
 
 ## Install
 
-First build it (needs [Node.js](https://nodejs.org) 22 or newer):
+Firefox: each [release](https://github.com/noahbds/vod-unmuter-extension/releases/latest)
+has an `.xpi` signed by Mozilla; open it in Firefox to install it.
+
+To build it yourself (needs [Node.js](https://nodejs.org) 22 or newer):
 
 ```bash
 npm ci
@@ -47,8 +50,8 @@ This creates, in `dist/`:
 |---|---|
 | `dist/chrome/` | Chrome, Edge, Brave, Opera: *Load unpacked* |
 | `dist/firefox/` | Firefox: *Load Temporary Add-on* |
-| `twitch-vod-unmuter-chrome-3.0.1.zip` | Upload to the Chrome Web Store |
-| `twitch-vod-unmuter-firefox-3.0.1.zip` | Upload to addons.mozilla.org (signing) |
+| `twitch-vod-unmuter-chrome-3.0.3.zip` | Upload to the Chrome Web Store |
+| `twitch-vod-unmuter-firefox-3.0.3.zip` | Upload to addons.mozilla.org |
 
 The two builds differ only in `manifest.json` (Chrome runs the background
 script as a service worker, Firefox as a background page).
@@ -76,11 +79,12 @@ icon on the extension, then reload your Twitch tabs.
 1. Open `about:debugging#/runtime/this-firefox`.
 2. Click **Load Temporary Add-on…** and select `dist/firefox/manifest.json`.
 
-Firefox removes temporary add-ons when it restarts. To keep it installed,
-sign it through [addons.mozilla.org](https://addons.mozilla.org/developers/)
-as an *unlisted* add-on (free, private, nothing is published), or use Firefox
-Developer Edition / Nightly with `xpinstall.signatures.required` set to
-`false` in `about:config`.
+Firefox removes temporary add-ons when it restarts. To keep your own build
+installed, use Firefox Developer Edition or Nightly with
+`xpinstall.signatures.required` set to `false` in `about:config`. (Signing it
+yourself on [addons.mozilla.org](https://addons.mozilla.org/developers/)
+needs another add-on id in `manifest.json` first: this one belongs to the
+published add-on.)
 
 ### Developing
 
@@ -97,6 +101,25 @@ The browser reloads the extension whenever `dist/` changes: after editing
 `src/`, run `npm run build`. Settings for web-ext are in `web-ext-config.mjs`.
 GitHub Actions builds and lints every push and pull request
 (`.github/workflows/build.yml`) and keeps the zips as a download.
+
+### Releasing
+
+1. Bump the version (`manifest.json`, `package.json`, `package-lock.json`,
+   the zip names above, a `CHANGELOG.md` heading) and run `npm run lint`.
+2. Firefox: upload `twitch-vod-unmuter-firefox-<version>.zip` to the add-on
+   on addons.mozilla.org with **Upload a New Version**. At its first step,
+   check that **On this site** is chosen: the page may pre-select *On your
+   own* (self-distributed, "Self") after an upload done that way. Once
+   Mozilla approves it, download the signed `.xpi` from that version's page.
+3. Chrome: upload `twitch-vod-unmuter-chrome-<version>.zip` to the Chrome Web
+   Store.
+4. Make the GitHub release with the three zips and the signed `.xpi`.
+
+Don't sign a version as self-distributed (*On your own*, or
+`web-ext sign --channel unlisted`): AMO users don't get it, and a version
+number is accepted once per add-on ("version already exists"), so that
+number can then never be published on addons.mozilla.org (3.0.1 and 3.0.2
+were lost this way).
 
 ---
 
