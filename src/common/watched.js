@@ -3,7 +3,7 @@
 //
 // "Watched whole": nearly all of it, as most people skip the waiting screen
 // and leave during the goodbyes. Jumping to the end doesn't count.
-export const WATCHED_WHOLE = 0.9;
+const WATCHED_WHOLE = 0.9;
 const JOIN_SECONDS = 2; // two stretches this close are one
 
 export function addPlayed(stretches, from, to) {

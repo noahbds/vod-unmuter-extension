@@ -36,7 +36,7 @@ const encoders = () => (IS_PAGE && scope.location.pathname === '/robots.txt' && 
 // were saved since the last one (job.savedAdds, save-jobs.js), or the target
 // changed (another saved quality): each run reads every saved part of the
 // VOD. Before, every request ran: saving's end and auto-save both asked,
-// so each VOD was read twice, for nothing on "Original" or in Firefox.
+// so each VOD was read twice, for nothing on "Original".
 // A request during a run queues one more run only if it would change
 // something. Resolves when done.
 export function compressJob(job) {

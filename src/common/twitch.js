@@ -6,6 +6,9 @@
 // hook use the page's original fetch. Resolves to the Response.
 export const CLIENT_ID = 'kimne78kx3ncx6brgo4mv6wki5h1ko';
 
+// Twitch refuses a query with more than this many root fields (400).
+export const GQL_MAX_FIELDS = 15;
+
 // A valid Twitch login (channel name), lowercase.
 export const isTwitchLogin = (s) => typeof s === 'string' && /^[a-z0-9_]{2,25}$/.test(s);
 

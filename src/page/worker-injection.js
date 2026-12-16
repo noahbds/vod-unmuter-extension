@@ -1,17 +1,15 @@
 // Page only (src/page/): never part of the player worker's copy of the hook.
-// `hookSource` is the code to prepend (see src/hook/page-entry.js).
-
 //
-// 2) Get the same hook to run first inside Twitch's player worker. (The
-//    player binds `self.fetch` when it starts, so the hook must already be
-//    in place: it is prepended to the worker's code.) Two ways, because
-//    other extensions (ad blockers, etc.) also replace `Worker`, and
-//    depending on which loads first, theirs can start the player without
-//    going through ours:
-//    a. when the player's code is put in a Blob (Twitch, and most
-//       extensions, create the worker from a Blob): works whatever the
-//       order of the extensions;
-//    b. when a Worker is created from anything else.
+// Gets the same hook to run first inside Twitch's player worker. (The player
+// binds `self.fetch` when it starts, so the hook must already be in place: it
+// is prepended to the worker's code, `hookSource`: see src/hook/page-entry.js.)
+// Two ways, because other extensions (ad blockers, etc.) also replace
+// `Worker`, and depending on which loads first, theirs can start the player
+// without going through ours:
+//  a. when the player's code is put in a Blob (Twitch, and most extensions,
+//     create the worker from a Blob): works whatever the order of the
+//     extensions;
+//  b. when a Worker is created from anything else.
 export function hookPlayerWorkers(hookSource) {
   const MARK = '__vodUnmuterHooked';
   const isPlayerWorkerCode = (text) => /amazon-ivs-wasmworker|wasmworker\.min/.test(text);
@@ -25,8 +23,7 @@ export function hookPlayerWorkers(hookSource) {
 
   const partToText = (p) => {
     if (typeof p === 'string') return p;
-    if (p instanceof ArrayBuffer) return utf8.decode(p);
-    if (ArrayBuffer.isView(p)) return utf8.decode(p);
+    if (p instanceof ArrayBuffer || ArrayBuffer.isView(p)) return utf8.decode(p);
     return null;
   };
   // Only Blobs that can be a worker's code are read: no type, or a script

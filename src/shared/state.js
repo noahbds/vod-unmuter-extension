@@ -29,10 +29,10 @@ export let settings = defaultSettings();
 // "whole": save every muted part. "unplayed": save the parts not watched
 // yet, and drop a part's saved copy once it has been watched through.
 export const saveMode = () => (settings.saveMode === 'whole' ? 'whole' : 'unplayed');
-// New settings from the extension (via the channel). Returns the previous ones.
 // Saving is on for this job: not switched off, and not deleted from the
 // menu this session.
 export const savingOn = (job) => !!(job.forceSave || (settings.saveAudio && !job.noSave));
+// New settings from the extension (via the channel). Returns the previous ones.
 export function updateSettings(patch) {
   const before = settings;
   settings = Object.assign({}, settings, patch);

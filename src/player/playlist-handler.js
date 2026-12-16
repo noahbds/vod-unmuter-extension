@@ -8,7 +8,7 @@ import { log, shortUrl } from '../shared/logger.js';
 import { currentJob, forgetCurrent, jobs, switchVod } from '../recovery/recovery-state.js';
 import { scheduleResult, sendState } from '../recovery/ui-report.js';
 import { checkAll, checkMore } from '../recovery/scan-scheduler.js';
-import { bestToken, viewerAuth } from './ssai-token.js';
+import { bestToken, ssaiOn, viewerAuth } from './ssai-token.js';
 
 // ------------------------------------------------------------ playlists
 export function readMaster(text, masterUrl) {
@@ -188,14 +188,11 @@ function hasVodSsai(bodyText) {
   try {
     const parsed = JSON.parse(bodyText);
     const items = Array.isArray(parsed) ? parsed : [parsed];
-    for (const item of items) {
+    return items.some((item) => {
       const val = item && item.data && item.data.videoPlaybackAccessToken && item.data.videoPlaybackAccessToken.value;
-      if (typeof val !== 'string' || !val.includes('vod_ssai_options')) continue;
-      const tok = JSON.parse(val);
-      if (tok && tok.vod_ssai_options && tok.vod_ssai_options.enabled) return true;
-    }
-  } catch (e) { /* ignore */ }
-  return false;
+      return typeof val === 'string' && ssaiOn(val);
+    });
+  } catch (e) { return false; }
 }
 
 function stripSsaiFromGqlBody(rawReqBody) {
@@ -249,7 +246,7 @@ async function maybeStripVodSsai(input, init, url, res, rawReqBody) {
   return res;
 }
 
-async function maybeUnwrapWeaverMaster(playlistUrl, text, res, init) {
+async function maybeUnwrapWeaverMaster(playlistUrl, text, init) {
   const idMatch = String(playlistUrl || '').match(VOD_MASTER_RE);
   if (!idMatch || !/\/v\d+\/vod\//.test(text)) return null;
   try {
@@ -309,7 +306,7 @@ export async function handleOther(input, init, url) {
     let entry = playlists.get(playlistUrl);
     const text = await res.clone().text();
     if (text.includes('#EXT-X-STREAM-INF')) {
-      const direct = await maybeUnwrapWeaverMaster(playlistUrl, text, res, init);
+      const direct = await maybeUnwrapWeaverMaster(playlistUrl, text, init);
       if (direct) { readMaster(direct.text, direct.url); return direct.res; }
       readMaster(text, playlistUrl);
       return res;

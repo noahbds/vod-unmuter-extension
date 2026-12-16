@@ -14,6 +14,7 @@ import { ACTION_BUILD, VU_AUTO_PING, VU_STORAGE } from '../common/protocol.js';
 const WORK_URL = 'https://www.twitch.tv/robots.txt#vod-unmuter-work';
 export const TWITCH_TABS = ['https://www.twitch.tv/*'];
 const CLOSE_ALARM = 'vu-own-tab-close';
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const isWorkTab = (tab) => !!(tab && typeof tab.url === 'string' && tab.url.startsWith(WORK_URL));
 
 async function waitForLoad(tabId) {
@@ -21,7 +22,7 @@ async function waitForLoad(tabId) {
     const tab = await api.tabs.get(tabId).catch(() => null);
     if (!tab) return false;
     if (tab.status === 'complete') return true;
-    await new Promise((r) => setTimeout(r, 500));
+    await sleep(500);
   }
   return false;
 }
@@ -40,7 +41,7 @@ export async function runsThisBuild(tab) {
     clearTimeout(timer);
     if (reply) return reply.build === BUILD;
     if (tab.status !== 'loading') return false;
-    await new Promise((r) => setTimeout(r, 1000));
+    await sleep(1000);
   }
   return false;
 }
@@ -116,7 +117,7 @@ export async function send(tabId, message) {
     try {
       return await api.tabs.sendMessage(tabId, message, { frameId: 0 });
     } catch (e) {
-      await new Promise((r) => setTimeout(r, 1000)); // the page's scripts may still be loading
+      await sleep(1000); // the page's scripts may still be loading
     }
   }
   return null;
@@ -127,10 +128,10 @@ export const sendTo = (picked, message) => (picked && picked.tab ? send(picked.t
 // Our own tab: closed `delaySeconds` from now (the menu: a minute, in case
 // another request follows; auto-save: a moment, so its page says "All done"),
 // unless an auto-save is running in it by then: then it's looked at again
-// every minute until that run is over (it used to be left open for good).
+// every minute until that run is over.
 export async function closeOwnTabLater(delaySeconds) {
   if (delaySeconds >= 30) { api.alarms.create(CLOSE_ALARM, { delayInMinutes: delaySeconds / 60 }); return; }
-  await new Promise((r) => setTimeout(r, delaySeconds * 1000));
+  await sleep(delaySeconds * 1000);
   await closeOwnTab();
 }
 

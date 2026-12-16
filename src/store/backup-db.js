@@ -1,6 +1,6 @@
 // Storage worker: backup files (export and import), run next to the database.
 import { log } from './log.js';
-import { audioRange, idb } from './db.js';
+import { audioRange, idb, withCompressLock } from './db.js';
 import { addRecords, listSaved } from './saved-db.js';
 import { FORMATS } from '../storage/records.js';
 
@@ -16,9 +16,7 @@ const BATCH = 40; // parts read or written at a time
 const AUDIO_KEY_RE = /^([A-Za-z0-9_-]+)\|(\d+)$/;
 
 export function exportSaved(vodKeys, extra) {
-  const run = () => exportSavedUnlocked(vodKeys, extra);
-  const locks = typeof navigator !== 'undefined' && navigator.locks;
-  return locks ? locks.request('vod-unmuter-compress', run) : run();
+  return withCompressLock(() => exportSavedUnlocked(vodKeys, extra));
 }
 
 async function exportSavedUnlocked(vodKeys, extra) {

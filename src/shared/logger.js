@@ -1,7 +1,6 @@
 // Hook module (page and player worker): see src/hook/core.js.
 
-import { TAG } from './constants.js';
-import { BADGE_CSS, WHERE_CSS } from '../common/log-style.js';
+import { consoleFor, styledLine as styled } from '../common/log-style.js';
 import { settings, WHERE } from './state.js';
 
 // ---- logging -----------------------------------------------------------
@@ -27,8 +26,6 @@ export const describeArg = (a) => {
   if (a && typeof a === 'object') { try { return JSON.stringify(a); } catch (e) { return String(a); } }
   return String(a);
 };
-// %s, not the text itself, in the format: a "%" in the text stays as it is.
-const styled = (where, text, level) => [`%c${TAG}%c %s%c %s`, BADGE_CSS, WHERE_CSS, where, level === 'debug' ? 'color:#888' : '', text];
 
 function rememberLine(where, level, text) {
   logLines.push({ t: Date.now(), where, level, text });
@@ -42,7 +39,7 @@ export function log(level, ...args) {
   rememberLine(where, level, text);
   const words = shortUrl(args.filter((a) => typeof a !== 'object' || a === null).map(String).join(' '));
   const objects = args.filter((a) => a && typeof a === 'object');
-  try { (console[level === 'info' ? 'log' : level] || console.log)(...styled(where, words, level), ...objects); } catch (e) { /* no console */ }
+  try { consoleFor(level)(...styled(where, words, level), ...objects); } catch (e) { /* no console */ }
 }
 
 // A title line with details under it: in the console, a group that starts
@@ -54,7 +51,7 @@ export function logGroup(level, title, lines, where = WHERE) {
   for (const l of lines) rememberLine(where, 'debug', '  ' + shortUrl(l));
   try {
     if (!lines.length || typeof console.groupCollapsed !== 'function') {
-      (console[level === 'info' ? 'log' : level] || console.log)(...styled(where, text, level));
+      consoleFor(level)(...styled(where, text, level));
       return;
     }
     console.groupCollapsed(...styled(where, text, level));

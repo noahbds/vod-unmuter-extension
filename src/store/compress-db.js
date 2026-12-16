@@ -11,7 +11,7 @@
 // parts before and after aren't saved: their frames were saved with it
 // (`lead` with its first part, `trail` with its last: recovery/save-jobs.js).
 import { log } from './log.js';
-import { audioRange, idb } from './db.js';
+import { audioRange, idb, withCompressLock } from './db.js';
 import { listSaved, loadRecord, putRecord, savedChanged, vodTotals } from './saved-db.js';
 import { adtsInfo, splitAdts } from '../media/adts-muxer.js';
 import { decodeFrames, encoderDelay, reencode } from '../media/aac-encode.js';
@@ -77,13 +77,11 @@ const isHung = (p, kbps) => p.hung >= HUNG_TRIES && p.hungKbps === kbps;
 // storage worker): two would decode and encode at once for nothing. The
 // other tabs hear about the new sizes once, at the end.
 export function compressVod(vod, kbps, lanes, onProgress) {
-  const run = async () => {
+  return withCompressLock(async () => {
     const r = await compressOne(vod, kbps, lanes, onProgress);
     if (r.changed) savedChanged();
     return r;
-  };
-  const locks = typeof navigator !== 'undefined' && navigator.locks;
-  return locks ? locks.request('vod-unmuter-compress', run) : run();
+  });
 }
 
 async function compressOne(vod, kbps, lanes, onProgress) {

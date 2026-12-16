@@ -20,6 +20,9 @@ import { noteVodTotals, recheckSaved } from './scan-scheduler.js';
 import { mp4Frames, packAdts, packLossless } from './packing.js';
 import { compressJob } from './compress-jobs.js';
 
+// A job's muted part number `num` (or undefined).
+const segOf = (job, num) => (job.byNum && job.byNum.get(num)) || job.segs.find((s) => s.num === num);
+
 // "Parts ahead of me" mode: removes the saved copies of the parts behind
 // the furthest position reached in this VOD, and of `watched` parts.
 export async function dropBehind(job, watched) {
@@ -32,13 +35,13 @@ export async function dropBehind(job, watched) {
     for (const j of jobs) {
       if (j.vodKey !== job.vodKey) continue;
       j.saved.delete(s.num);
-      const x = (j.byNum && j.byNum.get(s.num)) || j.segs.find((seg) => seg.num === s.num);
+      const x = segOf(j, s.num);
       if (x) x.removedAfterWatch = reason;
     }
   }
   // Parts skipped over (not played) may have counted as unmuted only because
   // of their saved copy: ask Twitch about them now.
-  for (const j of jobs) if (j.vodKey === job.vodKey) recheckSaved(j, drop.map((s) => (j.byNum && j.byNum.get(s.num)) || j.segs.find((x) => x.num === s.num)).filter(Boolean));
+  for (const j of jobs) if (j.vodKey === job.vodKey) recheckSaved(j, drop.map((s) => segOf(j, s.num)).filter(Boolean));
   log('info', `${jobName(job)}: removed the saved copies of ${drop.length} part(s) you watched or skipped (furthest position ${fmtTime(job.behind || 0)}; "Parts ahead of me")`);
   scheduleResult(job);
 }
@@ -168,7 +171,7 @@ function takeFromCheck(url, response) {
   const m = /^([^/]+)\/(\d+)(-unmuted)?\.(ts|mp4)$/.exec(path.slice(job.vodBase.length));
   if (!m) return false;
   const num = +m[2];
-  const seg = (job.byNum && job.byNum.get(num)) || job.segs.find((s) => s.num === num);
+  const seg = segOf(job, num);
   const handing = job.handing || (job.handing = new Map());
   if (!seg || job.saved.has(num) || handing.has(num)) return false;
   const ahead = saveMode() === 'unplayed' && !job.forceSave;

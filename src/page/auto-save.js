@@ -118,7 +118,7 @@ const PART_BYTES = 260e3;
 // page, because that's where saved audio lives and where the viewer is
 // logged in.
 async function autoSave(vodId, meta) {
-  const info = typeof meta === 'string' ? { title: meta } : (meta || {});
+  const info = meta || {};
   const out = { vodId: String(vodId), ok: false };
   let job = null;
   // In a Twitch tab the viewer uses (maybe watching a stream): fewer

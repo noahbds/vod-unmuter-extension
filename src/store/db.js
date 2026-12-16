@@ -78,5 +78,13 @@ export async function idb(stores, mode, work) {
   });
 }
 
+// Runs `run()` holding the compression lock (Web Locks, shared by every
+// Twitch tab's storage worker): compressing, and exporting (which must not
+// read parts while they are being rewritten), take turns.
+export function withCompressLock(run) {
+  const locks = typeof navigator !== 'undefined' && navigator.locks;
+  return locks ? locks.request('vod-unmuter-compress', run) : run();
+}
+
 // Every part of a VOD, in `audio` or `parts`.
 export const audioRange = (vod) => IDBKeyRange.bound(vod + '|', vod + '|\uffff');

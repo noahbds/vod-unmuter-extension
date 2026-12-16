@@ -6,7 +6,7 @@ import { known, realFetch, saveMode, savingOn, segments } from '../shared/state.
 import { describeArg, log } from '../shared/logger.js';
 import { extractAudio, spliceAudio } from '../media/transport-stream.js';
 import { adtsInfo, muxAdts, packetsToAdts, splitAdts } from '../media/adts-muxer.js';
-import { adtsToMp4Audio, extractMp4Audio, mp4AudioToAdts, spliceMp4Audio } from '../media/fragmented-mp4.js';
+import { adtsToMp4Audio, extractMp4Audio, spliceMp4Audio } from '../media/fragmented-mp4.js';
 import { markMissing } from '../storage/gone-cache.js';
 import { loadRecord, loadSaved, recordToFrames } from '../storage/saved-audio.js';
 import { donorSources, donorUrlFor, loadInit, probe } from '../recovery/probe-resolver.js';
@@ -14,6 +14,7 @@ import { jobOf, jobs, noteActivity } from '../recovery/recovery-state.js';
 import { scheduleResult } from '../recovery/ui-report.js';
 import { retryUnknown } from '../recovery/scan-scheduler.js';
 import { saveFromBytes } from '../recovery/save-jobs.js';
+import { mp4Frames } from '../recovery/packing.js';
 import { handleOther } from './playlist-handler.js';
 
 // ------------------------------------------------------------ segments
@@ -140,11 +141,8 @@ async function fetchSegment(seg, input, init) {
           const frames = tsAudio && tsAudio.type === 0x0f ? splitAdts(packetsToAdts(tsAudio.packets)) : [];
           audio = ownInit && frames.length ? adtsToMp4Audio(frames, tsAudio.pts, ownInit) : null;
         } else if (donorMp4) {
-          const dInit = await loadInit(job, donorDir);
-          const mp4Audio = dInit && extractMp4Audio(ob, dInit);
-          const frames = mp4Audio && mp4AudioToAdts(mp4Audio);
-          const pts = mp4Audio ? Math.round((mp4Audio.start * 90000) / mp4Audio.timescale) : 0;
-          audio = frames && frames.length ? { type: 0x0f, pts, packets: muxAdts(frames, pts, adtsInfo(frames[0]).sampleRate) } : null;
+          const got = await mp4Frames(job, ob, donorDir);
+          audio = got && got.frames.length ? { type: 0x0f, pts: got.pts, packets: muxAdts(got.frames, got.pts, adtsInfo(got.frames[0]).sampleRate) } : null;
         } else {
           audio = extractAudio(ob);
         }

@@ -11,16 +11,12 @@
 // Progress comes from the hook in this page (page/page-bridge.js and
 // page/auto-save.js) as "vod-unmuter-work" window events.
 
-import { h, mb } from './dom.js';
+import { h, isOwnPage, mb } from './dom.js';
 // Inlined by the build (a data: URL): the page can't load the extension's files.
 import LOGO from '../../icons/icon-128.png';
 import { WORK_EVENT } from '../common/protocol.js';
 
-export function isWorkPage(loc) {
-  const l = loc || (typeof location !== 'undefined' ? location : null);
-  return !!(l && l.hostname === 'www.twitch.tv' && l.pathname === '/robots.txt' &&
-    String(l.hash || '').startsWith('#vod-unmuter-work') && typeof window !== 'undefined' && window === window.top);
-}
+export const isWorkPage = (loc) => isOwnPage('#vod-unmuter-work', loc);
 
 const CSS = `
   :root { color-scheme: dark; }

@@ -217,6 +217,7 @@ function logChecks(job, summary, report) {
 
 // Segments that couldn't be checked because of network problems are
 // checked again later (30 s, 2 min, 5 min).
+const RETRY_SECONDS = [0, 30, 120, 300]; // by attempt
 export function retryUnknown(job, attempt) {
   const todo = () => job.segs.filter((x) => !x.source && x.unknown && !x.confirmed);
   if (!todo().length || attempt > 3 || job.retryTimer) return;
@@ -232,10 +233,10 @@ export function retryUnknown(job, attempt) {
     const restored = segs.filter((s) => s.source).length;
     const still = segs.filter((s) => !s.source && s.unknown);
     logChecks(job, `retry ${attempt} of 3: ${restored} of ${segs.length} can be unmuted now, ${segs.length - restored - still.length} deleted by Twitch` +
-      (still.length ? `, ${still.length} still unanswered` + (attempt < 3 ? ` (next try in ${[0, 30, 120, 300][attempt + 1] / 60} min)` : ' (no more tries: they play muted unless playback finds their sound)') : '') +
+      (still.length ? `, ${still.length} still unanswered` + (attempt < 3 ? ` (next try in ${RETRY_SECONDS[attempt + 1] / 60} min)` : ' (no more tries: they play muted unless playback finds their sound)') : '') +
       ` · ${seconds(started)}`, report);
     sendResult(job);
     if (isCurrent(job)) maybeSaveAll(job);
     retryUnknown(job, attempt + 1);
-  }, [0, 30e3, 120e3, 300e3][attempt]);
+  }, RETRY_SECONDS[attempt] * 1000);
 }

@@ -1,19 +1,14 @@
 // UI module (page MAIN world): see src/ui/entry.js.
 // Full-page backup & restore UI at https://www.twitch.tv/robots.txt#vod-unmuter-backup.
 
-import { h, mb } from './dom.js';
+import { h, isOwnPage, mb } from './dom.js';
 import { settings } from './state.js';
 import { PAGE_APPLY_BACKUP_SETTINGS, postToBridge } from '../common/protocol.js';
 
-export function isBackupPage(loc) {
-  const l = loc || (typeof location !== 'undefined' ? location : null);
-  return !!(l && l.hostname === 'www.twitch.tv' && l.pathname === '/robots.txt' &&
-    String(l.hash || '').startsWith('#vod-unmuter-backup') && typeof window !== 'undefined' && window === window.top);
-}
+export const isBackupPage = (loc) => isOwnPage('#vod-unmuter-backup', loc);
 
 export async function renderBackupPage() {
   const store = window.__vodUnmuterStore;
-  document.title = 'Back up saved audio · Twitch VOD Unmuter';
   const css = h('style', null, `
     html, body { margin: 0; background: #0e0e10; color: #efeff1; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
     main { max-width: 640px; margin: 0 auto; padding: 32px 16px 64px; }
