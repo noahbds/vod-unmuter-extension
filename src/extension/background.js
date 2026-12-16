@@ -53,8 +53,30 @@ api.runtime.onInstalled.addListener((details) => {
 api.runtime.onStartup.addListener(schedule);
 api.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === ALARM) check(false, 'alarm');
-  if (alarm.name === WATCH_ALARM) endWatchTick(() => check(false, 'end-watch'));
+  if (alarm.name === WATCH_ALARM) Promise.resolve(endWatchTick(() => check(false, 'end-watch'))).then(catchUp).catch((e) => log('warn', `auto-save: catching up an overdue run failed: ${(e && e.message) || e}`));
 });
+
+// The 20-minute run, overdue. Firefox stops an alarm's countdown while the
+// computer sleeps (measured, 2026-12-16: due at 05:25, rang at 15:41, the
+// computer mostly asleep in between), so after a few short wakes the
+// 20-minute run may not have come for hours. The 2-minute look comes soon
+// after every wake: it starts the run when the last one is too old by the
+// clock. (A VOD whose save failed, e.g. a request cut by the computer
+// going to sleep, is tried again only by that run: end-watch.js asks only
+// for new muting.)
+const OVERDUE_MS = (EVERY_MINUTES + 2) * 6e4;
+async function catchUp() {
+  if (running) return;
+  const settings = await api.storage.sync.get(DEFAULTS);
+  if (!settings.saveAudio || (!settings.autoChannels.length && !settings.autoFollowed)) return;
+  const { autoState } = await api.storage.local.get({ autoState: null });
+  const last = autoState && autoState.lastRun;
+  if (!last || Date.now() - last < OVERDUE_MS || running) return;
+  log('info', `auto-save: the ${EVERY_MINUTES}-minute run is overdue (last one ${Math.round((Date.now() - last) / 6e4)} min ago, the browser's alarm held back by sleep): running it now`);
+  // Its countdown starts again, so the held-back alarm doesn't ring right after.
+  api.alarms.create(ALARM, { periodInMinutes: EVERY_MINUTES, delayInMinutes: EVERY_MINUTES });
+  await check(false, 'alarm');
+}
 api.alarms.onAlarm.addListener(onCloseAlarm);
 
 // ------------------------------------------------------------------ check

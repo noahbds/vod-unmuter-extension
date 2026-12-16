@@ -58,6 +58,13 @@ async function noteParts(vod, notes, read) {
 
 const isDone = (p, kbps) => p.fmt === 'aac' && (!p.kbps || p.kbps <= kbps);
 const wontShrink = (p, kbps) => p.notBelow > 0 && kbps >= p.notBelow;
+// A part whose encoding stopped answering, at this bitrate, on HUNG_TRIES
+// separate passes: left lossless from then on. (Seen 2026-12-16: one part,
+// its sound clean, stuck the encoder on every pass, 4 passes in 15 min,
+// each costing about 70 s and two encoder restarts.) Noted in its entry as
+// `hung` (passes) and `hungKbps`; a new bitrate tries it again.
+const HUNG_TRIES = 2;
+const isHung = (p, kbps) => p.hung >= HUNG_TRIES && p.hungKbps === kbps;
 
 // One VOD's saved parts, to AAC at `kbps` (0 = "Original", or no AAC
 // encoder: nothing to do). Parts already AAC at this bitrate or lower, and
@@ -80,7 +87,7 @@ export function compressVod(vod, kbps, lanes, onProgress) {
 }
 
 async function compressOne(vod, kbps, lanes, onProgress) {
-  const count = { aac: 0, already: 0, kept: 0, failed: 0 };
+  const count = { aac: 0, already: 0, kept: 0, failed: 0, hung: 0 };
   let freed = 0, info = null, done = 0, full = false, stuckNow = 0, gaveUp = false;
   if (!kbps) return { changed: 0, freed, count, info };
   const parts = await savedParts(vod);
@@ -96,7 +103,7 @@ async function compressOne(vod, kbps, lanes, onProgress) {
   for (const [num, p] of parts) {
     if (last !== num - 1) stretches.push([]);
     last = num;
-    if (isDone(p, kbps)) { count.already++; tick(); } else if (wontShrink(p, kbps)) { count.kept++; tick(); } else stretches[stretches.length - 1].push(num);
+    if (isDone(p, kbps)) { count.already++; tick(); } else if (wontShrink(p, kbps)) { count.kept++; tick(); } else if (isHung(p, kbps)) { count.hung++; tick(); } else stretches[stretches.length - 1].push(num);
   }
   const todo = stretches.filter((x) => x.length);
 
@@ -139,6 +146,11 @@ async function compressOne(vod, kbps, lanes, onProgress) {
       } catch (e) {
         count.failed++;
         log('warn', `compressing part ${num} of VOD ${vod} to AAC ${kbps} kbps failed, it stays lossless`, e);
+        if (e && e.stuck) {
+          const was = parts.get(num), tries = (was.hungKbps === kbps ? was.hung || 0 : 0) + 1;
+          notes.set(num, Object.assign(entry, { hung: tries, hungKbps: kbps }));
+          if (tries >= HUNG_TRIES) log('info', `compressing VOD ${vod}: part ${num} stopped the encoder on ${tries} passes: it stays lossless from now on`);
+        }
         if (e && e.stuck && ++stuckNow >= STUCK_IN_A_ROW && !gaveUp) {
           gaveUp = true;
           log('warn', `compressing VOD ${vod}: given up for now (${stuckNow} parts in a row got stuck), the rest stays lossless until the next time`);
