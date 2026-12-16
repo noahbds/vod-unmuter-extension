@@ -219,7 +219,11 @@ export function startUiLoop() {
     const m = ev.data;
     if (!m) return;
     if (m.tab && window.__vodUnmuterTab && m.tab !== window.__vodUnmuterTab) return;
-    if (m.type === 'hello' && m.where === 'player') { ui.playerHellos++; return; }
+    if (m.type === 'hello' && m.where === 'player') {
+      ui.playerHellos++;
+      if (ui.state && ui.state.type === 'unreachable') { ui.version++; updateUi(); }
+      return;
+    }
     syncVodId();
     if (m.vodId && ui.vodId && String(m.vodId) !== String(ui.vodId)) return;
     if (m.instance && ['checking', 'result', 'none'].includes(m.type)) {

@@ -207,12 +207,10 @@ const NOT_AFTER_SOURCE = /^480p/;
 export const donorDirs = (job) => saveDirs(job).filter((d) => d !== job.dir && !(job.dir === 'chunked' && NOT_AFTER_SOURCE.test(d)));
 // The qualities a check asks, as the panel lists them.
 export const checkedDirs = (job) => { const others = donorDirs(job); return allDirs(job).filter((d) => d === job.dir || others.includes(d)); };
-// Other qualities: only the original file name. Twitch's "-unmuted"
-// backup does exist in other qualities (seen in 360p30), but asking it of
-// every quality would double the check's requests; saving tries it in the
-// smaller qualities (smallerFirst).
+// Other qualities: original file name, plus audio_only's "-unmuted" backup
+// first (99%+ hit rate and ~260 KB, whereas audio_only original is often 403).
 export function donorSources(seg, dirs) {
-  return (dirs || donorDirs(seg.job)).map((dir) => dir + '/.ts');
+  return (dirs || donorDirs(seg.job)).flatMap((dir) => (dir === 'audio_only' ? ['audio_only/-unmuted.ts', 'audio_only/.ts'] : [dir + '/.ts']));
 }
 
 // An MP4 VOD's init file of a quality (track list), fetched once.
@@ -291,7 +289,29 @@ export async function findOwn(seg, tried) {
 }
 async function findDonor(seg, dirs, tried) {
   for (const source of donorSources(seg, dirs)) {
-    const found = await ask(seg, source, tried);
+    // Avoid dozens of redundant 403s on audio_only original once probes show it's gone.
+    const gated = source === 'audio_only/.ts';
+    if (gated && !smallerPromising(seg.job, source)) continue;
+    let reserved = false;
+    if (gated) {
+      const wasKnown = known.has(await donorUrlFor(seg, source));
+      if (!wasKnown) {
+        if (!smallerPromising(seg.job, source)) continue;
+        noteSmallerStart(seg.job, source);
+        reserved = true;
+      }
+    }
+    let found;
+    try {
+      found = await ask(seg, source, tried);
+    } catch (e) {
+      if (reserved) noteSmallerSkip(seg.job, source);
+      throw e;
+    }
+    if (reserved) {
+      if (found === null) noteSmallerSkip(seg.job, source);
+      else noteSmallerAnswer(seg.job, source, found);
+    }
     if (found) return source;
     if (found === null) seg.unknown = true;
   }
@@ -301,13 +321,10 @@ async function findDonor(seg, dirs, tried) {
 // Auto-save only (the player needs the Source or own-quality file to play):
 // the audio_only files are asked first. Any file will do, and they are the
 // smallest by far (~250 KB a part; Source up to 8.7 MB) with the same sound.
-// Measured on 39 VODs less than 36 h old (2026-12-12, 156 parts): of the 104
-// parts still in Source, 100 had an audio_only file too: its "-unmuted"
-// backup or its original, the same kind as Source's on most VODs. A few
-// parts are asked before the others (tryAudioFirst), so a VOD that has none
-// of them costs a few requests, not one or two per part.
+// Probed even when the master playlist omits audio_only (e.g. TwitchNoSub):
+// tryAudioFirst limits the probe to SMALLER_TRIES parts if the CDN has none.
 const AUDIO_FIRST = ['audio_only/-unmuted.ts', 'audio_only/.ts'];
-const audioFirst = (job) => (job.auto && job.dir !== 'audio_only' && allDirs(job).includes('audio_only')
+const audioFirst = (job) => (job.auto && job.dir !== 'audio_only'
   ? AUDIO_FIRST.filter((source) => smallerPromising(job, source)) : []);
 async function askAudio(seg, sources, tried) {
   for (const source of sources) {
@@ -434,8 +451,8 @@ export function saveDirs(job) {
 // every "-unmuted" backup there, in Source and in 360p30 alike).
 // Per VOD folder: "quality/suffix" ("480p30/.ts", "480p30/-unmuted.ts";
 // a bare quality is its ".ts") -> { started, answered, found }.
-const SMALLER_TRIES = 3;      // tried this many times before its answers decide
-const SMALLER_HIT_RATE = 0.25; // then only while found at least this often
+export const SMALLER_TRIES = 3; // tried this many times before its answers decide
+const SMALLER_HIT_RATE = 0.25;  // then only while found at least this often
 export const smallerOdds = new Map();
 const oddsKey = (source) => (source.includes('/') ? source : source + '/.ts');
 function oddsOf(job, source) {
@@ -461,13 +478,18 @@ export function noteSmallerAnswer(job, dir, found) {
 }
 
 // The smaller qualities to try before `dir` for this part, smallest first:
-// the same kind of file the check found (`sfx`: its original '.ts', or its
-// '-unmuted.ts' backup when only that was left), promising (`proven`: see
-// smallerPromising), and not already known as deleted.
+// actually smaller by expected byte size (saveDirs puts 360p after chunked
+// for audio bitrate, so index order alone must never treat chunked as smaller
+// than 360p), of the same kind (`sfx`), promising, and not known as deleted.
 export function smallerFirst(seg, dir, dirs = saveDirs(seg.job), urlOf = null, proven = false, sfx = '.ts') {
   const at = dirs.indexOf(dir);
   if (at <= 0) return [];
-  return dirs.slice(0, at).filter((d) => d !== dir && smallerPromising(seg.job, d + '/' + sfx, proven) && !(urlOf && known.get(urlOf(d)) === false));
+  const dirBytes = expectedBytes(seg.job, dir);
+  return dirs.slice(0, at).filter((d) =>
+    d !== dir &&
+    expectedBytes(seg.job, d) < dirBytes &&
+    smallerPromising(seg.job, d + '/' + sfx, proven) &&
+    !(urlOf && known.get(urlOf(d)) === false));
 }
 
 // The check found an original: audio_only's "-unmuted" backup is worth a try

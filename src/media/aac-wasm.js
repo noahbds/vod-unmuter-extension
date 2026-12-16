@@ -121,18 +121,18 @@ function encoder(slot) {
 
 // chans: one Float32Array per channel. Returns the ADTS frames, the
 // encoder's start-up frames included (aac-encode.js cuts them, as with
-// WebCodecs). An encoder that crashed or stopped answering is replaced, and
-// the part encoded once more with the new one.
+// WebCodecs). A crashed or stuck encoder is replaced and retried once on the
+// SAME slot (never touching the other warm worker).
 export async function wasmEncodePcm(chans, info, kbps) {
   try { return await encodeOnce(chans, info, kbps); } catch (e) {
     if (!e || !e.replaced) throw e;
     log('info', `${e.message}: started again`);
-    return encodeOnce(chans, info, kbps);
+    return encodeOnce(chans, info, kbps, e.slot);
   }
 }
 
-async function encodeOnce(chans, info, kbps) {
-  const slot = pool.reduce((best, s) => (s.busy < best.busy ? s : best));
+async function encodeOnce(chans, info, kbps, preferredSlot) {
+  const slot = preferredSlot || pool.reduce((best, s) => (s.busy < best.busy ? s : best));
   slot.busy++;
   let mine = null, enc = null;
   try {
@@ -143,6 +143,7 @@ async function encodeOnce(chans, info, kbps) {
     if (e && (e.stuck || (enc && enc.broken()))) {
       if (slot.running === mine) stopOne(slot);
       e.replaced = true;
+      e.slot = slot;
     }
     throw e;
   } finally {

@@ -48,10 +48,11 @@ async function checkSegments(job, order, sample, report) {
   const sampleQueue = sample ? order.filter((s) => sample.has(s)) : [];
   const restQueue = sample ? order.filter((s) => !sample.has(s)) : order.slice();
   const take = () => (sampleQueue.length ? sampleQueue.shift() : pickNextSegment(restQueue, job.position));
-  // An old VOD whose sample may find nothing left: the rest waits for the
-  // sample's verdict, or every free worker would ask about it meanwhile (an
-  // all-deleted VOD cost ~100 parts in every quality instead of the sample).
-  const gated = !!sample && !!job.endedAt && Date.now() - job.endedAt > SKIP_REST_AFTER_H * 36e5;
+  // Gate the rest behind the spread sample on non-live VODs so an all-deleted
+  // VOD (even under 36 h old) short-circuits after the 24-segment spread
+  // sample instead of sending thousands of 403 requests.
+  const oldVod = !!job.endedAt && Date.now() - job.endedAt > SKIP_REST_AFTER_H * 36e5;
+  const gated = !!sample && !job.live && (oldVod || sample.size >= SAMPLE_SIZE);
   let inSample = 0;
   const waiting = [];
   const release = () => { if (!sampleQueue.length && !inSample) for (const w of waiting.splice(0)) w(); };
@@ -71,7 +72,7 @@ async function checkSegments(job, order, sample, report) {
         if (s.source) job.sample.found++;
         if (!s.source && s.unknown) job.sample.unknown = (job.sample.unknown || 0) + 1;
         if (job.sample.done === job.sample.size && !job.sample.found && !job.sample.unknown &&
-            job.endedAt && Date.now() - job.endedAt > SKIP_REST_AFTER_H * 36e5) job.skipRest = true;
+            !job.live && (oldVod || job.sample.size >= SAMPLE_SIZE)) job.skipRest = true;
       }
       if (ofSample) { inSample--; release(); }
       throttledProgress(job);
@@ -198,7 +199,7 @@ export function checkSummary(job, restored, gone, unknown) {
   return `${restored}/${job.segs.length} muted parts can be unmuted` + (sources ? ` (${sources})` : '') +
     ` · ${fmtTime(muted)} muted in a ${fmtTime(job.total)} VOD` +
     (gone ? ` · ${gone} stay muted, deleted by Twitch in every quality: ${stretches(job.segs.filter((s) => !s.source && !s.unknown))}` +
-      (job.skipped ? ` (${job.skipped} of them not checked one by one: old VOD, nothing left in a sample of ${job.sample.size})` : '') : '') +
+      (job.skipped ? ` (${job.skipped} of them not checked one by one: nothing left in a sample of ${job.sample.size})` : '') : '') +
     (unknown ? ` · ${unknown} not checked yet (network or server errors), retried in 30 s: ${stretches(job.segs.filter((s) => !s.source && s.unknown))}` : '') +
     (job.cachedGone ? ` · ${job.cachedGone} files already known as deleted (no request)` : '');
 }

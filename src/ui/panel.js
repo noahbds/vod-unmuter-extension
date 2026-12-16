@@ -5,7 +5,7 @@ import { clock, h, mb, span, speakerIcon } from './dom.js';
 import { ui } from './state.js';
 import { PAGE_DELETED, postToBridge } from '../common/protocol.js';
 import { diagButton } from './diagnostics.js';
-import { checkingText, mainReason, QUALITY_LABEL, REASON_SHORT, REPO, verdictBox, viaText } from './explanations.js';
+import { checkingText, mainReason, QUALITY_LABEL, REASON_SHORT, REPO, unreachableMessage, verdictBox, viaText } from './explanations.js';
 
 export function seekToTime(sec) {
   const v = typeof document !== 'undefined' && document.querySelector('video');
@@ -82,17 +82,16 @@ export function renderBadge() {
   };
 
   if (state.type === 'unreachable') {
+    const playerResponding = ui.playerHellos > 0;
     ui.badge.replaceChildren(h('button', { class: 'vu-btn', 'aria-haspopup': 'true', 'aria-expanded': String(ui.pinned), onclick: toggle,
-      'aria-label': 'VOD Unmuter is not active on this player' },
-      h('span', { class: 'vu-part-c' }, '⚠'), h('span', null, 'Not active')),
+      'aria-label': playerResponding ? 'VOD Unmuter reached this player but found no muted playlist segments' : 'VOD Unmuter is not active on this player' },
+      h('span', { class: 'vu-part-c' }, '⚠'), h('span', null, playerResponding ? 'Check playlist' : 'Not active')),
     h('div', { class: 'vu-panel', role: 'region', 'aria-label': 'VOD Unmuter details', onclick: (e) => e.stopPropagation() },
       h('div', { class: 'vu-panel-inner' },
         h('div', { class: 'vu-verdict-line vu-warn' },
-          'VOD Unmuter couldn\'t reach Twitch\'s player on this page, so muted parts stay muted. ' +
-          'Reload the page. If it keeps happening, another extension may be starting the player first: ' +
-          'copy the diagnostic report and open an issue on GitHub.'),
+          unreachableMessage(playerResponding)),
         h('div', { style: 'display:flex;gap:14px;margin-top:8px' },
-          h('button', { class: 'vu-link', onclick: () => location.reload() }, 'Reload the page'),
+          playerResponding ? null : h('button', { class: 'vu-link', onclick: () => location.reload() }, 'Reload the page'),
           diagButton(),
           h('a', { class: 'vu-link', href: REPO + '/issues', target: '_blank', rel: 'noopener' }, 'Open an issue ↗')))));
     return;
