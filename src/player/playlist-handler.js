@@ -9,6 +9,7 @@ import { ranges } from '../recovery/trace-info.js';
 import { currentJob, forgetCurrent, jobs, switchVod } from '../recovery/recovery-state.js';
 import { scheduleResult, sendState } from '../recovery/ui-report.js';
 import { checkAll, checkMore } from '../recovery/scan-scheduler.js';
+import { bestToken, viewerAuth } from './ssai-token.js';
 import { gqlTokenSummary, mediaShape, sessionData, tokenSummary, usherRequest, variantDiff, variantsOf } from './ssai-info.js';
 
 // ------------------------------------------------------------ playlists
@@ -388,20 +389,29 @@ async function maybeUnwrapWeaverMaster(playlistUrl, text, res, init) {
   };
   let step = 'gql', gqlMs = null;
   try {
-    const gqlRes = await gql(
-      'query($id: ID!) { videoPlaybackAccessToken(id: $id, params: {platform: "_", playerBackend: "mediaplayer", playerType: "site"}) { value signature } }',
-      { variables: { id: vodId }, fetchImpl: (u, o) => realFetch.call(scope, u, o) },
-    );
+    // With the viewer's login when there is one: anonymous tokens stop at
+    // 1080p (ssai-token.js).
+    const ask = async (auth) => {
+      const r = await gql(
+        'query($id: ID!) { videoPlaybackAccessToken(id: $id, params: {platform: "_", playerBackend: "mediaplayer", playerType: "site"}) { value signature } }',
+        { variables: { id: vodId }, token: auth || undefined, fetchImpl: (u, o) => realFetch.call(scope, u, o) },
+      );
+      if (!r.ok) return { status: r.status, tok: null };
+      const j = await r.json().catch(() => null);
+      return { status: r.status, tok: (j && j.data && j.data.videoPlaybackAccessToken) || null };
+    };
+    const got = await bestToken(ask, viewerAuth());
     gqlMs = Date.now() - t0;
     baseData.gqlMs = gqlMs;
-    if (!gqlRes.ok) {
+    baseData.tokenAs = got.how;
+    if (got.why) baseData.loginTokenDropped = got.why;
+    if (got.status && got.status !== 200) {
       const ms = Date.now() - t0;
-      log('warn', `VOD ${vodId}: SSAI master fallback GQL refused (HTTP ${gqlRes.status}, ${ms} ms)`);
-      trace('ssai', null, `master SSAI fallback failed: GQL HTTP ${gqlRes.status} (${ms} ms)`, Object.assign({}, baseData, { outcome: 'fallback', ms, status: gqlRes.status }));
+      log('warn', `VOD ${vodId}: SSAI master fallback GQL refused (HTTP ${got.status}, ${ms} ms)`);
+      trace('ssai', null, `master SSAI fallback failed: GQL HTTP ${got.status} (${ms} ms)`, Object.assign({}, baseData, { outcome: 'fallback', ms, status: got.status }));
       return null;
     }
-    const j = await gqlRes.json();
-    const tok = j && j.data && j.data.videoPlaybackAccessToken;
+    const tok = got.tok;
     baseData.newToken = tok && tok.value ? gqlTokenSummary(tok.value) : null;
     if (!tok || !tok.value || !tok.signature) {
       const ms = Date.now() - t0;

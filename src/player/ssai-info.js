@@ -78,6 +78,8 @@ export function tokenSummary(tok) {
     expiresIn: typeof tok.expires === 'number' ? Math.round(tok.expires - Date.now() / 1000) : null,
     version: tok.version || null,
     keys: Object.keys(tok).sort().join(' '),
+    // Why Twitch capped it, e.g. QUAD_HD: AUTHZ_NOT_LOGGED_IN.
+    capReasons: tok.maximum_resolution_reasons ? JSON.stringify(tok.maximum_resolution_reasons).slice(0, 200) : null,
   };
 }
 

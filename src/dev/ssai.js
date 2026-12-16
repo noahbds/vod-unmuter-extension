@@ -29,7 +29,8 @@ export function explain(x) {
     const timing = [x.gqlMs != null ? `GQL token ${ms(x.gqlMs)}` : null, x.usherMs != null ? `usher ${ms(x.usherMs)}` : null].filter(Boolean).join(', ');
     if (o === 'switched') {
       const lost = x.lost && x.lost.length ? ` Lost on the way: ${x.lost.join(', ')}.` : '';
-      return `${from} The extension asked for a token without SSAI and gave the player the direct playlist${x.directHost ? ` from ${x.directHost}` : ''}${ladder(x.directList) ? ` (${ladder(x.directList)})` : ''} in ${ms(x.ms)}${timing ? ` (${timing})` : ''}.${lost}`;
+      const as = x.tokenAs === 'login' ? ' with your login' : x.tokenAs === 'anonymous' ? ` anonymously${x.loginTokenDropped ? ` (the one with your login: ${x.loginTokenDropped === 'ssai' ? 'had SSAI too' : x.loginTokenDropped})` : ' (not logged in, so capped at 1080p)'}` : '';
+      return `${from} The extension asked for a token without SSAI${as} and gave the player the direct playlist${x.directHost ? ` from ${x.directHost}` : ''}${ladder(x.directList) ? ` (${ladder(x.directList)})` : ''} in ${ms(x.ms)}${timing ? ` (${timing})` : ''}.${lost}`;
     }
     if (o === 'cancelled') return `${from} The player called its own request off ${STEP[x.step] || ''} after ${ms(x.ms)}, usually because it left the VOD. Nothing failed: the player's next request gets its own bypass.`;
     return `${from} The bypass failed ${STEP[x.step] || ''} after ${ms(x.ms)}${x.status ? ` (HTTP ${x.status})` : ''}${x.error ? `: ${x.error}` : ''}. The player kept the SSAI playlist, so muted parts there stay muted.`;

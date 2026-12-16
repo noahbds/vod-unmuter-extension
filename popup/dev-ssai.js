@@ -95,7 +95,7 @@ function tokenTable(x) {
     ['max resolution', (t) => t.maxRes], ['max bitrate', (t) => (t.maxBitrate ? kbpsLabel(t.maxBitrate) : null)],
     ['logged in', (t) => (t.loggedIn ? 'yes' : 'no')], ['device id', (t) => (t.hasDeviceId ? 'yes' : 'no')],
     ['privileged', (t) => (t.privileged ? 'yes' : 'no')], ['expires in', (t) => (t.expiresIn != null ? `${Math.round(t.expiresIn / 60)} min` : null)],
-    ['version', (t) => t.version], ['SSAI options', (t) => t.ssaiOptions], ['fields', (t) => t.keys],
+    ['version', (t) => t.version], ['resolution cap reasons', (t) => t.capReasons], ['SSAI options', (t) => t.ssaiOptions], ['fields', (t) => t.keys],
   ];
   const v = (t, f) => (t ? (f(t) ?? '—') : '—');
   return el('div', { class: 'ssai-sec' },
@@ -138,7 +138,8 @@ function details(app, x, open) {
     ['Where', `${x.where || '?'}${x.tab ? ' · tab ' + x.tab : ''}`],
     ['Version', x.version],
     ['HTTP', x.status], ['Failed at', x.step && outcomeOf(x) !== 'switched' ? x.step : null],
-    ['GQL operation', x.opName], ['Weaver node', [x.node, x.nodeType].filter(Boolean).join(' · ') || null],
+    ['GQL operation', x.opName],
+    ['Token asked', x.tokenAs ? `${x.tokenAs === 'login' ? 'with your login' : 'anonymously'}${x.loginTokenDropped ? ` (login one dropped: ${x.loginTokenDropped})` : ''}` : null], ['Weaver node', [x.node, x.nodeType].filter(Boolean).join(' · ') || null],
     ['Direct CDN', x.directHost], ['Headers dropped', x.headersStripped && x.headersStripped.length ? x.headersStripped.join(', ') : null],
     ['Auth kept', x.authPreserved == null ? null : x.authPreserved ? 'yes' : 'no'],
     ['SSAI ad options', x.type ? [x.type, x.midrolls ? 'midrolls' : 'no midrolls', x.adBreakDuration ? `break ${x.adBreakDuration}s` : null, x.midrollInterval ? `every ${x.midrollInterval}s` : null].filter(Boolean).join(' · ') : null],
@@ -163,12 +164,35 @@ function details(app, x, open) {
 const FILTERS = [['all', 'All'], ['problems', 'Problems'], ['switched', 'Bypassed'], ['cancelled', 'Called off'], ['clean', 'No SSAI']];
 const keep = (f, x) => f === 'all' || (f === 'problems' ? ssaiBad(x) : outcomeOf(x) === f);
 
+const keyOf = (x) => `${x.t}|${x.kind}|${x.outcome}|${x.vodId}|${x.tab}`;
+
 export function ssaiTab(app) {
   const box = el('div');
   const open = new Set();
-  let filter = 'all', vodFilter = null;
+  let filter = 'all', vodFilter = null, drawn = null, drawnFor = null;
+  // Made once: redrawing the tab keeps the event shown and where the list is.
+  const listView = longList({
+    label: 'SSAI events',
+    row: (x) => {
+      const [t, tone] = OUTCOME[outcomeOf(x)] || [x.outcome, ''];
+      return el('div', { class: `ssai-row ${ssaiBad(x) ? 'bad' : ''}` },
+        el('span', { class: 't' }, when(x.t)),
+        el('span', { class: 's st-ssai' }, KIND[x.kind] || x.kind),
+        el('span', { class: tone ? `ssai-out ${tone}` : 'ssai-out' }, t),
+        el('span', { class: 'w' }, [x.channel, x.vodId].filter(Boolean).join(' ') || '—'),
+        el('span', { class: 'x' }, rowSummary(x)),
+        el('span', { class: 't', style: 'text-align:right' }, typeof x.ms === 'number' ? span(x.ms) : ''));
+    },
+    detail: (x) => details(app, x, open),
+  });
+  const head = el('div'), empty = muted('No event matches.'), tail = el('div');
   const draw = () => {
     const all = app.d.stats.flatMap((s) => s.ssai || []).slice().sort((a, b) => b.t - a.t);
+    // The live view redraws on every new line: nothing to do unless an SSAI
+    // event came, or the filters changed.
+    const now = `${app.d.stats.length}|${all.length}|${all.length ? keyOf(all[0]) : ''}|${filter}|${vodFilter}`;
+    if (now === drawn && app.d === drawnFor) return;
+    drawn = now; drawnFor = app.d;
     if (!all.length) {
       box.replaceChildren(
         el('h2', null, 'Twitch VOD SSAI'),
@@ -251,21 +275,7 @@ export function ssaiTab(app) {
 
     // The events.
     const list = all.filter((x) => keep(filter, x) && (!vodFilter || x.vodId === vodFilter));
-    const listView = longList({
-      label: 'SSAI events',
-      row: (x) => {
-        const [t, tone] = OUTCOME[outcomeOf(x)] || [x.outcome, ''];
-        return el('div', { class: `ssai-row ${ssaiBad(x) ? 'bad' : ''}` },
-          el('span', { class: 't' }, when(x.t)),
-          el('span', { class: 's st-ssai' }, KIND[x.kind] || x.kind),
-          el('span', { class: tone ? `ssai-out ${tone}` : 'ssai-out' }, t),
-          el('span', { class: 'w' }, [x.channel, x.vodId].filter(Boolean).join(' ') || '—'),
-          el('span', { class: 'x' }, rowSummary(x)),
-          el('span', { class: 't', style: 'text-align:right' }, typeof x.ms === 'number' ? span(x.ms) : ''));
-      },
-      detail: (x) => details(app, x, open),
-    });
-    listView.set(list);
+    listView.keep(list, keyOf);
     const chips = el('div', { class: 'chips' },
       FILTERS.map(([k, label]) => {
         const n = all.filter((x) => keep(k, x) && (!vodFilter || x.vodId === vodFilter)).length;
@@ -273,7 +283,7 @@ export function ssaiTab(app) {
       }),
       vodFilter ? el('button', { type: 'button', class: 'chip on', onclick: () => { vodFilter = null; draw(); }, title: 'Show every VOD' }, `VOD ${vodFilter} ✕`) : null);
 
-    box.replaceChildren(
+    head.replaceChildren(
       banner,
       cards,
       el('p', { class: 'muted' },
@@ -284,11 +294,12 @@ export function ssaiTab(app) {
       muted('Click a VOD to show only its events below.'),
       vodTable,
       el('h2', null, `Events (${num(list.length)})`),
-      chips,
-      list.length ? listView.el : muted('No event matches.'),
-      cols,
-      fold(open, 'ssai-twitch', 'What Twitch sent (session data, tokens, quality ladders)', twitch),
-    );
+      chips);
+    listView.el.hidden = !list.length;
+    empty.hidden = !!list.length;
+    tail.replaceChildren(cols, fold(open, 'ssai-twitch', 'What Twitch sent (session data, tokens, quality ladders)', twitch));
+    // (Put in place once: moving the list out and back would lose its scroll.)
+    if (box.firstChild !== head) box.replaceChildren(head, listView.el, empty, tail);
   };
   draw();
   return { el: box, refresh: draw, live: true };

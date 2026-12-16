@@ -7,6 +7,7 @@ import {
 import { BUILD } from '../common/build.js';
 import { callStore } from '../storage/client.js';
 import { RESTRICTED } from '../shared/state.js';
+import { cookieAuth } from '../player/ssai-token.js';
 
 // 3) Talk to the extension (bridge.js, isolated world): settings go to every
 //    hook instance and the UI; the popup's saved-audio requests and
@@ -19,6 +20,11 @@ export function startPageBridge() {
     relay.addEventListener('message', (ev) => {
       if (ev.data && ev.data.type === 'hello' && lastSettings) {
         relay.postMessage({ type: 'settings', settings: lastSettings });
+      }
+      // The player worker's SSAI fallback asks Twitch with the viewer's login
+      // (player/ssai-token.js): the worker can't read the cookie itself.
+      if (ev.data && ((ev.data.type === 'hello' && ev.data.where === 'player') || ev.data.type === 'auth?')) {
+        relay.postMessage({ type: 'auth', auth: cookieAuth(document.cookie) });
       }
     });
   }

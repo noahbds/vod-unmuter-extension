@@ -119,6 +119,15 @@ export function longList({ row, detail, label }) {
   return {
     el: el('div', { class: 'longlist' }, box, more),
     set(list) { items = list; at = -1; more.hidden = true; box.scrollTop = 0; draw(true); },
+    // A new list that may hold the one shown below (same `keyOf`): it stays
+    // shown as it is, and the list stays where it was scrolled.
+    keep(list, keyOf) {
+      const was = at >= 0 ? keyOf(items[at]) : null;
+      items = list;
+      at = was === null ? -1 : list.findIndex((x) => keyOf(x) === was);
+      if (at < 0) { more.hidden = true; more.replaceChildren(); }
+      draw(true);
+    },
     // New lines on top: what you were reading stays where it is.
     prepend(list) { if (!list.length) return; items = list.concat(items); if (at >= 0) at += list.length; if (box.scrollTop > 0) box.scrollTop += list.length * ROW; draw(true); },
     items: () => items,

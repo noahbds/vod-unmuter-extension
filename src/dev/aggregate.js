@@ -84,6 +84,7 @@ export function fold(s, l) {
       session: d.session || null, directSession: d.directSession || null,
       weaverList: d.weaverList || null, directList: d.directList || null, lost: d.lost || null, gained: d.gained || null,
       usher: d.usher || null, reqToken: d.reqToken || null, newToken: d.newToken || null, media: d.media || null,
+      tokenAs: d.tokenAs || null, loginTokenDropped: d.loginTokenDropped || null,
       text: l.text, tab: l.tab || null, version: l.ver || l.version || null,
     });
     return s;
