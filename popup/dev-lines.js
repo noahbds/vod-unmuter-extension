@@ -6,6 +6,7 @@ import { copy, download, el, link, longList, num, qualityName, select, span, vod
 
 export const STAGES = {
   playlist: 'master and quality playlists: variants, codecs, muted parts, rewrite',
+  ssai: 'Twitch VOD SSAI detection and bypass: GQL token swap, weaver master fallback, or unbypassed /v1/vod/ playlists',
   answer: 'Twitch\'s playlists and API replies as text, without tokens or anything about you (click one)',
   check: 'each part\'s check: files asked, answers, verdict; check plan and summary',
   request: 'each request to Twitch: URL, status, headers, time, attempt',

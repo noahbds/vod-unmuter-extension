@@ -9,8 +9,8 @@ import { addSleep, asleepMs, SLEPT_MS } from './sleep.js';
 import { brokenRules, NEVER_TITLE } from './never.js';
 
 // Changed whenever what is kept changes: the summaries are then rebuilt.
-export const AGG = 7;
-const KEEP = { slow: 200, long: 400, errors: 25, crashes: 25, checks: 40, saves: 40, compress: 40, auto: 40, sleeps: 300, stalls: 40, restarts: 40, playerErrors: 25, messages: 60, conflicts: 20, removed: 60, sounds: 40, paces: 40, broken: 40, strange: 40 };
+export const AGG = 8;
+const KEEP = { slow: 200, long: 400, errors: 25, crashes: 25, checks: 40, saves: 40, compress: 40, auto: 40, sleeps: 300, stalls: 40, restarts: 40, playerErrors: 25, messages: 60, conflicts: 20, removed: 60, sounds: 40, paces: 40, broken: 40, strange: 40, ssai: 60 };
 
 // Times are counted in buckets (each 25% longer than the one before):
 // enough for a median, a few numbers per VOD instead of every request's.
@@ -27,7 +27,7 @@ export function percentile(hist, p) {
 export const emptyStat = (vod) => ({
   vod, first: null, last: null, reqFirst: null, reqLast: null, lines: 0, stages: {}, versions: {}, kinds: {}, hist: {}, bytes: 0, bytesBy: {}, handed: 0,
   busy: 0, netErrors: 0, unknown: 0, notSaved: 0, aborted: 0, downloads: {}, slow: [], errors: [], errorCount: 0, crashes: [],
-  checks: [], saves: [], compress: [], auto: [], play: { total: 0, how: {} }, gate: { n: 0, ms: 0, max: 0, short: 0 }, long: [], despiteAudio: 0, savedFrom: {}, faults: 0, sleeps: [], stalls: [], restarts: [], playerErrors: [], messages: [], broken: [], strange: [], devCost: { lines: 0, ms: 0, writes: 0, from: null, to: null }, conflicts: [], removed: [], sounds: [], paces: [], files: {}, hours: {}, days: {},
+  checks: [], saves: [], compress: [], auto: [], play: { total: 0, how: {} }, gate: { n: 0, ms: 0, max: 0, short: 0 }, long: [], despiteAudio: 0, savedFrom: {}, faults: 0, sleeps: [], stalls: [], restarts: [], playerErrors: [], messages: [], broken: [], strange: [], ssai: [], devCost: { lines: 0, ms: 0, writes: 0, from: null, to: null }, conflicts: [], removed: [], sounds: [], paces: [], files: {}, hours: {}, days: {},
 });
 
 // The VOD a line is about: its folder, or the one in its request's URL.
@@ -63,6 +63,7 @@ export function fold(s, l) {
   if (d.partTimes) { const c = paceOf(d.partTimes.map((p) => p[1])); push(s, 'paces', { t: l.t, start: d.startedAt, n: d.partTimes.length, pace: c }); return s; }
   if (l.stage === 'message') { if (d.outcome !== 'answered') push(s, 'messages', { t: l.t, from: d.from, to: d.to, what: d.what, outcome: d.outcome, ms: d.ms, error: d.error }); return s; }
   if (l.stage === 'conflict') { push(s, 'conflicts', { t: l.t, what: d.what, when: d.when, where: d.where || l.where, code: d.code, tab: l.tab }); return s; }
+  if (l.stage === 'ssai') { push(s, 'ssai', { t: l.t, kind: d.kind, outcome: d.outcome, vodId: d.vodId || null, type: d.type || null, cluster: d.cluster || null, ms: d.ms, status: d.status, files: d.files, where: l.where }); return s; }
   if (l.stage === 'storage' && d.removed) { push(s, 'removed', { t: l.t, why: d.why, reason: d.reason, parts: d.parts, bytes: d.bytes, vods: (d.vods || []).map((v) => v.vod).slice(0, 20) }); return s; }
   if (l.stage === 'sound') { push(s, 'sounds', { t: l.t, tested: (d.sample || []).length, sample: d.sample, unreadable: d.unreadable, silent: d.silent, gaps: d.gaps, holes: d.holes, joins: d.joins }); return s; }
   if (l.stage === 'compress' && d.trouble) { push(s, 'restarts', { t: l.t, kind: d.trouble, num: d.num ?? l.seg, why: d.why, again: d.again, ranMs: d.ranMs, parts: d.parts, unanswered: d.unanswered, hidden: d.hidden, left: d.left, input: d.input, tab: l.tab }); return s; }

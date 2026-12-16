@@ -100,6 +100,7 @@ pre { margin: 6px 0; padding: 8px 10px; background: var(--field); border-radius:
 .st-check { color: var(--st-check); }
 .st-limit { color: var(--st-limit); }
 .st-playlist { color: var(--st-playlist); }
+.st-ssai { color: var(--st-auto-save); }
 .st-answer { color: var(--st-answer); }
 .st-container { color: var(--st-container); }
 .st-handoff { color: var(--st-handoff); }

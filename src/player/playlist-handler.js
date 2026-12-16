@@ -235,8 +235,8 @@ export function rewritePlaylist(text, playlistUrl, auto, existing) {
 const GQL_RE = /^https:\/\/gql\.twitch\.tv\/gql(\?|$)/;
 const VOD_MASTER_RE = /\/vod\/(?:v\d+\/)?(\d+)\.m3u8/;
 
-function hasVodSsai(bodyText) {
-  if (!bodyText || !bodyText.includes('vod_ssai_options')) return false;
+function findVodSsai(bodyText) {
+  if (!bodyText || !bodyText.includes('vod_ssai_options')) return null;
   try {
     const parsed = JSON.parse(bodyText);
     const items = Array.isArray(parsed) ? parsed : [parsed];
@@ -244,11 +244,18 @@ function hasVodSsai(bodyText) {
       const val = item && item.data && item.data.videoPlaybackAccessToken && item.data.videoPlaybackAccessToken.value;
       if (typeof val !== 'string' || !val.includes('vod_ssai_options')) continue;
       const tok = JSON.parse(val);
-      if (tok && tok.vod_ssai_options && tok.vod_ssai_options.enabled) return true;
+      if (tok && tok.vod_ssai_options && tok.vod_ssai_options.enabled) {
+        return {
+          vodId: tok.vod_id != null ? String(tok.vod_id) : null,
+          type: tok.vod_ssai_options.type || null,
+          midrolls: !!(tok.vod_ssai_options.ssai_options && tok.vod_ssai_options.ssai_options.midrolls),
+        };
+      }
     }
   } catch (e) { /* ignore */ }
-  return false;
+  return null;
 }
+const hasVodSsai = (bodyText) => !!findVodSsai(bodyText);
 
 function stripSsaiFromGqlBody(rawReqBody) {
   const parsed = JSON.parse(rawReqBody);
@@ -274,9 +281,12 @@ function stripSsaiFromGqlBody(rawReqBody) {
 
 async function maybeStripVodSsai(input, init, url, res, rawReqBody) {
   if (!res.ok || !rawReqBody || !/(?:videoPlaybackAccessToken|PlaybackAccessToken)/.test(rawReqBody)) return res;
+  let info = null;
+  const t0 = Date.now();
   try {
     const text = await res.clone().text();
-    if (!hasVodSsai(text)) return res;
+    info = findVodSsai(text);
+    if (!info) return res;
     const headers = new Headers((init && init.headers) || (input && input.headers) || undefined);
     headers.delete('device-id');
     headers.delete('x-device-id');
@@ -290,41 +300,91 @@ async function maybeStripVodSsai(input, init, url, res, rawReqBody) {
     const signal = (init && init.signal) || (input && input.signal);
     if (signal) nextInit.signal = signal;
     const r2 = await realFetch.call(scope, url, nextInit);
+    const ms = Date.now() - t0;
     if (r2.ok) {
       const t2 = await r2.clone().text();
       if (t2.includes('videoPlaybackAccessToken') && !hasVodSsai(t2)) {
-        log('info', 'VOD access token: switched from Twitch SSAI to the direct VOD playlist');
+        log('info', `VOD access token${info.vodId ? ' (VOD ' + info.vodId + ')' : ''}: switched from Twitch SSAI${info.type ? ' (' + info.type + ')' : ''} to the direct VOD playlist (${ms} ms)`);
+        trace('ssai', null, `GQL token switched from Twitch SSAI${info.type ? ' (' + info.type + ')' : ''} to direct VOD playlist (${ms} ms)`, {
+          kind: 'gql', outcome: 'switched', vodId: info.vodId, type: info.type, midrolls: info.midrolls, ms, status: r2.status,
+        });
         return r2;
       }
+      log('warn', `VOD access token${info.vodId ? ' (VOD ' + info.vodId + ')' : ''}: SSAI bypass retry still contained SSAI or no token, falling back (${ms} ms)`);
+      trace('ssai', null, `GQL SSAI bypass failed: retry response still had SSAI (${ms} ms)`, {
+        kind: 'gql', outcome: 'fallback', vodId: info.vodId, type: info.type, midrolls: info.midrolls, ms, status: r2.status,
+      });
+    } else {
+      log('warn', `VOD access token${info.vodId ? ' (VOD ' + info.vodId + ')' : ''}: SSAI bypass retry refused (HTTP ${r2.status}), falling back (${ms} ms)`);
+      trace('ssai', null, `GQL SSAI bypass failed: HTTP ${r2.status} (${ms} ms)`, {
+        kind: 'gql', outcome: 'fallback', vodId: info.vodId, type: info.type, midrolls: info.midrolls, ms, status: r2.status,
+      });
     }
-  } catch (e) { /* fall back to Twitch's response */ }
+  } catch (e) {
+    if (info) {
+      const ms = Date.now() - t0;
+      log('warn', `VOD access token${info.vodId ? ' (VOD ' + info.vodId + ')' : ''}: SSAI bypass failed, falling back (${ms} ms)`, e);
+      trace('ssai', null, `GQL SSAI bypass failed: ${(e && e.message) || e} (${ms} ms)`, {
+        kind: 'gql', outcome: 'fallback', vodId: info.vodId, type: info.type, midrolls: info.midrolls, ms, error: String((e && e.message) || e),
+      });
+    }
+  }
   return res;
 }
 
 async function maybeUnwrapWeaverMaster(playlistUrl, text, res, init) {
   const idMatch = String(playlistUrl || '').match(VOD_MASTER_RE);
   if (!idMatch || !/\/v\d+\/vod\//.test(text)) return null;
+  const vodId = idMatch[1];
+  const cluster = ((text.match(/MANIFEST-CLUSTER",VALUE="([^"]+)"/) || text.match(/MANIFEST-NODE",VALUE="([^"]+)"/)) || [])[1] || null;
+  const variants = (text.match(/#EXT-X-STREAM-INF/g) || []).length;
+  const t0 = Date.now();
   try {
     const gqlRes = await gql(
       'query($id: ID!) { videoPlaybackAccessToken(id: $id, params: {platform: "_", playerBackend: "mediaplayer", playerType: "site"}) { value signature } }',
-      { variables: { id: idMatch[1] }, fetchImpl: (u, o) => realFetch.call(scope, u, o) },
+      { variables: { id: vodId }, fetchImpl: (u, o) => realFetch.call(scope, u, o) },
     );
-    if (!gqlRes.ok) return null;
+    if (!gqlRes.ok) {
+      const ms = Date.now() - t0;
+      log('warn', `VOD ${vodId}: SSAI master fallback GQL refused (HTTP ${gqlRes.status}, ${ms} ms)`);
+      trace('ssai', null, `master SSAI fallback failed: GQL HTTP ${gqlRes.status} (${ms} ms)`, { kind: 'master', outcome: 'fallback', vodId, cluster, variants, ms, status: gqlRes.status });
+      return null;
+    }
     const j = await gqlRes.json();
     const tok = j && j.data && j.data.videoPlaybackAccessToken;
-    if (!tok || !tok.value || !tok.signature) return null;
+    if (!tok || !tok.value || !tok.signature) {
+      const ms = Date.now() - t0;
+      trace('ssai', null, `master SSAI fallback failed: no token (${ms} ms)`, { kind: 'master', outcome: 'fallback', vodId, cluster, variants, ms });
+      return null;
+    }
     const u2 = new URL(playlistUrl);
     u2.searchParams.set('sig', tok.signature);
     u2.searchParams.set('token', tok.value);
     const nextInit = init && init.signal ? { signal: init.signal } : undefined;
     const r2 = await realFetch.call(scope, u2.href, nextInit);
-    if (!r2.ok) return null;
+    const ms = Date.now() - t0;
+    if (!r2.ok) {
+      log('warn', `VOD ${vodId}: SSAI master fallback usher refused (HTTP ${r2.status}, ${ms} ms)`);
+      trace('ssai', null, `master SSAI fallback failed: usher HTTP ${r2.status} (${ms} ms)`, { kind: 'master', outcome: 'fallback', vodId, cluster, variants, ms, status: r2.status });
+      return null;
+    }
     const t2 = await r2.clone().text();
     if (t2.includes('#EXT-X-STREAM-INF') && !/\/v\d+\/vod\//.test(t2)) {
-      log('info', `VOD ${idMatch[1]}: switched master playlist from Twitch SSAI to the direct VOD playlist`);
+      log('info', `VOD ${vodId}: switched master playlist from Twitch SSAI${cluster ? ' (' + cluster + ')' : ''} to the direct VOD playlist (${ms} ms)`);
+      trace('ssai', null, `master playlist switched from Twitch SSAI${cluster ? ' (' + cluster + ')' : ''} to direct VOD playlist (${ms} ms)`, {
+        kind: 'master', outcome: 'switched', vodId, cluster, variants, ms, status: r2.status,
+      });
       return { res: r2, text: t2, url: r2.url || u2.href };
     }
-  } catch (e) { /* fall back to Twitch's response */ }
+    log('warn', `VOD ${vodId}: SSAI master fallback still returned /v1/vod/ (${ms} ms)`);
+    trace('ssai', null, `master SSAI fallback failed: still returned /v1/vod/ (${ms} ms)`, { kind: 'master', outcome: 'fallback', vodId, cluster, variants, ms, status: r2.status });
+  } catch (e) {
+    const ms = Date.now() - t0;
+    log('warn', `VOD ${vodId}: SSAI master fallback failed (${ms} ms)`, e);
+    trace('ssai', null, `master SSAI fallback failed: ${(e && e.message) || e} (${ms} ms)`, {
+      kind: 'master', outcome: 'fallback', vodId, cluster, variants, ms, error: String((e && e.message) || e),
+    });
+  }
   return null;
 }
 
@@ -384,7 +444,14 @@ export async function handleOther(input, init, url) {
         unmutedNoted.add(vodBase);
         capSize(unmutedNoted);
         const files = text.split('\n').map((l) => l.trim()).filter((l) => l && l[0] !== '#');
-        log('info', `playlist ${playlistUrl}: no muted part in it (${files.length} files, e.g. ${files.slice(0, 2).map(shortUrl).join(', ') || 'none'})`);
+        if (/\/v\d+\/vod\//.test(playlistUrl)) {
+          log('warn', `unbypassed Twitch SSAI playlist ${playlistUrl}: ${files.length} opaque segment(s), muted parts cannot be detected`);
+          trace('ssai', null, `unbypassed Twitch SSAI playlist (/v1/vod/) reached player (${files.length} files)`, {
+            kind: 'media', outcome: 'unbypassed', url: playlistUrl, files: files.length,
+          });
+        } else {
+          log('info', `playlist ${playlistUrl}: no muted part in it (${files.length} files, e.g. ${files.slice(0, 2).map(shortUrl).join(', ') || 'none'})`);
+        }
       }
       trace('playlist', { vodKey: folderKey(vodBase) }, 'playlist without muted parts: served as it is', { url: playlistUrl, endList: text.includes('#EXT-X-ENDLIST'), files: (text.match(/#EXTINF/g) || []).length });
       switchVod(vodBase, null);

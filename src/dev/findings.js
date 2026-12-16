@@ -69,6 +69,36 @@ export const RULES = [
     for (const s of d.stats) for (const x of s.strange || []) { const y = by.get(x.what) || { n: 0, t: 0 }; y.n++; if (x.t > y.t) Object.assign(y, { t: x.t, vod: s.vod }); by.set(x.what, y); }
     return [...by].map(([what, y]) => ({ level: /^missing|shape/.test(what) ? 3 : 2, at: y.t, count: y.n, text: `${what}, in ${plural(y.n, 'VOD')}`, filter: { vod: y.vod, stages: ['answer'] } }));
   } },
+  { id: 'vod-ssai', title: 'Twitch VOD SSAI', about: 'Twitch VOD SSAI (/v1/vod/ tokenized playlists) hides -muted segment names. The extension switches back to the direct VOD playlist; any fallback or unbypassed playlist means muted parts stay muted.', find: (d) => {
+    const all = d.stats.flatMap((s) => s.ssai || []);
+    if (!all.length) return [];
+    const switched = all.filter((x) => x.outcome === 'switched');
+    const bad = all.filter((x) => x.outcome !== 'switched');
+    const out = [];
+    if (bad.length) {
+      const last = bad.reduce((a, b) => (b.t > a.t ? b : a));
+      const unbypassed = bad.filter((x) => x.outcome === 'unbypassed').length;
+      const fallback = bad.filter((x) => x.outcome === 'fallback').length;
+      out.push({
+        level: 3, at: last.t, count: bad.length,
+        text: [unbypassed && `${plural(unbypassed, 'unbypassed /v1/vod/ playlist')}`, fallback && `${plural(fallback, 'bypass retry')} failed`].filter(Boolean).join(', '),
+        filter: { stages: ['ssai'] },
+      });
+    }
+    if (switched.length) {
+      const last = switched.reduce((a, b) => (b.t > a.t ? b : a));
+      const gqlN = switched.filter((x) => x.kind === 'gql').length;
+      const masterN = switched.filter((x) => x.kind === 'master').length;
+      const times = switched.map((x) => x.ms).filter((x) => typeof x === 'number');
+      const avg = times.length ? Math.round(times.reduce((a, b) => a + b, 0) / times.length) : null;
+      out.push({
+        level: 1, at: last.t, count: switched.length,
+        text: `bypassed ${plural(switched.length, 'time')} (${[gqlN && `${gqlN} GQL`, masterN && `${masterN} master fallback`].filter(Boolean).join(', ')})${avg !== null ? `, avg ${span(avg)}` : ''}`,
+        filter: { stages: ['ssai'] },
+      });
+    }
+    return out;
+  } },
   { id: 'worse', title: 'Worse than the version before', about: 'A rate of the Speed tab went up by over 30% with the newest version, over enough requests or parts to count on.', find: (d) => regressions(d).map((x) => ({ level: 2, at: d.now, text: `${x.label}: ${Math.round((x.by - 1) * 100)}% more than in ${x.from}`, tab: 'speed' })) },
   { id: 'auto-failed', title: 'Auto-save failed on a VOD', about: 'The run gave up on it; a later run tries again.', find: (d) => d.stats.flatMap((s) => {
     const bad = s.auto.filter((a) => !a.ok);

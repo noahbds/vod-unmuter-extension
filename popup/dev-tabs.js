@@ -33,6 +33,12 @@ export function overviewTab(app) {
     const trend = (c, values, about) => { const s = spark(values); if (s) { s.removeAttribute('aria-hidden'); s.setAttribute('role', 'img'); s.setAttribute('aria-label', about); c.append(s); c.dataset.tip = about; } return c; };
     const fresh = list.filter((f) => !isKnown(f, d.known, d.version)), serious = fresh.filter((f) => f.level === 3).length, look = fresh.filter((f) => f.level === 2).length;
     const lastRun = d.runs.filter((r) => r.result).pop();
+    const ssaiAll = d.stats.flatMap((s) => s.ssai || []), ssaiOk = ssaiAll.filter((x) => x.outcome === 'switched').length, ssaiBad = ssaiAll.length - ssaiOk;
+    const ssaiGql = ssaiAll.filter((x) => x.kind === 'gql' && x.outcome === 'switched').length, ssaiMaster = ssaiAll.filter((x) => x.kind === 'master' && x.outcome === 'switched').length;
+    const ssaiCard = ssaiAll.length ? card('Twitch VOD SSAI', ssaiBad ? `${num(ssaiBad)} failed` : `${num(ssaiOk)} bypassed`,
+      [ssaiGql && `${num(ssaiGql)} GQL`, ssaiMaster && `${num(ssaiMaster)} master`, ssaiBad && `${num(ssaiOk)} bypassed`].filter(Boolean).join(' · ') || 'seen',
+      ssaiBad ? 'bad' : 'good') : null;
+    if (ssaiCard) { ssaiCard.style.cursor = 'pointer'; ssaiCard.onclick = () => app.go('trace', { stages: ['ssai'] }); }
     const open = (f) => (f.filter ? app.go('trace', Object.assign({}, f.filter, f.filter.minMs ? { minMs: f.filter.minMs } : null)) : f.tab === 'vod' ? app.openVod(f.vod) : app.go(f.tab, f.result));
     box.replaceChildren(
       el('section', { class: 'cards', id: 'summary' },
@@ -41,7 +47,8 @@ export function overviewTab(app) {
         trend(card('Saved sound', size(t.saved.bytes), `${num(t.saved.parts)} parts of ${num(t.saved.vods)} VODs`), days.map((x) => x.saved), `Parts saved each day, last ${plural(days.length, 'day')}`),
         trend(card('Gone before the first check', plural(t.sound.goneFirst, 'part'), `of ${num(t.sound.muted)} muted; ${num(t.sound.lost)} more lost between two checks`, t.sound.lost ? 'bad' : t.sound.goneFirst ? 'warn' : 'good'), ends.map((x) => x.gone + x.lost), `Parts gone or lost, by the day the stream ended, last ${plural(ends.length, 'day')}`),
         trend(card('Downloaded', size(t.bytes), `${num(t.requests)} requests, ${num(t.vods)} VODs`), days.map((x) => x.bytes), `Downloaded each day, last ${plural(days.length, 'day')}`),
-        trend(card('Time per request', t.ms.median === null ? 'None' : span(t.ms.median), t.ms.slow === null ? '' : `slowest 5%: over ${span(t.ms.slow)}`), days.map(RATES.msPerRequest[1]), `Mean time per request each day, last ${plural(days.length, 'day')}`)),
+        trend(card('Time per request', t.ms.median === null ? 'None' : span(t.ms.median), t.ms.slow === null ? '' : `slowest 5%: over ${span(t.ms.slow)}`), days.map(RATES.msPerRequest[1]), `Mean time per request each day, last ${plural(days.length, 'day')}`),
+        ssaiCard),
       sinceLast(app, list),
       el('h2', null, 'Problems found'),
       problemList(app, list, open, draw), flow(app), lossList(app),
