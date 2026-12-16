@@ -74,13 +74,27 @@ const conflict = (what, when, f) => {
   trace('conflict', null, `another script ${when === 'before' ? 'had already replaced' : 'replaced'} ${what}${when === 'before' ? ' before this extension' : ' after this extension'}`, { what, when, where: WHERE, code: code(f), twitchNoSub: typeof scope.patch_url === 'string' || undefined, path: IS_PAGE && scope.location ? scope.location.pathname : undefined });
 };
 let mine = null;
+// This extension's Worker wrapper (page/worker-injection.js), known by its code.
+const OURS = /extends OriginalWorker[^]*urlText\.get\(/;
+const isOurs = (f) => { try { return OURS.test(Function.prototype.toString.call(f)); } catch (e) { return false; } };
 function lookAround() {
   if (!native(realFetch)) conflict('fetch', 'before', realFetch);
   if (mine && scope.fetch !== mine.fetch) conflict('fetch', 'after', scope.fetch);
   if (!IS_PAGE || !mine) return;
-  if (scope.Worker !== mine.Worker) conflict('Worker', 'after', scope.Worker);
-  const under = mine.Worker && Object.getPrototypeOf(mine.Worker);
-  if (under && under !== Function.prototype && !native(under)) conflict('Worker', 'before', under);
+  // The Worker wrappers, newest first: each one `extends` the one it found.
+  // Ours is told by its code, not by what `Worker` was one tick after this
+  // module loaded: another extension's wrapper put in place within that
+  // tick (seen: TwitchNoSub, in our robots.txt tab) was taken for ours,
+  // and ours under it for a second copy of the extension.
+  const chain = [];
+  for (let f = scope.Worker; f && f !== Function.prototype && !native(f) && chain.length < 20; f = Object.getPrototypeOf(f)) chain.push(f);
+  const top = chain.findIndex(isOurs);
+  if (top < 0) { if (scope.Worker !== mine.Worker) conflict('Worker', 'after', scope.Worker); return; } // (a wrapper that doesn't extend hides the rest)
+  if (top > 0) conflict('Worker', 'after', chain[top - 1]);
+  const under = chain.slice(top + 1);
+  const other = under.find((f) => !isOurs(f)), copy = under.find(isOurs);
+  if (copy) conflict('Worker', 'before', copy); // a second copy of this extension (dev/contexts.js secondCopy)
+  else if (other) conflict('Worker', 'before', other);
 }
 // (Once every module of this extension has put its own in place.)
 if (typeof setTimeout === 'function') setTimeout(() => { mine = { fetch: scope.fetch, Worker: scope.Worker }; }, 0);

@@ -17,6 +17,10 @@ const EXPECTED = /subscriber-only/i;
 // Twitch's says "Request cancelled", the browser "aborted".
 export const isAborted = (d) => d.kind === 'play' && d.status === 'error' && /abort|cancel/i.test(String(d.error || ''));
 export const HANG_MS = 30000;
+// An SSAI bypass that really failed. One the player called off itself (it left
+// the VOD) is not: 3.0.0 logged those as 'fallback' with "Request cancelled".
+export const ssaiCancelled = (x) => x.outcome === 'cancelled' || (x.outcome === 'fallback' && /abort|cancel/i.test(String(x.error || '')));
+export const ssaiBad = (x) => (x.outcome === 'fallback' || x.outcome === 'unbypassed') && !ssaiCancelled(x);
 const FAILED = /\bfailed\b|not saved: |: not saved$|no quality could be downloaded|no answer after|broke off|could not|no sound found|no audio stream|unknown \(network|had no AAC frames|storage unavailable/i;
 const GONE = /deleted everywhere|known as deleted|deleted \(\d+\)/i;
 

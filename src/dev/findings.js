@@ -10,7 +10,7 @@ import { lengthsOf } from './awake.js';
 import { secondCopy, twitchsOwn } from './contexts.js';
 import { regressions } from './failures.js';
 import { NEVER_TITLE } from './never.js';
-import { folderInfo, parseRanges } from './signals.js';
+import { folderInfo, parseRanges, ssaiBad } from './signals.js';
 import { addSleep, asleepMs, sleepsIn } from './sleep.js';
 
 export const GAP_MS = 50 * 6e4; // auto-save runs every 20 min: a longer silence is a gap
@@ -73,7 +73,7 @@ export const RULES = [
     const all = d.stats.flatMap((s) => s.ssai || []);
     if (!all.length) return [];
     const switched = all.filter((x) => x.outcome === 'switched');
-    const bad = all.filter((x) => x.outcome === 'fallback' || x.outcome === 'unbypassed');
+    const bad = all.filter(ssaiBad);
     const clean = all.filter((x) => x.outcome === 'clean');
     const degraded = switched.filter((x) => (x.maxRes && x.retryMaxRes && x.maxRes !== x.retryMaxRes) || (x.maxBitrate && x.retryMaxBitrate && x.retryMaxBitrate < x.maxBitrate));
     const out = [];
@@ -110,7 +110,7 @@ export const RULES = [
     }
     return out;
   } },
-  { id: 'worse', title: 'Worse than the version before', about: 'A rate of the Speed tab went up by over 30% with the newest version, over enough requests or parts to count on.', find: (d) => regressions(d).map((x) => ({ level: 2, at: d.now, text: `${x.label}: ${Math.round((x.by - 1) * 100)}% more than in ${x.from}`, tab: 'speed' })) },
+  { id: 'worse', title: 'Worse than the version before', about: 'A rate of the Speed tab went up by over 30% with the newest version, over enough requests or parts to count on.', find: (d) => regressions(d).map((x) => ({ level: x.mix ? 1 : 2, at: d.now, text: `${x.label}: ${Math.round((x.by - 1) * 100)}% more than in ${x.from}${x.mix ? `, but ${Math.round(x.mix.is * 100)}% of its saved parts came from a video file, against ${Math.round(x.mix.was * 100)}% before: other VODs, not a slower version` : ''}`, tab: 'speed' })) },
   { id: 'auto-failed', title: 'Auto-save failed on a VOD', about: 'The run gave up on it; a later run tries again.', find: (d) => d.stats.flatMap((s) => {
     const bad = s.auto.filter((a) => !a.ok);
     return bad.length ? [{ level: 2, at: bad[bad.length - 1].t, vod: s.vod, count: bad.length, text: `${plural(bad.length, 'time')}: ${bad[bad.length - 1].error || 'no reason given'}`, filter: { vod: s.vod, stages: ['auto-save'] } }] : [];
@@ -151,11 +151,11 @@ export const RULES = [
     const x = s.compress[s.compress.length - 1];
     return x && (x.failed || x.quota) ? [{ level: 2, at: x.t, vod: s.vod, count: x.failed, text: x.quota ? 'the browser had no room left to write them' : plural(x.failed, 'part'), filter: { vod: s.vod, stages: ['compress'] } }] : [];
   }) },
-  { id: 'late-alarm', title: 'The browser rang late', about: 'An alarm came long after its time, without the computer having slept.', find: (d) => {
+  { id: 'late-alarm', title: 'The browser rang late', about: 'An alarm came long after its time. The sleep a Twitch tab saw is taken off, but with no Twitch tab open the computer\'s sleep isn\'t seen, and Firefox stops an alarm\'s countdown while the computer sleeps: then it is most often sleep too.', find: (d) => {
     const sleeps = sleepsOf(d);
     const late = Object.entries((d.life && d.life.alarms) || {}).flatMap(([name, a]) => (a.late || []).map((x) => Object.assign({ name }, x, { ms: x.ms - asleepMs(sleeps, x.at - x.ms, x.at) }))).filter((x) => x.ms > 5 * 6e4).sort((a, b) => a.at - b.at);
     const worst = late.reduce((a, b) => (b.ms > a.ms ? b : a), { ms: 0 });
-    return late.length ? [{ level: 1, at: late[late.length - 1].at, count: late.length, text: `${plural(late.length, 'time')}, up to ${span(worst.ms)} (${worst.name})`, tab: 'state' }] : [];
+    return late.length ? [{ level: 1, at: late[late.length - 1].at, count: late.length, text: `${plural(late.length, 'time')}, up to ${span(worst.ms)} (${worst.name})${/Firefox\//.test(d.userAgent || '') ? ': in Firefox, most likely sleep no Twitch tab saw' : ''}`, tab: 'state' }] : [];
   } },
   { id: 'twitch-busy', title: 'Twitch was busy', about: 'Answers 429 or 5xx: the extension slows down and asks again.', find: (d) => d.stats.filter((s) => s.busy).map((s) => ({ level: s.busy > 20 ? 2 : 1, at: s.last, vod: s.vod, count: s.busy, text: `${plural(s.busy, 'busy answer')}`, filter: { vod: s.vod, stages: ['request'], status: 'bad' } })) },
   { id: 'network', title: 'Network errors', about: 'The connection failed, or an answer broke off.', find: (d) => d.stats.filter((s) => s.netErrors).map((s) => ({ level: s.netErrors > 10 ? 2 : 1, at: s.last, vod: s.vod, count: s.netErrors, text: `${plural(s.netErrors, 'request')} failed`, filter: { vod: s.vod, stages: ['request'], status: 'error' } })) },

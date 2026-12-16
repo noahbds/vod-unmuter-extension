@@ -343,11 +343,54 @@ export async function donorUrlFor(seg, source) {
 async function ask(seg, source, tried) {
   const url = source.includes('/') ? await donorUrlFor(seg, source) : urlFor(seg, source);
   const remembered = known.has(url);
+  if (!remembered && skipDead(seg.job, source)) {
+    if (tried) tried.push({ source, url, found: false, skipped: true, remembered: false, tries: [], ms: 0 });
+    return false;
+  }
   const found = await probe(url);
   const note = answers.get(url);
   answers.delete(url);
+  if (!remembered) noteDead(seg.job, source, found);
   if (tried) tried.push({ source, url, found, remembered, tries: note ? note.tries : [], ms: note ? note.ms : 0 });
   return found;
+}
+
+// ---- file kinds Twitch keeps refusing, per VOD
+// Twitch often deletes a whole kind of file of a VOD (one quality's
+// originals, or its "-unmuted" backups) for every muted part: asked once per
+// part anyway, measured on 84 VODs (2026-12-16): Source "-unmuted" 0 found
+// of 1,446, 360p30 1 of 1,410, audio_only original 0 of 255; 1,267 parts
+// took 5 requests each to be found gone everywhere. So a kind refused
+// DEAD_AFTER times in a VOD, and never found there, is asked only every
+// REASK_EVERY parts after that; found once, it is asked for every part
+// again, for good (Twitch also deletes in a scattered way: a kind that has
+// some files left is worth asking). Replayed on those requests: 26% fewer
+// checks, 4 parts of 7,436 not found (720p60 files found only after a long
+// run of refusals). Kept by the page or player only: a new page asks again
+// from the start.
+export const DEAD_AFTER = 10;
+export const REASK_EVERY = 8;
+export const deadKinds = new Map(); // vodBase -> Map("quality/suffix" -> { misses, found, skipped })
+const kindOf = (job, source) => (source.includes('/') ? source : job.dir + '/' + source);
+function deadOf(job, source) {
+  let v = deadKinds.get(job.vodBase);
+  if (!v) { v = new Map(); deadKinds.set(job.vodBase, v); if (deadKinds.size > 50) deadKinds.delete(deadKinds.keys().next().value); }
+  const k = kindOf(job, source);
+  if (!v.has(k)) v.set(k, { misses: 0, found: 0, skipped: 0 });
+  return v.get(k);
+}
+// Not asked this time? (Every REASK_EVERY-th part still is.)
+export function skipDead(job, source) {
+  const o = deadOf(job, source);
+  if (o.found || o.misses < DEAD_AFTER) return false;
+  o.skipped++;
+  return o.skipped % REASK_EVERY !== 0;
+}
+// What Twitch answered (not from memory). Unknown (null) changes nothing.
+export function noteDead(job, source, found) {
+  if (found === null || found === undefined) return;
+  const o = deadOf(job, source);
+  if (found) o.found++; else o.misses++;
 }
 export async function findOwn(seg, tried) {
   for (const sfx of SUFFIXES) {
@@ -441,7 +484,7 @@ export async function resolveSegment(s, report) {
     trace('check', s, `part ${s.num}: ${s.source === undefined ? 'unsettled' : s.source === 'saved' ? 'saved copy' : s.source ? `restorable from ${s.source.includes('/') ? s.source.replace('/', ' ') : s.job.dir + ' ' + s.source}` : s.unknown ? 'unknown (network or server errors)' : 'deleted everywhere'} (${tried.filter((t) => !t.remembered && t.tries.length).length} request(s), ${entry.ms} ms)`, {
       num: s.num, startSec: s.start, durationSec: s.duration, source: s.source, unknown: !!s.unknown, confirmedByPlayback: !!s.confirmed, savedCopy: s.job.saved.has(s.num),
       verdict: entry.verdict, ms: entry.ms, requestMs: entry.requestMs, waitedForSlotMs: Math.max(0, entry.ms - entry.requestMs),
-      asked: tried.map((t) => ({ source: t.source, url: t.url, answer: t.found ? 'exists' : t.found === false ? 'deleted (403/404/410)' : 'unknown', from: t.remembered ? 'memory or deleted-files cache (no request)' : t.tries.length ? 'request' : 'another check asked it', statuses: t.tries, ms: t.ms })),
+      asked: tried.map((t) => ({ source: t.source, url: t.url, answer: t.skipped ? 'not asked' : t.found ? 'exists' : t.found === false ? 'deleted (403/404/410)' : 'unknown', from: t.skipped ? 'not asked: always refused in this VOD (no request)' : t.remembered ? 'memory or deleted-files cache (no request)' : t.tries.length ? 'request' : 'another check asked it', statuses: t.tries, ms: t.ms })),
       order: (s.job.auto ? 'audio_only while it pays off, then: ' : '') + 'saved copy, then same quality (.ts, -unmuted.ts), then other qualities best first: ' + donorDirs(s.job).join(', '),
     });
   }
@@ -500,6 +543,7 @@ export function checkVerdict(s) {
 export function describeTried(job, tried) {
   if (!tried.length) return 'nothing (answered by the saved copy or playback)';
   return tried.map((t) => {
+    if (t.skipped) return `${fileLabel(job, t.source)}: not asked (refused ${DEAD_AFTER}+ times in this VOD, never found)`;
     const what = t.found ? 'found' : t.found === false ? 'deleted' : 'no answer';
     const why = t.remembered ? 'remembered' : t.tries && t.tries.length ? t.tries.join(', ') : 'asked by another check';
     return `${fileLabel(job, t.source)}: ${what} (${why})`;

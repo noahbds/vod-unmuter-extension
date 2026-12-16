@@ -10,6 +10,7 @@ import { spaceOverTime } from './dev-space.js';
 import { problemList } from './dev-problems.js';
 import { marksOf, sinceThen } from '../src/dev/compare.js';
 import { perDay } from '../src/dev/lifespan.js';
+import { ssaiBad as isSsaiBad } from '../src/dev/signals.js';
 import { partFlow } from '../src/dev/inspect.js';
 import { RATES, byDay, byVersion, daysOf } from '../src/dev/perf.js';
 import { addDays } from '../src/dev/aggregate.js';
@@ -33,7 +34,7 @@ export function overviewTab(app) {
     const trend = (c, values, about) => { const s = spark(values); if (s) { s.removeAttribute('aria-hidden'); s.setAttribute('role', 'img'); s.setAttribute('aria-label', about); c.append(s); c.dataset.tip = about; } return c; };
     const fresh = list.filter((f) => !isKnown(f, d.known, d.version)), serious = fresh.filter((f) => f.level === 3).length, look = fresh.filter((f) => f.level === 2).length;
     const lastRun = d.runs.filter((r) => r.result).pop();
-    const ssaiAll = d.stats.flatMap((s) => s.ssai || []), ssaiOk = ssaiAll.filter((x) => x.outcome === 'switched').length, ssaiClean = ssaiAll.filter((x) => x.outcome === 'clean').length, ssaiBad = ssaiAll.filter((x) => x.outcome === 'fallback' || x.outcome === 'unbypassed').length;
+    const ssaiAll = d.stats.flatMap((s) => s.ssai || []), ssaiOk = ssaiAll.filter((x) => x.outcome === 'switched').length, ssaiClean = ssaiAll.filter((x) => x.outcome === 'clean').length, ssaiBad = ssaiAll.filter(isSsaiBad).length;
     const ssaiGql = ssaiAll.filter((x) => x.kind === 'gql' && x.outcome === 'switched').length, ssaiMaster = ssaiAll.filter((x) => x.kind === 'master' && x.outcome === 'switched').length;
     const ssaiCard = ssaiAll.length ? card('Twitch VOD SSAI', ssaiBad ? `${num(ssaiBad)} failed` : ssaiOk ? `${num(ssaiOk)} bypassed` : `${num(ssaiClean)} clean`,
       [ssaiGql && `${num(ssaiGql)} GQL`, ssaiMaster && `${num(ssaiMaster)} master`, ssaiClean && `${num(ssaiClean)} direct`, ssaiBad && `${num(ssaiOk)} bypassed`].filter(Boolean).join(' · ') || 'seen',

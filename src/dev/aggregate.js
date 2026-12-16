@@ -41,6 +41,9 @@ export const addDays = (into, days) => { for (const [k, d] of Object.entries(day
 const inc = (o, k, n = 1) => { o[k] = (o[k] || 0) + n; };
 const brief = (l) => ({ t: l.t, where: l.where, text: String(l.text).slice(0, 300), seg: l.seg, q: l.q, stage: l.stage });
 
+// The computer's sleeps seen so far, whatever the line's VOD (a sleep is
+// noted with none): a request's time per day leaves them out (foldDay).
+let seenSleeps = [];
 export function fold(s, l) {
   s.first = s.first === null ? l.t : Math.min(s.first, l.t);
   s.last = Math.max(s.last || 0, l.t);
@@ -50,7 +53,7 @@ export function fold(s, l) {
   const d = l.data && typeof l.data === 'object' ? l.data : {};
   if (d.vodId && !s.vodId) s.vodId = String(d.vodId);
   if (l.stage === 'fault') s.faults++;
-  if (l.stage === 'sleep' && d.to > d.from) { s.sleeps = addSleep(s.sleeps, d).slice(-KEEP.sleeps); return s; }
+  if (l.stage === 'sleep' && d.to > d.from) { s.sleeps = addSleep(s.sleeps, d).slice(-KEEP.sleeps); seenSleeps = addSleep(seenSleeps, d).slice(-KEEP.sleeps); return s; }
   if (l.stage === 'crash') { push(s, 'crashes', Object.assign(brief(l), { file: d.file, line: d.line, stack: String(d.stack || '').slice(0, 1500) })); return s; }
   // Made up with the Dev page's failure switches: not a problem of the extension.
   if (severity(l) === 'bad' && !l.fault) { s.errorCount++; push(s, 'errors', brief(l)); }
@@ -77,9 +80,17 @@ export function fold(s, l) {
       host: d.host || null, segmentHost: d.segmentHost || null, files: d.files, totalDuration: d.totalDuration || null,
       contentOffset: d.contentOffset, mediaSeq: d.mediaSeq, hasEndlist: d.hasEndlist, hasDna: d.hasDna,
       ms: d.ms, status: d.status, error: d.error || null,
+      step: d.step || null, gqlMs: d.gqlMs ?? null, usherMs: d.usherMs ?? null, readMs: d.readMs ?? null,
+      session: d.session || null, directSession: d.directSession || null,
+      weaverList: d.weaverList || null, directList: d.directList || null, lost: d.lost || null, gained: d.gained || null,
+      usher: d.usher || null, reqToken: d.reqToken || null, newToken: d.newToken || null, media: d.media || null,
+      text: l.text, tab: l.tab || null, version: l.ver || l.version || null,
     });
     return s;
   }
+  // (A VOD's sound deleted, e.g. from the menu: saving it again downloads
+  // each part again, which isn't "downloaded twice".)
+  if (l.stage === 'storage' && d.removed && l.vod) s.downloads = {};
   if (l.stage === 'storage' && d.removed) { push(s, 'removed', { t: l.t, why: d.why, reason: d.reason, parts: d.parts, bytes: d.bytes, vods: (d.vods || []).map((v) => v.vod).slice(0, 20) }); return s; }
   if (l.stage === 'sound') { push(s, 'sounds', { t: l.t, tested: (d.sample || []).length, sample: d.sample, unreadable: d.unreadable, silent: d.silent, gaps: d.gaps, holes: d.holes, joins: d.joins }); return s; }
   if (l.stage === 'compress' && d.trouble) { push(s, 'restarts', { t: l.t, kind: d.trouble, num: d.num ?? l.seg, why: d.why, again: d.again, ranMs: d.ranMs, parts: d.parts, unanswered: d.unanswered, hidden: d.hidden, left: d.left, input: d.input, tab: l.tab }); return s; }
@@ -134,11 +145,12 @@ function foldDay(s, l, d) {
     if (isBusyStatus(d.status)) add('busy');
     add('requests');
     add('bytes', Number(d.bytes) || 0);
-    if (d.ms >= 0) { add('requestMs', d.ms); add('timed'); }
+    if (d.ms >= 0) { add('requestMs', Math.max(0, d.ms - Math.max(l.asleep || 0, d.ms > 0 ? asleepMs(seenSleeps, l.t - d.ms, l.t) : 0))); add('timed'); } // (without the sleep: a request open while the computer slept isn't a slow one)
     if (isGoneStatus(d.status)) add('gone');
     if (isBusyStatus(d.status) || (d.status === 'error' && !isAborted(d))) add('failed');
   } else if (l.stage === 'save' && /^part \d+ saved/.test(l.text)) {
     add('saved');
+    if (d.from && d.from !== 'audio_only') add('fromVideo'); // (a video file is many times bigger: failures.js regressions)
     add('stored', Number(d.storedBytes) || 0);
     if (d.timing) {
       add('timedParts');

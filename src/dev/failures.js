@@ -78,7 +78,18 @@ export function regressions(d) {
     const before = list.slice(0, -1).filter((x) => (x[field] || 0) >= n).pop();
     if (!before || (now[field] || 0) < n) continue;
     const a = RATES[k][1](before), b = RATES[k][1](now);
-    if (a > 0 && b > a * WORSE && (k !== 'failedShare' || b > 0.01)) out.push({ key: k, label: RATES[k][0], was: a, is: b, by: b / a, from: before.ver, to: now.ver });
+    if (!(a > 0 && b > a * WORSE && (k !== 'failedShare' || b > 0.01))) continue;
+    const x = { key: k, label: RATES[k][0], was: a, is: b, by: b / a, from: before.ver, to: now.ver };
+    // Per saved part, it depends on where the parts came from: a part saved
+    // from a video file (its audio-only one deleted) downloads several MB, one
+    // from audio-only about 250 KB. A version that saved other VODs (seen:
+    // one VOD saved again from Source after it was deleted by hand) isn't
+    // worse for it.
+    if (k === 'bytesPerPart' || k === 'requestsPerPart') {
+      const sa = (before.fromVideo || 0) / before.saved, sb = (now.fromVideo || 0) / now.saved;
+      if (Math.abs(sb - sa) > 0.1 && Math.max(sa, sb) > 1.5 * Math.min(sa, sb)) x.mix = { was: sa, is: sb };
+    }
+    out.push(x);
   }
   return out;
 }

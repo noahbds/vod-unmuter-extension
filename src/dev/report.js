@@ -1,6 +1,8 @@
 // Dev version. Pure: a problem, a VOD or a run as short Markdown, for a bug
 // report; and a whole log as one, for an AI or a first look.
-import { findings, RESULTS, span, totals, vodList } from './findings.js';
+import { findings, RESULTS, sleepsOf, span, totals, vodList } from './findings.js';
+import { markSleep } from './awake.js';
+import { ssaiBad as isSsaiBad } from './signals.js';
 import { lossCauses, CAUSES, groupProblems, madeOf, offTime } from './causes.js';
 import { errorGroups } from './failures.js';
 import { archiveOf } from './archive.js';
@@ -27,7 +29,7 @@ export function summaryReport(d, lines, { note = '' } = {}) {
   const t = totals(d), vods = vodList(d), list = findings(d), recs = archiveOf(d, vods), results = {}, waste = wasteOf(d.stats), all = stretchesOf(d, d.now), from = all.length ? all[0].from : 0;
   for (const v of vods) results[v.result] = (results[v.result] || 0) + 1;
   const times = d.stats.map((s) => s.first).filter(Boolean);
-  const ssai = d.stats.flatMap((s) => s.ssai || []), ssaiOk = ssai.filter((x) => x.outcome === 'switched').length, ssaiClean = ssai.filter((x) => x.outcome === 'clean').length, ssaiBad = ssai.filter((x) => x.outcome === 'fallback' || x.outcome === 'unbypassed').length;
+  const ssai = d.stats.flatMap((s) => s.ssai || []), ssaiOk = ssai.filter((x) => x.outcome === 'switched').length, ssaiClean = ssai.filter((x) => x.outcome === 'clean').length, ssaiBad = ssai.filter(isSsaiBad).length;
   const row = (f) => `- **${{ 3: 'Serious', 2: 'Look', 1: 'Note' }[f.level]}**: ${f.title}${f.items ? ` (${f.items.length}: ${madeOf(f.items)})` : `. ${f.text}${f.vod ? ` [${f.vod}]` : ''}`}${f.at ? ` (last ${at(f.at).slice(0, 16)})` : ''}`;
   return [`# VOD Unmuter ${d.version} (dev)`, '', `${browserOf(d.userAgent)}. Exported ${at(d.now)} UTC. The log starts ${times.length ? at(Math.min(...times)) : '?'} UTC. All times are UTC.`, '',
     ...(note ? ['## What the person says', '', note, ''] : []),
@@ -41,7 +43,7 @@ export function summaryReport(d, lines, { note = '' } = {}) {
     `- Auto-save runs: ${n(d.runs.length)}`, '',
     '## Why sound was lost', '', ...(lossCauses(recs, offTime(d)).map((c) => `- ${CAUSES[c.cause]}: ${n(c.parts)} parts of ${c.n} VOD(s). E.g. ${c.list[0].r.channel} ${c.list[0].r.vodId}: ${c.list[0].why}`)), '',
     '## Problems', '', ...(list.length ? groupProblems(list, d).map(row) : ['None found.']), '',
-    '## Distinct failures', '', ...errorGroups(lines).slice(0, 15).flatMap((g) => [`- ${n(g.n)}× ${g.stage || g.level}: ${g.pattern} (first ${at(g.first)}, last ${at(g.last)}${g.vods.length ? `, ${g.vods.length} VOD(s)` : ''})`, `  e.g. \`${String(g.example.text).slice(0, 200).replace(/`/g, '\'')}\``]), '',
+    '## Distinct failures', '', ...errorGroups(markSleep(lines, sleepsOf(d))).slice(0, 15).flatMap((g) => [`- ${n(g.n)}× ${g.stage || g.level}: ${g.pattern} (first ${at(g.first)}, last ${at(g.last)}${g.vods.length ? `, ${g.vods.length} VOD(s)` : ''})`, `  e.g. \`${String(g.example.text).slice(0, 200).replace(/`/g, '\'')}\``]), '',
     '## Where to look', '',
     '- `overview.json`: every problem with its numbers; `tables/*.csv`: VODs, parts, requests, checks, runs', '- `vods/<VOD>/timeline.json`: one VOD in order; `check.json`, `request.json`, `save.json`, `play.json`: its traces', '- `background/runs-detailed.json`: each run, and why VODs were taken or left', '- `background/live-state.json`: what was running at that moment', ''].filter((x, i, l) => x !== '' || l[i - 1] !== '').join('\n');
 }
