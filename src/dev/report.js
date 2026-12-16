@@ -27,7 +27,7 @@ export function summaryReport(d, lines, { note = '' } = {}) {
   const t = totals(d), vods = vodList(d), list = findings(d), recs = archiveOf(d, vods), results = {}, waste = wasteOf(d.stats), all = stretchesOf(d, d.now), from = all.length ? all[0].from : 0;
   for (const v of vods) results[v.result] = (results[v.result] || 0) + 1;
   const times = d.stats.map((s) => s.first).filter(Boolean);
-  const ssai = d.stats.flatMap((s) => s.ssai || []), ssaiOk = ssai.filter((x) => x.outcome === 'switched').length, ssaiBad = ssai.length - ssaiOk;
+  const ssai = d.stats.flatMap((s) => s.ssai || []), ssaiOk = ssai.filter((x) => x.outcome === 'switched').length, ssaiClean = ssai.filter((x) => x.outcome === 'clean').length, ssaiBad = ssai.filter((x) => x.outcome === 'fallback' || x.outcome === 'unbypassed').length;
   const row = (f) => `- **${{ 3: 'Serious', 2: 'Look', 1: 'Note' }[f.level]}**: ${f.title}${f.items ? ` (${f.items.length}: ${madeOf(f.items)})` : `. ${f.text}${f.vod ? ` [${f.vod}]` : ''}`}${f.at ? ` (last ${at(f.at).slice(0, 16)})` : ''}`;
   return [`# VOD Unmuter ${d.version} (dev)`, '', `${browserOf(d.userAgent)}. Exported ${at(d.now)} UTC. The log starts ${times.length ? at(Math.min(...times)) : '?'} UTC. All times are UTC.`, '',
     ...(note ? ['## What the person says', '', note, ''] : []),
@@ -36,7 +36,7 @@ export function summaryReport(d, lines, { note = '' } = {}) {
     `- Muted parts: ${n(t.sound.muted)}. Gone before the first check: ${n(t.sound.goneFirst)}. Lost between two checks: ${n(t.sound.lost)}. Saved and still here: ${n(t.saved.parts)} (${mb(t.saved.bytes)})`,
     `- Requests: ${n(t.requests)}, half under ${span(t.ms.median) || '?'}, 5% over ${span(t.ms.slow) || '?'}. Downloaded: ${mb(t.bytes)}`,
     `- Files asked for: ${n(waste.asked)}, found ${waste.asked ? Math.round((100 * waste.found) / waste.asked) : 0}%${waste.never.length ? `. Never found: ${waste.never.map((x) => `${x.name} (${n(x.asked)})`).join(', ')}` : ''}`,
-    ssai.length ? `- Twitch VOD SSAI: ${n(ssaiOk)} bypassed${ssaiBad ? `, ${n(ssaiBad)} failed/unbypassed` : ''}` : '',
+    ssai.length ? `- Twitch VOD SSAI: ${n(ssaiOk)} bypassed, ${n(ssaiClean)} clean (no SSAI)${ssaiBad ? `, ${n(ssaiBad)} failed/unbypassed` : ''}` : '',
     from ? `- The extension was running ${Math.round((100 * coveredMs(all, from, d.now)) / Math.max(1, d.now - from))}% of the ${span(d.now - from)} recorded` : '',
     `- Auto-save runs: ${n(d.runs.length)}`, '',
     '## Why sound was lost', '', ...(lossCauses(recs, offTime(d)).map((c) => `- ${CAUSES[c.cause]}: ${n(c.parts)} parts of ${c.n} VOD(s). E.g. ${c.list[0].r.channel} ${c.list[0].r.vodId}: ${c.list[0].why}`)), '',

@@ -34,6 +34,7 @@ import { runsTab, squeezed } from './dev-runs.js';
 import { runPage } from './dev-run.js';
 import { raceTab } from './dev-race.js';
 import { speedTab } from './dev-speed.js';
+import { ssaiTab } from './dev-ssai.js';
 import { compressTab } from './dev-compress.js';
 import { stateTab } from './dev-state.js';
 import { logTab, traceTab } from './dev-lines.js';
@@ -55,7 +56,7 @@ import { matcher } from '../src/dev/signals.js';
 import { ACTION_DEVLOG_CLEAR } from '../src/common/protocol.js';
 
 const TABS = {
-  overview: ['Overview', overviewTab], failures: ['Failures', failuresTab], story: ['Story', storyTab], vods: ['VODs', vodsTab], runs: ['Auto-save runs', runsTab], race: ['Race', raceTab], coverage: ['Coverage', coverageTab], requests: ['Requests', requestsTab], compression: ['Compression', compressTab], speed: ['Speed', speedTab], channels: ['Channels', channelsTab],
+  overview: ['Overview', overviewTab], failures: ['Failures', failuresTab], story: ['Story', storyTab], vods: ['VODs', vodsTab], runs: ['Auto-save runs', runsTab], ssai: ['SSAI', ssaiTab], race: ['Race', raceTab], coverage: ['Coverage', coverageTab], requests: ['Requests', requestsTab], compression: ['Compression', compressTab], speed: ['Speed', speedTab], channels: ['Channels', channelsTab],
   log: ['Log', logTab], trace: ['Trace', traceTab], timeline: ['Timeline', timelineTab], storage: ['Storage', storageTab], sound: ['Sound', soundTab], state: ['State', stateTab], rules: ['Rules', rulesTab], notes: ['Notes', notesTab], exports: ['Exports', exportsTab], tools: ['Tools', toolsTab], compare: ['Compare', compareTab],
 };
 const sources = []; // [0]: this browser; then the opened exports

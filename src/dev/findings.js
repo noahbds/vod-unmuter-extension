@@ -73,7 +73,9 @@ export const RULES = [
     const all = d.stats.flatMap((s) => s.ssai || []);
     if (!all.length) return [];
     const switched = all.filter((x) => x.outcome === 'switched');
-    const bad = all.filter((x) => x.outcome !== 'switched');
+    const bad = all.filter((x) => x.outcome === 'fallback' || x.outcome === 'unbypassed');
+    const clean = all.filter((x) => x.outcome === 'clean');
+    const degraded = switched.filter((x) => (x.maxRes && x.retryMaxRes && x.maxRes !== x.retryMaxRes) || (x.maxBitrate && x.retryMaxBitrate && x.retryMaxBitrate < x.maxBitrate));
     const out = [];
     if (bad.length) {
       const last = bad.reduce((a, b) => (b.t > a.t ? b : a));
@@ -82,7 +84,15 @@ export const RULES = [
       out.push({
         level: 3, at: last.t, count: bad.length,
         text: [unbypassed && `${plural(unbypassed, 'unbypassed /v1/vod/ playlist')}`, fallback && `${plural(fallback, 'bypass retry')} failed`].filter(Boolean).join(', '),
-        filter: { stages: ['ssai'] },
+        tab: 'ssai',
+      });
+    }
+    if (degraded.length) {
+      const last = degraded.reduce((a, b) => (b.t > a.t ? b : a));
+      out.push({
+        level: 2, at: last.t, count: degraded.length,
+        text: `bypass changed token quality cap ${plural(degraded.length, 'time')} (${last.maxRes || '?'} → ${last.retryMaxRes || '?'})`,
+        tab: 'ssai',
       });
     }
     if (switched.length) {
@@ -91,10 +101,11 @@ export const RULES = [
       const masterN = switched.filter((x) => x.kind === 'master').length;
       const times = switched.map((x) => x.ms).filter((x) => typeof x === 'number');
       const avg = times.length ? Math.round(times.reduce((a, b) => a + b, 0) / times.length) : null;
+      const hitRate = clean.length + gqlN ? ` · ${Math.round((100 * gqlN) / (clean.length + gqlN))}% SSAI rollout rate` : '';
       out.push({
         level: 1, at: last.t, count: switched.length,
-        text: `bypassed ${plural(switched.length, 'time')} (${[gqlN && `${gqlN} GQL`, masterN && `${masterN} master fallback`].filter(Boolean).join(', ')})${avg !== null ? `, avg ${span(avg)}` : ''}`,
-        filter: { stages: ['ssai'] },
+        text: `bypassed ${plural(switched.length, 'time')} (${[gqlN && `${gqlN} GQL`, masterN && `${masterN} master fallback`].filter(Boolean).join(', ')})${avg !== null ? `, avg ${span(avg)}` : ''}${hitRate}`,
+        tab: 'ssai',
       });
     }
     return out;
