@@ -11,10 +11,17 @@ import { FORMATS } from '../storage/records.js';
 // Binary fields of a record are written as { $bin: [offset, length] }.
 const BACKUP_MAGIC = 'VODUNMUTER-BACKUP\n';
 const BACKUP_FORMAT = 1;
+const MAX_HEADER_BYTES = 64 * 1024 * 1024; // 64 MB cap before reading/parsing JSON
 const BATCH = 40; // parts read or written at a time
 const AUDIO_KEY_RE = /^([A-Za-z0-9_-]+)\|(\d+)$/;
 
-export async function exportSaved(vodKeys, extra) {
+export function exportSaved(vodKeys, extra) {
+  const run = () => exportSavedUnlocked(vodKeys, extra);
+  const locks = typeof navigator !== 'undefined' && navigator.locks;
+  return locks ? locks.request('vod-unmuter-compress', run) : run();
+}
+
+async function exportSavedUnlocked(vodKeys, extra) {
   const vods = (await listSaved()).filter((v) => !vodKeys || vodKeys.includes(v.vod));
   const header = { format: BACKUP_FORMAT, app: 'Twitch VOD Unmuter', exported: Date.now(), vods, audio: [] };
   if (extra && extra.settings && typeof extra.settings === 'object') header.settings = extra.settings;
@@ -61,9 +68,15 @@ export async function exportSaved(vodKeys, extra) {
 
 export async function readBackupHeader(file) {
   const magicLen = BACKUP_MAGIC.length;
+  if (!file || typeof file.size !== 'number' || file.size < magicLen + 4) {
+    throw new Error('This is not a VOD Unmuter backup file.');
+  }
   const start = new Uint8Array(await file.slice(0, magicLen + 4).arrayBuffer());
   if (new TextDecoder().decode(start.subarray(0, magicLen)) !== BACKUP_MAGIC) throw new Error('This is not a VOD Unmuter backup file.');
   const headLen = new DataView(start.buffer).getUint32(magicLen, true);
+  if (!headLen || headLen > MAX_HEADER_BYTES || magicLen + 4 + headLen > file.size) {
+    throw new Error('This backup file is damaged or incomplete.');
+  }
   const head = JSON.parse(new TextDecoder().decode(await file.slice(magicLen + 4, magicLen + 4 + headLen).arrayBuffer()));
   if (!head || head.format !== BACKUP_FORMAT || !Array.isArray(head.vods) || !Array.isArray(head.audio)) {
     throw new Error('This backup was made by a newer version of the extension, or is damaged.');
@@ -71,10 +84,26 @@ export async function readBackupHeader(file) {
   return { head, dataStart: magicLen + 4 + headLen };
 }
 
+function validateBackupRanges(audio, dataStart, fileSize) {
+  for (const entry of audio) {
+    if (!entry || !entry.rec || typeof entry.rec !== 'object') continue;
+    for (const value of Object.values(entry.rec)) {
+      if (!value || !Array.isArray(value.$bin)) continue;
+      if (value.$bin.length !== 2) throw new Error('The backup file is damaged.');
+      const [off, len] = value.$bin;
+      if (!Number.isSafeInteger(off) || !Number.isSafeInteger(len) || off < 0 || len < 0 || dataStart + off + len > fileSize) {
+        throw new Error('The backup file is incomplete.');
+      }
+    }
+  }
+}
+
 // Adds what is in the file. Segments already saved here are kept as they
 // are. Returns { vods, added, skipped, bytes, vodKeys, storageFull? }.
 export async function importSaved(file, onProgress) {
   const { head, dataStart } = await readBackupHeader(file);
+  // Validate every binary range before writing any record to IndexedDB.
+  validateBackupRanges(head.audio, dataStart, file.size);
   const vodMeta = new Map(head.vods.filter((v) => v && typeof v.vod === 'string').map((v) => [v.vod, v]));
   const result = { vods: new Set(), added: 0, skipped: 0, bytes: 0 };
   let hitQuota = false;

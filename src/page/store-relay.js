@@ -7,7 +7,7 @@
 // extension's copy of the saved list up to date (the menu shows it without a
 // Twitch tab): a few seconds after the page opens, and after saved audio
 // changes.
-import { callStore, connectStore, onSavedChange, STORE_CHANNEL } from '../storage/client.js';
+import { callStore, connectStore, onSavedChange, onStoreDirect, STORE_CHANNEL } from '../storage/client.js';
 import { log } from '../shared/logger.js';
 import { channel, RESTRICTED } from '../shared/state.js';
 import { PAGE_SAVED_LIST, postToBridge } from '../common/protocol.js';
@@ -21,7 +21,7 @@ function startStoreWorker() {
     const worker = new Worker(url);
     worker.addEventListener('error', (e) => log('warn', 'the saved-audio worker failed to start', e.message || ''));
     const ch = new MessageChannel();
-    worker.postMessage({ type: 'vod-unmuter-store' }, [ch.port1]);
+    worker.postMessage({ type: 'vod-unmuter-store', channel: STORE_CHANNEL }, [ch.port1]);
     connectStore(ch.port2);
   } catch (e) {
     log('info', 'saved audio is unavailable here: the page can\'t start a worker', e);
@@ -36,23 +36,45 @@ const SETTLE_MS = 3000;
 const MAX_WAIT_MS = 15000;
 function startSavedListCopy() {
   if (location.hostname !== 'www.twitch.tv' || window !== window.top) return;
-  let timer = null, initTimer = null, firstChange = 0;
+  let timer = null, initTimer = null, firstChange = 0, persistAsked = false;
+  async function ensurePersistentStorage() {
+    if (persistAsked || location.pathname === '/robots.txt') return;
+    if (document.visibilityState !== 'visible') {
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') ensurePersistentStorage();
+      }, { once: true });
+      return;
+    }
+    persistAsked = true;
+    try {
+      const st = navigator.storage;
+      if (!st || typeof st.persist !== 'function') return;
+      if (typeof st.persisted === 'function' && await st.persisted()) return;
+      await st.persist();
+    } catch (e) { /* browser declined or unsupported */ }
+  }
   async function sendList() {
     timer = null;
     initTimer = null;
     firstChange = 0;
     const vods = await callStore('listSaved').catch(() => undefined);
     if (!Array.isArray(vods)) return; // storage unavailable here
+    if (vods.length) ensurePersistentStorage();
     let quota = null;
     try { quota = (await navigator.storage.estimate()).quota; } catch (e) { /* ignore */ }
     postToBridge(window, PAGE_SAVED_LIST, { vods, quota });
   }
-  onSavedChange(() => {
+  const scheduleSend = () => {
     const now = Date.now();
     if (!firstChange) firstChange = now;
     clearTimeout(timer);
     timer = setTimeout(sendList, Math.max(0, Math.min(SETTLE_MS, firstChange + MAX_WAIT_MS - now)));
-  });
+  };
+  onSavedChange(scheduleSend);
+  try {
+    const totalCh = new BroadcastChannel('vod-unmuter-saved-total');
+    totalCh.addEventListener('message', scheduleSend);
+  } catch (e) { /* ignore */ }
   if (channel) {
     channel.addEventListener('message', (ev) => {
       if (ev.data && ev.data.type === 'devClear' && ev.data.all) {
@@ -72,16 +94,19 @@ export function startStoreRelay() {
   // (Twitch gives the originals only to www.twitch.tv, and saves live in
   // www.twitch.tv's storage): no storage worker there.
   if (RESTRICTED) { connectStore(null); return; }
+  let direct = false, ch = null;
+  onStoreDirect(() => { direct = true; if (ch) { try { ch.close(); } catch (e) { /* ignore */ } ch = null; } });
   startStoreWorker();
   startSavedListCopy();
-  let ch = null;
+  if (direct) return;
   try { ch = new BroadcastChannel(STORE_CHANNEL); } catch (e) { return; }
   ch.addEventListener('message', async (ev) => {
+    if (direct) return;
     const d = ev.data;
     if (!d || !d.from || typeof d.id !== 'number' || typeof d.fn !== 'string') return;
     let reply;
-    const progress = (done, total) => { try { ch.postMessage({ to: d.from, id: d.id, progress: [done, total] }); } catch (e) { /* ignore */ } };
+    const progress = (done, total) => { try { ch && ch.postMessage({ to: d.from, id: d.id, progress: [done, total] }); } catch (e) { /* ignore */ } };
     try { reply = { to: d.from, id: d.id, result: await callStore(d.fn, d.args, progress) }; } catch (e) { reply = { to: d.from, id: d.id, error: String((e && e.message) || e), name: e && e.name }; }
-    try { ch.postMessage(reply); } catch (e) { ch.postMessage({ to: d.from, id: d.id, error: 'could not send the answer' }); }
+    try { ch && ch.postMessage(reply); } catch (e) { try { ch && ch.postMessage({ to: d.from, id: d.id, error: 'could not send the answer' }); } catch (x) { /* ignore */ } }
   });
 }

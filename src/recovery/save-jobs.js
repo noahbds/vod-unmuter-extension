@@ -14,7 +14,7 @@ import { KBPS } from '../media/aac-config.js';
 import { aacSupported } from '../media/aac-support.js';
 import { markMissing } from '../storage/gone-cache.js';
 import { deleteSavedSegments, saveRecord } from '../storage/saved-audio.js';
-import { backupFirst, downloadPatient, expectedBytes, noteFileBytes, noteSmallerAnswer, noteSmallerSkip, renditionExt, saveDirs, saveLimited, saveOrder, smallerFirst, smallerOdds, takeRoom, traceBody, urlFor } from './probe-resolver.js';
+import { backupFirst, downloadPatient, expectedBytes, noteFileBytes, noteSmallerAnswer, noteSmallerSkip, renditionExt, saveDirs, saveLimited, saveOrder, SMALLER_TRIES, smallerFirst, smallerOdds, takeRoom, traceBody, urlFor } from './probe-resolver.js';
 import { isCurrent, jobOf, jobs } from './recovery-state.js';
 import { scheduleResult, sendResult } from './ui-report.js';
 import { noteVodTotals, recheckSaved } from './scan-scheduler.js';
@@ -199,16 +199,12 @@ function takeFromCheck(url, response) {
   if (!seg || job.saved.has(num) || handing.has(num)) return false;
   const ahead = saveMode() === 'unplayed' && !job.forceSave;
   if (ahead && ((!job.auto && job.position === undefined) || seg.played || notAhead(job, seg))) return false;
-  // A smaller quality has had this VOD's parts often enough (see
-  // smallerFirst): the check's download (maybe an 8.7 MB Source file) is
-  // not taken, saving downloads the smaller file. (An untried quality
-  // doesn't block it: the check's file costs nothing more, saving's tries
-  // of the smaller ones decide.)
-  // (Of the same kind as the check's file: its "-unmuted" backup when
-  // that's what the check found.)
+  // Don't grab large video files (720p/1080p/chunked) during check while
+  // smaller qualities (audio_only, 480p) are still untried or proven available.
   const sfx = m[3] ? '-unmuted.ts' : '.ts';
-  const smaller = smallerFirst(seg, m[1], undefined, (d) => urlFor(seg, d + '/' + sfx), true, sfx);
-  if (backupFirst(seg, m[1], sfx, undefined, true) && known.get(urlFor(seg, 'audio_only/-unmuted.ts')) !== false) smaller.unshift('audio_only/-unmuted.ts');
+  const needProven = expectedBytes(job, m[1]) < 5e6;
+  const smaller = smallerFirst(seg, m[1], undefined, (d) => urlFor(seg, d + '/' + sfx), needProven, sfx);
+  if (backupFirst(seg, m[1], sfx, undefined, needProven) && known.get(urlFor(seg, 'audio_only/-unmuted.ts')) !== false) smaller.unshift('audio_only/-unmuted.ts');
   if (smaller.length) {
     trace('handoff', seg, `part ${num}: not taken from the check (${m[1]}${sfx === '.ts' ? '' : ', ' + sfx}): saving tries ${smaller.join(', ')} first (smaller)`, { url, quality: m[1], suffix: sfx, smaller, odds: smallerOdds.get(job.vodBase) });
     return false;
@@ -288,46 +284,61 @@ export async function maybeSaveAll(job) {
   if (!quiet) log('info', `${jobName(job)}: saving the sound of ${todo.length} muted part(s)` +
     (ahead ? ` ahead of you ("Parts ahead of me"${job.position !== undefined ? `, from ${fmtTime(job.position)}` : ''})` : ' ("Every muted part")') +
     ` · downloading each part from the smallest quality that still has it: smaller ones than the check found are tried while they pay off on this VOD, ${SAVE_PARALLEL} at a time`);
-  await Promise.all(todo.map((seg) => saveLimited(async () => {
+  const saveOne = (seg) => saveLimited(async () => {
     const queueMs = saveLimited.waited;
     if (!savingOn(job) || job.limitReached || job.saved.has(seg.num)) return;
     if (skip(seg)) { passed++; return; } // the player moved past it meanwhile
-    for (const [dir, sfx, smaller] of saveOrder(seg, dirs, true)) {
-      const ext = await renditionExt(job, dir);
-      const url = urlFor(seg, dir + '/' + sfx, ext);
-      if (known.get(url) === false) {
-        if (smaller) noteSmallerSkip(job, dir + '/' + sfx);
-        trace('save', seg, `part ${seg.num}: ${dir}/${sfx} known as deleted, skipped`, { url });
-        continue;
-      }
-      let noted = !smaller; // a smaller quality's try counts once it answered
-      const tRoom = Date.now();
-      const giveBack = await takeRoom(seg, dir, expectedBytes(job, dir));
-      const roomMs = msSince(tRoom);
-      try {
-        const { r, bytes: body, ms } = await downloadPatient(saveLimited, url, { cache: 'no-store' }, 'save');
-        if (!r) throw new Error('network error, 3 tries');
-        if (smaller && (r.ok || isMiss(r.status))) {
-          noted = true;
-          noteSmallerAnswer(job, dir + '/' + sfx, r.ok);
-          if (r.ok) smallerHits[prettyQuality(dir)] = (smallerHits[prettyQuality(dir)] || 0) + 1;
-          else smallerMisses++;
-          trace('save', seg, `part ${seg.num}: smaller quality ${dir}${sfx === '.ts' ? '' : ` (${sfx})`} ${r.ok ? 'found: downloaded instead of the bigger file' : `deleted (${r.status})`}`, { url, status: r.status, odds: smallerOdds.get(job.vodBase) });
+    const order = saveOrder(seg, dirs, true);
+    // Track every reserved smaller-quality trial so early returns or errors
+    // always release untried candidates instead of poisoning smallerOdds.
+    const reserved = new Set(order.filter(([, , smaller]) => smaller).map(([d, s]) => d + '/' + s));
+    try {
+      for (const [dir, sfx, smaller] of order) {
+        const key = dir + '/' + sfx;
+        const ext = await renditionExt(job, dir);
+        const url = urlFor(seg, key, ext);
+        if (known.get(url) === false) {
+          if (smaller && reserved.delete(key)) noteSmallerSkip(job, key);
+          trace('save', seg, `part ${seg.num}: ${key} known as deleted, skipped`, { url });
+          continue;
         }
-        if (!r.ok) { if (isMiss(r.status)) markMissing(url, jobOf(url)); continue; }
-        known.set(url, true);
-        downloaded += body.length;
-        noteFileBytes(job, dir, body.length);
-        await saveFromBytes(seg, body, dir, ext === '.mp4', { queueMs, roomMs, headMs: ms.head, bodyMs: ms.body });
-        if (job.saved.has(seg.num)) from[prettyQuality(dir)] = (from[prettyQuality(dir)] || 0) + 1;
-        return;
-      } catch (e) {
-        if (!noted) noteSmallerSkip(job, dir + '/' + sfx);
-        log('debug', `${jobName(job)}: saving ${partName(seg)}: downloading the ${fileLabel(job, dir + '/' + sfx)} failed, trying the next file`, e);
-      } finally { giveBack(); }
+        const tRoom = Date.now();
+        const giveBack = await takeRoom(seg, dir, expectedBytes(job, dir));
+        const roomMs = msSince(tRoom);
+        try {
+          const { r, bytes: body, ms } = await downloadPatient(saveLimited, url, { cache: 'no-store' }, 'save');
+          if (!r) throw new Error('network error, 3 tries');
+          if (smaller && (r.ok || isMiss(r.status))) {
+            reserved.delete(key);
+            noteSmallerAnswer(job, key, r.ok);
+            if (r.ok) smallerHits[prettyQuality(dir)] = (smallerHits[prettyQuality(dir)] || 0) + 1;
+            else smallerMisses++;
+            trace('save', seg, `part ${seg.num}: smaller quality ${dir}${sfx === '.ts' ? '' : ` (${sfx})`} ${r.ok ? 'found: downloaded instead of the bigger file' : `deleted (${r.status})`}`, { url, status: r.status, odds: smallerOdds.get(job.vodBase) });
+          }
+          if (!r.ok) { if (isMiss(r.status)) markMissing(url, jobOf(url)); continue; }
+          known.set(url, true);
+          downloaded += body.length;
+          noteFileBytes(job, dir, body.length);
+          await saveFromBytes(seg, body, dir, ext === '.mp4', { queueMs, roomMs, headMs: ms.head, bodyMs: ms.body });
+          if (job.saved.has(seg.num)) from[prettyQuality(dir)] = (from[prettyQuality(dir)] || 0) + 1;
+          return;
+        } catch (e) {
+          if (smaller && reserved.delete(key)) noteSmallerSkip(job, key);
+          log('debug', `${jobName(job)}: saving ${partName(seg)}: downloading the ${fileLabel(job, key)} failed, trying the next file`, e);
+        } finally { giveBack(); }
+      }
+    } finally {
+      for (const key of reserved) noteSmallerSkip(job, key);
     }
     if (!job.saved.has(seg.num)) { failed.push(seg); trace('save', seg, `part ${seg.num}: no quality could be downloaded: not saved`, { tried: saveOrder(seg, dirs).map(([d, x]) => d + '/' + x) }); }
-  })));
+  });
+  // Warm up smaller-quality odds with the first SMALLER_TRIES parts before
+  // launching all SAVE_PARALLEL workers, so workers 4..8 don't speculatively
+  // download chunked while trials 1..3 are still in flight.
+  const warmup = todo.slice(0, SMALLER_TRIES);
+  const rest = todo.slice(SMALLER_TRIES);
+  await Promise.all(warmup.map(saveOne));
+  if (rest.length) await Promise.all(rest.map(saveOne));
   const added = job.saved.size - before.parts;
   if (!quiet || added) log('info', `${jobName(job)}: saved ${added} of ${todo.length} part(s) in ${((Date.now() - started) / 1000).toFixed(1)} s` +
     (added ? ` (${Object.entries(from).map(([q, n]) => `${n} from ${q}`).join(', ')}), +${(((job.savedBytes || 0) - before.bytes) / 1e6).toFixed(1)} MB lossless from ${(downloaded / 1e6).toFixed(1)} MB downloaded, ${job.saved.size} parts and ${((job.savedBytes || 0) / 1e6).toFixed(1)} MB saved for this VOD now` : '') +

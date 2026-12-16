@@ -47,8 +47,8 @@ This creates, in `dist/`:
 |---|---|
 | `dist/chrome/` | Chrome, Edge, Brave, Opera: *Load unpacked* |
 | `dist/firefox/` | Firefox: *Load Temporary Add-on* |
-| `twitch-vod-unmuter-chrome-2.2.1.zip` | Upload to the Chrome Web Store |
-| `twitch-vod-unmuter-firefox-2.2.1.zip` | Upload to addons.mozilla.org (signing) |
+| `twitch-vod-unmuter-chrome-3.0.0.zip` | Upload to the Chrome Web Store |
+| `twitch-vod-unmuter-firefox-3.0.0.zip` | Upload to addons.mozilla.org (signing) |
 
 The two builds differ only in `manifest.json` (Chrome runs the background
 script as a service worker, Firefox as a background page).
@@ -170,7 +170,7 @@ Click the extension's icon in the toolbar.
 | **Save audio for later** | On | Keeps the sound of muted parts on this computer (see below) |
 | **What to save** | Whole VOD | *Whole VOD*: every part that can still be unmuted, in the background. *Parts ahead of me*: only parts ahead of where you are. Nothing behind the player's position is downloaded (saving starts from it, nearest first). Once you've played 20 s at a position, saved copies of every part before it (watched or skipped) are removed; your furthest position is remembered per VOD |
 | **Saved quality** | High | *Original*: lossless. *High*: 96 kbps. *Small*: 64 kbps. See [compression](#compression) |
-| **Storage limit** | 1 GB | 250 MB to 5 GB, or no limit. When full, the oldest saved VODs are deleted first |
+| **Storage limit** | 5 GB | 250 MB to 5 GB, or no limit. When full, the oldest saved VODs are deleted first |
 | **Delete saved audio after** | 60 days | 7 days, 30 days, 60 days, 6 months or never. Twitch keeps VODs at most 60 days |
 | **Auto-save channels** | none | Channels whose new VODs are saved without playing them. See [below](#auto-save-channels) |
 | **Channels I follow** | Off | Also auto-saves every channel you follow on Twitch. See [below](#auto-save-channels) |
@@ -248,7 +248,7 @@ with neither (no WebCodecs AAC decoder) keeps saves lossless (*Original*,
 
 ### Storage limit
 
-Set in the popup (default 1 GB). When a new save doesn't fit, the **oldest
+Set in the popup (default 5 GB). When a new save doesn't fit, the **oldest
 saved VODs are deleted first**. If the VOD you're watching doesn't fit on its
 own, saving stops and the counter's panel says so. Compression frees space, so
 saving resumes by itself when it can.

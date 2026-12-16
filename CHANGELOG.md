@@ -1,6 +1,39 @@
 # Changelog
 
-## 2.2.1 (not released yet)
+## 3.0.0 (2026-12-16)
+
+- **Works with Twitch's new VOD SSAI playlists.** Twitch began rolling out
+  tokenized `/v1/vod/` playlists (`vod_ssai_options`) that hide `-muted`
+  segment names and made the extension show "Not active" while muted parts
+  stayed muted. The extension now requests the direct VOD playlist instead
+  (preserving login and subscriber access), and the diagnostic report
+  distinguishes a playlist-format mismatch from an unreachable player and
+  formats unlimited storage/retention settings clearly.
+- **Much smaller downloads and better recovery across playback and auto-save.**
+  - Fixed a reservation leak in smaller-quality trial tracking (`smallerOdds`)
+    that could permanently disable fallback qualities like `720p60` after early
+    hits, and stopped `smallerFirst` from treating `chunked` as smaller than
+    `360p30`.
+  - Auto-save now probes `audio_only` even when omitted from synthesized
+    playlists (such as TwitchNoSub), and donor lookup checks
+    `audio_only/-unmuted` first for both playback and auto-save while stopping
+    redundant 403 probes on unavailable `audio_only` originals.
+  - Prevented cold-start `chunked` downloads during checks and at the start of
+    saving while smaller qualities are still being tested.
+  - All-deleted non-live VODs now short-circuit after the 24-part spread sample
+    even when under 36 hours old, avoiding thousands of futile 403 requests.
+- **More reliable compression, auto-save scheduling, and backups.**
+  - Isolated AAC WebAssembly encoder retries to the same restarted worker slot
+    so a hung segment never poisons the second warm worker, and kept failed
+    parts eligible for retry instead of clearing `toCompress` immediately.
+  - Auto-save now dispatches urgent VOD saving before refreshing the followed
+    channels list, queues `end-watch` follow-ups while a batch is active, and
+    connects player workers directly to the storage worker over
+    `BroadcastChannel` to avoid background-tab main-thread throttling.
+  - Requests persistent browser storage directly (`navigator.storage.persist()`)
+    on visible `www.twitch.tv` tabs once audio is saved, validates backup file
+    headers and binary ranges before writing any records on import, and
+    serializes backup export with compression.
 
 - **Compressing no longer gets stuck.** In Firefox the encoder could stop
   without a word, and everything waited for it, up to 30 minutes per run.

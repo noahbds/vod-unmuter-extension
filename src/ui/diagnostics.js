@@ -3,6 +3,7 @@
 
 import { agoText, h } from './dom.js';
 import { settings, ui } from './state.js';
+import { unreachableMessage } from './explanations.js';
 import { CHANNEL } from '../common/protocol.js';
 
 export function browserName(uaString) {
@@ -37,7 +38,7 @@ export async function buildDiag() {
   if (!settings.enabled) problems.push('"Restore muted audio" is turned off');
   if (all.some((i) => i.idb === false)) problems.push('browser storage (IndexedDB) is blocked here, e.g. a private window: nothing can be saved');
   if (all.some((i) => i.storageFull)) problems.push('browser storage for twitch.tv is full: saving stopped');
-  if (ui.state && ui.state.type === 'unreachable') problems.push('couldn\'t reach Twitch\'s player on this page');
+  if (ui.state && ui.state.type === 'unreachable') problems.push(unreachableMessage(player.length > 0));
   if (ui.vodId && !player.length && !(ui.state && ui.state.type === 'restricted')) problems.push('the extension isn\'t running inside Twitch\'s player on this page');
   if (all.some((i) => i.restricted)) notes.push('embedded player or mobile site: Twitch only gives the original sound to www.twitch.tv');
   if (all.some((i) => i.aac === false)) notes.push('this browser can\'t compress saved audio (no AAC encoder): saves stay lossless');
@@ -49,7 +50,7 @@ export async function buildDiag() {
     '### VOD Unmuter diagnostic report',
     `- Version: ${settings.version || '?'} · ${browserName()} · ${new Date().toISOString()}`,
     `- Page: ${host}${ui.vodId ? ' · VOD ' + ui.vodId : ''}`,
-    `- Settings: restore ${settings.enabled ? 'on' : 'off'}, saving ${settings.saveAudio ? 'on' : 'off'} (${settings.saveMode}, ${settings.saveQuality}, limit ${settings.maxStorageMB} MB, keep ${settings.keepDays} days), ` +
+    `- Settings: restore ${settings.enabled ? 'on' : 'off'}, saving ${settings.saveAudio ? 'on' : 'off'} (${settings.saveMode}, ${settings.saveQuality}, ${settings.maxStorageMB ? `limit ${settings.maxStorageMB} MB` : 'no storage limit'}, ${settings.keepDays ? `keep ${settings.keepDays} days` : 'keep forever'}), ` +
       `counter ${settings.badge ? 'on' : 'off'}, green bar ${settings.recolor ? 'on' : 'off'}, skip muted ${settings.skipMuted ? 'on' : 'off'}, debug ${settings.debug ? 'on' : 'off'}, ${(settings.autoChannels || []).length} auto-save channel(s)${settings.autoFollowed ? ` + ${(settings.followedLogins || []).length} followed` : ''}`,
     st.type === 'result'
       ? `- Result: ${st.quality} · ${st.restored}/${st.muted} unmuted · ${reasons}` + (st.endedAt ? ` · stream ended ${agoText(Date.now() - st.endedAt)}` : '') +

@@ -1,6 +1,7 @@
 // Hook module (page and player worker): see src/hook/core.js.
 
 import { scope } from '../shared/scope.js';
+import { gql } from '../common/twitch.js';
 import { capSize, HAS_MUTED_RE, jobName, MUTED_RE } from '../shared/constants.js';
 import { devHooks, INSTANCE, IS_PAGE, mp4Dirs, ORIGIN, playlists, post, realFetch, renditions, RESTRICTED, segments, settings, vodIdsByBase } from '../shared/state.js';
 import { log, shortUrl, trace, tracing } from '../shared/logger.js';
@@ -57,8 +58,8 @@ export function readMaster(text, masterUrl) {
     inf = '';
     try {
       const u = new URL(line, masterUrl).href.split('?')[0];
-      // A live stream's (or an ad's) variant: not a VOD folder.
-      if (/\/v\d+\/playlist\//.test(u)) { nextMp4 = false; continue; }
+      // A live stream's, ad's, or SSAI weaver's variant: not a direct VOD folder.
+      if (/\/v\d+\/(?:playlist|vod)\//.test(u)) { nextMp4 = false; continue; }
       const dirEnd = u.lastIndexOf('/');
       const vodEnd = u.lastIndexOf('/', dirEnd - 1);
       const vodBase = u.slice(0, vodEnd + 1);
@@ -225,13 +226,125 @@ export function rewritePlaylist(text, playlistUrl, auto, existing) {
   return out;
 }
 
+// ------------------------------------------------------------ VOD SSAI bypass
+// Twitch's VOD SSAI experiment ("vod_ssai_options.enabled") routes the player
+// through elastic-weaver (/v1/vod/<token>.m3u8) with opaque /v1/segment/*.mp4
+// URLs that hide "-muted" filenames and serve only a 3-segment sliding window.
+// Requesting the token without Device-ID and with platform "_" returns the
+// direct CloudFront VOD playlist instead, preserving login/sub access.
+const GQL_RE = /^https:\/\/gql\.twitch\.tv\/gql(\?|$)/;
+const VOD_MASTER_RE = /\/vod\/(?:v\d+\/)?(\d+)\.m3u8/;
+
+function hasVodSsai(bodyText) {
+  if (!bodyText || !bodyText.includes('vod_ssai_options')) return false;
+  try {
+    const parsed = JSON.parse(bodyText);
+    const items = Array.isArray(parsed) ? parsed : [parsed];
+    for (const item of items) {
+      const val = item && item.data && item.data.videoPlaybackAccessToken && item.data.videoPlaybackAccessToken.value;
+      if (typeof val !== 'string' || !val.includes('vod_ssai_options')) continue;
+      const tok = JSON.parse(val);
+      if (tok && tok.vod_ssai_options && tok.vod_ssai_options.enabled) return true;
+    }
+  } catch (e) { /* ignore */ }
+  return false;
+}
+
+function stripSsaiFromGqlBody(rawReqBody) {
+  const parsed = JSON.parse(rawReqBody);
+  const items = Array.isArray(parsed) ? parsed : [parsed];
+  let touched = false;
+  for (const op of items) {
+    if (!op || typeof op !== 'object') continue;
+    const isVodOp = (op.variables && (op.variables.isVod || op.variables.vodID)) ||
+      (typeof op.operationName === 'string' && op.operationName.includes('PlaybackAccessToken')) ||
+      (typeof op.query === 'string' && op.query.includes('videoPlaybackAccessToken'));
+    if (!isVodOp) continue;
+    if (op.variables && typeof op.variables === 'object' && 'platform' in op.variables) {
+      op.variables.platform = '_';
+      touched = true;
+    }
+    if (typeof op.query === 'string' && /platform\s*:\s*"web"/.test(op.query)) {
+      op.query = op.query.replace(/platform\s*:\s*"web"/g, 'platform: "_"');
+      touched = true;
+    }
+  }
+  return touched ? JSON.stringify(parsed) : rawReqBody;
+}
+
+async function maybeStripVodSsai(input, init, url, res, rawReqBody) {
+  if (!res.ok || !rawReqBody || !/(?:videoPlaybackAccessToken|PlaybackAccessToken)/.test(rawReqBody)) return res;
+  try {
+    const text = await res.clone().text();
+    if (!hasVodSsai(text)) return res;
+    const headers = new Headers((init && init.headers) || (input && input.headers) || undefined);
+    headers.delete('device-id');
+    headers.delete('x-device-id');
+    const nextInit = {
+      method: 'POST',
+      headers,
+      body: stripSsaiFromGqlBody(rawReqBody),
+    };
+    const credentials = (init && init.credentials) || (input && input.credentials);
+    if (credentials) nextInit.credentials = credentials;
+    const signal = (init && init.signal) || (input && input.signal);
+    if (signal) nextInit.signal = signal;
+    const r2 = await realFetch.call(scope, url, nextInit);
+    if (r2.ok) {
+      const t2 = await r2.clone().text();
+      if (t2.includes('videoPlaybackAccessToken') && !hasVodSsai(t2)) {
+        log('info', 'VOD access token: switched from Twitch SSAI to the direct VOD playlist');
+        return r2;
+      }
+    }
+  } catch (e) { /* fall back to Twitch's response */ }
+  return res;
+}
+
+async function maybeUnwrapWeaverMaster(playlistUrl, text, res, init) {
+  const idMatch = String(playlistUrl || '').match(VOD_MASTER_RE);
+  if (!idMatch || !/\/v\d+\/vod\//.test(text)) return null;
+  try {
+    const gqlRes = await gql(
+      'query($id: ID!) { videoPlaybackAccessToken(id: $id, params: {platform: "_", playerBackend: "mediaplayer", playerType: "site"}) { value signature } }',
+      { variables: { id: idMatch[1] }, fetchImpl: (u, o) => realFetch.call(scope, u, o) },
+    );
+    if (!gqlRes.ok) return null;
+    const j = await gqlRes.json();
+    const tok = j && j.data && j.data.videoPlaybackAccessToken;
+    if (!tok || !tok.value || !tok.signature) return null;
+    const u2 = new URL(playlistUrl);
+    u2.searchParams.set('sig', tok.signature);
+    u2.searchParams.set('token', tok.value);
+    const nextInit = init && init.signal ? { signal: init.signal } : undefined;
+    const r2 = await realFetch.call(scope, u2.href, nextInit);
+    if (!r2.ok) return null;
+    const t2 = await r2.clone().text();
+    if (t2.includes('#EXT-X-STREAM-INF') && !/\/v\d+\/vod\//.test(t2)) {
+      log('info', `VOD ${idMatch[1]}: switched master playlist from Twitch SSAI to the direct VOD playlist`);
+      return { res: r2, text: t2, url: r2.url || u2.href };
+    }
+  } catch (e) { /* fall back to Twitch's response */ }
+  return null;
+}
+
 // ------------------------------------------------------------ fetch hook
 const restrictedNoted = new Set();
 const unmutedNoted = new Set(); // VOD folders already logged as "no muted parts"
 export async function handleOther(input, init, url) {
+  const isGql = IS_PAGE && settings.enabled && !!url && GQL_RE.test(url);
+  let rawReqBody = null;
+  if (isGql) {
+    if (init && typeof init.body === 'string') rawReqBody = init.body;
+    else if (input && typeof input === 'object' && typeof input.clone === 'function') {
+      try { rawReqBody = await input.clone().text(); } catch (e) { /* ignore */ }
+    }
+  }
   const sentAt = Date.now();
   const res = await realFetch.call(scope, input, init);
-  if (!settings.enabled || !url || !/\.m3u8(\?|$)/.test(url)) return res;
+  if (!settings.enabled || !url) return res;
+  if (isGql) return maybeStripVodSsai(input, init, url, res, rawReqBody);
+  if (!/\.m3u8(\?|$)/.test(url)) return res;
   if (devHooks.answer) devHooks.answer(url, res, sentAt);
   if (!res.ok) {
     // e.g. 403 for a sub-only VOD: another extension may answer instead.
@@ -243,7 +356,12 @@ export async function handleOther(input, init, url) {
     const playlistUrl = res.url || url;
     let entry = playlists.get(playlistUrl);
     const text = await res.clone().text();
-    if (text.includes('#EXT-X-STREAM-INF')) { readMaster(text, playlistUrl); return res; }
+    if (text.includes('#EXT-X-STREAM-INF')) {
+      const direct = await maybeUnwrapWeaverMaster(playlistUrl, text, res, init);
+      if (direct) { readMaster(direct.text, direct.url); return direct.res; }
+      readMaster(text, playlistUrl);
+      return res;
+    }
     // Stitched ad playlists (/v1/playlist/…) and playlists listing no file
     // are not the VOD: they must not make the player's VOD look unmuted.
     if (/\/v\d+\/playlist\//.test(playlistUrl) || !text.includes('#EXTINF')) return res;

@@ -151,7 +151,18 @@ async function runPending(also, onProgress) {
     if (res.stuck) break; // still marked too: the next run goes on
     // (Marked again meanwhile: more parts were saved, another round.)
     const now = (await listSaved()).find((x) => x.vod === v.vod);
-    if (now && now.toCompress && now.toCompress === v.toCompress) await updateVodInfo(v.vod, { toCompress: null });
+    if (now && now.toCompress && now.toCompress === v.toCompress) {
+      if (res.count && res.count.failed > 0) {
+        // Keep failed parts eligible for retry (up to 2 zero-progress passes)
+        // instead of clearing toCompress and leaving them lossless forever.
+        const m = /#r(\d+)$/.exec(String(v.toCompress));
+        const retries = res.changed > 0 ? 0 : (m ? Number(m[1]) + 1 : 1);
+        const base = String(v.toCompress).replace(/#r\d+$/, '');
+        await updateVodInfo(v.vod, { toCompress: retries <= 2 ? `${base}#r${retries}` : null });
+      } else {
+        await updateVodInfo(v.vod, { toCompress: null });
+      }
+    }
   }
   log('info', '@auto-save', `compressed ${changed} part(s) of ${list.length} saved VOD(s) in ${((Date.now() - started) / 1000).toFixed(1)} s, ${(freed / 1e6).toFixed(1)} MB freed (AAC ${kbps} kbps)`);
   trace('compress', null, `after auto-save: ${changed} part(s) of ${list.length} VOD(s) changed, ${(freed / 1e6).toFixed(2)} MB freed in ${Date.now() - started} ms`, { kbps, ms: Date.now() - started, vods: list.map((v) => v.vod), parts: total, changed, freedBytes: freed });

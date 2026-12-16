@@ -29,7 +29,11 @@ let nextId = 1;
 const waiting = new Map();   // id -> { resolve, reject, onProgress, at }
 let slowest = 0;             // longest answer so far, in ms (diagnostic report)
 
+let onDirectChannel = null;
+export function onStoreDirect(fn) { onDirectChannel = fn; }
+
 function answer(data) {
+  if (data && data.directChannel) { if (onDirectChannel) onDirectChannel(); return; }
   const w = data && waiting.get(data.id);
   if (!w) return;
   if (data.progress) { if (w.onProgress) w.onProgress(...data.progress); return; }
@@ -72,6 +76,7 @@ if (!IS_PAGE) {
   let ch = null;
   try { ch = new BroadcastChannel(STORE_CHANNEL); } catch (e) { /* unsupported */ }
   if (ch) {
+    if (typeof ch.unref === 'function') ch.unref(); // Node (tests): don't keep the process alive
     ch.addEventListener('message', (ev) => { if (ev.data && ev.data.to === INSTANCE) answer(ev.data); });
     send = (msg) => ch.postMessage(Object.assign({ from: INSTANCE }, msg));
   } else unavailable = true;

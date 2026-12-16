@@ -98,7 +98,8 @@ let running = null;
 let queued = null;
 // `force`: false, true ("check now": a channel was added), or 'all' (the
 // menu's "Check now" button: every older VOD too, twitch-vods.js).
-const stronger = (a, b) => (a === 'all' || b === 'all' ? 'all' : a || b);
+const rank = (x) => (x === 'all' ? 3 : x === true ? 2 : x === 'end-watch' ? 1 : 0);
+const stronger = (a, b) => (rank(a) >= rank(b) ? a : b);
 let queuedForce = false, queuedKind = 'asked'; // the queued run: forced if any of its askers was
 function check(force, kind = force ? 'asked' : 'alarm') {
   if (!running) {
@@ -162,9 +163,10 @@ async function checkRun(force, kind, runId) {
   const { autoBusyUntil } = await session.get({ autoBusyUntil: 0 });
   if (autoBusyUntil > Date.now()) {
     if (await isTabStillBusy()) {
-      if (force) await session.set({ autoQueued: stronger((await session.get({ autoQueued: false })).autoQueued, force) });
-      log('info', `auto-save: skipped, the previous run is still going (given up at ${new Date(autoBusyUntil).toLocaleTimeString()} if it never reports back)${force ? '; queued a follow-up check right after it finishes' : ''}`);
-      return { ok: false, busy: true, queued: !!force };
+      const wantQueue = force || (kind === 'end-watch' ? 'end-watch' : false);
+      if (wantQueue) await session.set({ autoQueued: stronger((await session.get({ autoQueued: false })).autoQueued, wantQueue) });
+      log('info', `auto-save: skipped, the previous run is still going (given up at ${new Date(autoBusyUntil).toLocaleTimeString()} if it never reports back)${wantQueue ? '; queued a follow-up check right after it finishes' : ''}`);
+      return { ok: false, busy: true, queued: !!wantQueue };
     }
     log('info', 'auto-save: clearing stale busy lock (no Twitch tab is running an auto-save)');
     await session.set({ autoBusyUntil: 0 });
@@ -241,9 +243,6 @@ async function checkRun(force, kind, runId) {
     await updateState((state) => { state.note = 'Waiting for a Twitch tab to be open'; });
     return { ok: false, noTab: true };
   }
-  // The followed list was due but not worth a tab of its own: read it now
-  // that there is one (used from the next run).
-  if (followedLater) await refreshFollowed(picked);
   const where = `tab ${picked.tab.id}`;
   devTrace('auto-save', `sending ${work.length} VOD(s) to tab ${picked.tab.id}`, { run: runId, work, meta, tab: { id: picked.tab.id, opened: !!picked.opened, active: !!picked.tab.active, url: String(picked.tab.url || '').split('?')[0] }, busyMinutes: BUSY_MINUTES });
   log('info', `auto-save: saving ${work.length} VOD(s) (${work.join(', ')}) in ` + (picked.opened
@@ -263,6 +262,9 @@ async function checkRun(force, kind, runId) {
     return { ok: false };
   }
   await devRunUpdate(runId, (r) => { r.work = work; r.tab = { id: picked.tab.id, own: !!picked.opened }; });
+  // The followed list is only used from the next run: refresh it after
+  // dispatching urgent VOD saving so it never delays saving.
+  if (followedLater) refreshFollowed(picked).catch(() => {});
   if (picked.opened) closeOwnTabAfter(BUSY_MINUTES + 1); // closed even if the run never reports back
   return { ok: true, work: work.length };
 }
@@ -305,7 +307,7 @@ async function finished(sender, compressing) {
   await session.set({ autoBusyUntil: 0, autoQueued: false, autoTab: null });
   if (autoQueued) {
     log('info', 'auto-save run finished; running the queued follow-up check now');
-    const res = await check(autoQueued);
+    const res = await check(autoQueued === 'end-watch' ? false : autoQueued, autoQueued === 'end-watch' ? 'end-watch' : 'asked');
     if (res && res.work > 0) return;
   }
   const { ownTab } = await session.get({ ownTab: null });

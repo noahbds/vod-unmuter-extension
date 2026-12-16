@@ -8,6 +8,12 @@ import { PAGE_ADD_AUTO_CHANNEL, postToBridge } from '../common/protocol.js';
 export const REPO = 'https://github.com/noahbds/vod-unmuter-extension';
 const WHY_URL = REPO + '#how-long-twitch-keeps-the-original-audio';
 
+export function unreachableMessage(playerResponding) {
+  return playerResponding
+    ? 'VOD Unmuter reached Twitch\'s player, but it has not identified muted parts in this VOD\'s playlist. They stay muted. The playlist format may have changed: copy the diagnostic report and open an issue on GitHub.'
+    : 'VOD Unmuter couldn\'t reach Twitch\'s player on this page, so muted parts stay muted. Reload the page. If it keeps happening, another extension may be starting the player first: copy the diagnostic report and open an issue on GitHub.';
+}
+
 // Short label of why a part is still muted (panel list).
 export const REASON_SHORT = {
   gone: 'deleted by Twitch', skipped: 'deleted by Twitch', network: 'not checked yet',
