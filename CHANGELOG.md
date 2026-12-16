@@ -1,5 +1,25 @@
 # Changelog
 
+## 3.0.1 (2026-12-16)
+
+- **The best quality is kept on VODs with Twitch's SSAI.** When the extension
+  swapped Twitch's SSAI playlist for the direct one, it asked for that
+  playlist without your login, and Twitch caps anonymous playback at 1080p:
+  a 1440p "Source" disappeared from the quality menu. It now asks with your
+  login, as Twitch's own player does, and without it only when that fails.
+- **Auto-save catches up after the computer sleeps.** Firefox holds the
+  20-minute auto-save back while the computer sleeps, so a VOD whose save
+  failed (e.g. cut off by sleep) could wait hours to be tried again. The
+  2-minute check now starts the overdue run soon after waking.
+- **Compression no longer trips on the same part every time.** A part that
+  stops the AAC encoder on two passes stays lossless instead of costing an
+  encoder restart, about a minute, on every pass.
+- **Fewer requests to Twitch.** When Twitch has deleted a whole kind of file
+  of a VOD (one quality's originals, or its "-unmuted" backups), checks stop
+  asking for it at every part and ask only now and then: about a quarter
+  fewer requests, with no part found less.
+- Code clean-up, with no change to what the extension does.
+
 ## 3.0.0 (2026-12-16)
 
 - **Works with Twitch's new VOD SSAI playlists.** Twitch began rolling out
