@@ -18,16 +18,9 @@ export async function loadSavedNums(vod) {
 export async function recordToAudio(rec) {
   if (!rec) return null;
   if (rec.fmt === 'deflate') return { type: rec.type, pts: rec.pts, packets: rec.packed ? await inflate(rec.data) : rec.data };
-  if (rec.fmt === 'adts') {
-    const bytes = rec.packed ? await inflate(rec.data) : rec.data;
-    const frames = splitAdts(bytes);
-    return frames.length ? { type: 0x0f, pts: rec.pts, packets: muxAdts(frames, rec.pts, adtsInfo(frames[0]).sampleRate) } : null;
-  }
-  if (rec.fmt === 'aac') {
-    const frames = splitAdts(rec.data);
-    return frames.length ? { type: 0x0f, pts: rec.pts, packets: muxAdts(frames, rec.pts, adtsInfo(frames[0]).sampleRate) } : null;
-  }
-  return null;
+  if (rec.fmt !== 'adts' && rec.fmt !== 'aac') return null;
+  const frames = splitAdts(rec.fmt === 'adts' && rec.packed ? await inflate(rec.data) : rec.data);
+  return frames.length ? { type: 0x0f, pts: rec.pts, packets: muxAdts(frames, rec.pts, adtsInfo(frames[0]).sampleRate) } : null;
 }
 
 // The AAC frames of a saved record and their start time (90 kHz): what an

@@ -8,7 +8,7 @@ import { callStore, storeStatus } from '../storage/client.js';
 import { deleteSavedVod, expireSaved, invalidateSavedTotal, loadSavedNums, storageFull, updateVodInfo } from '../storage/saved-audio.js';
 import { setResult } from '../recovery/probe-resolver.js';
 import { currentJob, isCurrent, jobs } from '../recovery/recovery-state.js';
-import { reasonOf, scheduleResult, sendResult, sendState } from '../recovery/ui-report.js';
+import { countReasons, scheduleResult, sendResult, sendState } from '../recovery/ui-report.js';
 import { noteVodTotals, recheckSaved } from '../recovery/scan-scheduler.js';
 import { dropBehind, maybeSaveAll } from '../recovery/save-jobs.js';
 import { compressJob } from '../recovery/compress-jobs.js';
@@ -134,7 +134,7 @@ if (channel) {
           jobs: jobs.map((j) => ({
             name: jobName(j), auto: !!j.auto, current: isCurrent(j), paused: !!j.paused, finished: j.finished, live: !!j.live,
             muted: j.segs.length, saved: j.saved.size, limitReached: !!j.limitReached,
-            reasons: j.segs.reduce((acc, x) => { const r = reasonOf(x); acc[r] = (acc[r] || 0) + 1; return acc; }, {}),
+            reasons: countReasons(j.segs),
           })),
         },
       });

@@ -11,7 +11,7 @@
 // parts before and after aren't saved: their frames were saved with it
 // (`lead` with its first part, `trail` with its last: recovery/save-jobs.js).
 import { log } from './log.js';
-import { audioRange, idb } from './db.js';
+import { audioRange, idb, withCompressLock } from './db.js';
 import { listSaved, loadRecord, putRecord, savedChanged, vodTotals } from './saved-db.js';
 import { adtsInfo, splitAdts } from '../media/adts-muxer.js';
 import { decodeFrames, encoderDelay, encoderName, reencode } from '../media/aac-encode.js';

@@ -1,6 +1,6 @@
 // Background: shared by its modules. Logging, and the auto-save state kept in
 // storage.local ("autoState", shown by the popup).
-import { BADGE_CSS, WHERE_CSS } from '../common/log-style.js';
+import { consoleLine } from '../common/log-style.js';
 import { BUILD } from '../common/build.js';
 
 export const api = globalThis.browser || globalThis.chrome;
@@ -11,11 +11,9 @@ export const EMPTY_STATE = { vods: {}, channels: {}, lastRun: null, note: '' };
 // background's own console (Chrome: chrome://extensions, "service worker";
 // Firefox: about:debugging, This Firefox, Inspect).
 export function log(level, ...args) {
+  consoleLine(level, 'background', args);
   const words = args.filter((a) => typeof a !== 'object' || a === null).join(' ');
   const objects = args.filter((a) => a && typeof a === 'object');
-  try {
-    (console[level === 'info' ? 'log' : level] || console.log)('%c[VOD Unmuter]%c %s%c %s', BADGE_CSS, WHERE_CSS, 'background', '', words, ...objects);
-  } catch (e) { /* no console */ }
   devLine(level, words + objects.map((o) => ' ' + describe(o)).join(''));
 }
 const describe = (o) => {

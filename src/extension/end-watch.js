@@ -12,16 +12,15 @@
 // Kept in each VOD's record (state.js autoState.vods): `live`, `endedAt` and
 // `mutedSeconds` from the last look, and `watchAskedFor`, the muted seconds
 // a run was started for (so the same muting starts only one).
-import { DEFAULTS } from '../common/settings.js';
-import { gql as twitchGql } from '../common/twitch.js';
+import { autoSaveOn, DEFAULTS } from '../common/settings.js';
+import { GQL_MAX_FIELDS, gql as twitchGql } from '../common/twitch.js';
 import { api, log, updateState } from './state.js';
 import { coveredSeconds, isLagging, mutedSecondsOf } from './twitch-vods.js';
 
 export const WATCH_ALARM = 'vu-end-watch';
 export const WATCH_EVERY_MINUTES = 2;
-export const WATCH_HOURS = 3;   // after the stream ends; the 20-minute runs go on after
+const WATCH_HOURS = 3;   // after the stream ends; the 20-minute runs go on after
 const MAX_LEFT_OUT = 5;
-const GQL_BATCH = 15;   // Twitch refuses a query with more than 15 root fields (400)
 
 // Listeners for each look and each run started (the dev version records
 // them): ({ type: 'look', at, vodId, channel, live, mutedSec, endedAt,
@@ -46,7 +45,7 @@ export function endWatchTick(requestCheck) {
 
 async function tick(requestCheck) {
   const settings = await api.storage.sync.get(DEFAULTS);
-  if (!settings.saveAudio || (!settings.autoChannels.length && !settings.autoFollowed)) return;
+  if (!autoSaveOn(settings)) return;
   const now = Date.now();
   const { autoState } = await api.storage.local.get({ autoState: null });
   const ids = Object.entries((autoState && autoState.vods) || {}).filter(([, rec]) => watched(rec, now)).map(([id]) => id);
@@ -106,8 +105,8 @@ async function tick(requestCheck) {
 // Twitch's API, for these VODs: Map id -> video (null: not found).
 async function ask(ids) {
   const out = new Map();
-  for (let start = 0; start < ids.length; start += GQL_BATCH) {
-    const batch = ids.slice(start, start + GQL_BATCH);
+  for (let start = 0; start < ids.length; start += GQL_MAX_FIELDS) {
+    const batch = ids.slice(start, start + GQL_MAX_FIELDS);
     const fields = batch.map((id, i) => `v${i}: video(id: ${JSON.stringify(String(id))}) { id status createdAt lengthSeconds muteInfo { mutedSegmentConnection { nodes { duration } } } }`).join('\n');
     try {
       const res = await twitchGql(`query {\n${fields}\n}`);

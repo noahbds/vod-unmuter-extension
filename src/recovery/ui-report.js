@@ -40,6 +40,8 @@ export function reasonOf(seg) {
   if (seg.source === undefined) return 'checking';
   return 'gone';
 }
+// How many parts are muted for each reason: { restored: 12, gone: 3, … }.
+export const countReasons = (segs) => segs.reduce((m, x) => { const r = reasonOf(x); m[r] = (m[r] || 0) + 1; return m; }, {});
 
 export function buildRanges(segs) {
   const ranges = [];
@@ -96,7 +98,7 @@ export function sendResult(job, checking) {
       quality: prettyQuality(job.dir), total: job.total,
       muted: job.segs.length, restored, fromOther, fromSaved, mutedSeconds, restoredSeconds,
       skipped: job.skipped || 0, unknown,
-      reasons: job.segs.reduce((m, x) => { const r = reasonOf(x); m[r] = (m[r] || 0) + 1; return m; }, {}),
+      reasons: countReasons(job.segs),
       mp4: !!job.mp4,
       checkedQualities: checkedDirs(job).concat(checkedDirs(job).includes('audio_only') ? [] : ['audio_only']).map(prettyQuality),
       channel: job.channel || parseVodKey(job.vodKey).channel, endedAt: job.endedAt || null, sampleSize: job.sample ? job.sample.size : 0,

@@ -9,9 +9,9 @@ import { callStore } from '../storage/client.js';
 import { RESTRICTED } from '../shared/state.js';
 import { cookieAuth } from '../player/ssai-token.js';
 
-// 3) Talk to the extension (bridge.js, isolated world): settings go to every
-//    hook instance and the UI; the popup's saved-audio requests and
-//    auto-saves are answered here.
+// Talks to the extension (bridge.js, isolated world): settings go to every
+// hook instance and the UI; the popup's saved-audio requests and auto-saves
+// are answered here.
 export function startPageBridge() {
   let lastSettings = null;
   let relay = null;
@@ -41,21 +41,19 @@ export function startPageBridge() {
     if (request.action === ACTION_DIAG) {
       return window.__vodUnmuterDiag ? window.__vodUnmuterDiag() : { text: 'The extension\'s page script is not loaded.', problems: ['page script not loaded'] };
     }
+    const auto = window.__vodUnmuterAuto;
     if (request.action === ACTION_AUTOSAVE) {
-      const auto = window.__vodUnmuterAuto;
       const meta = request.meta || { title: request.title };
       const about = { vodId: request.vodId, channel: meta.channel || '', title: meta.title || '', streamedAt: meta.streamedAt || null, index: request.index || 0, total: request.total || 1 };
       work(Object.assign({ type: 'start' }, about));
-      const result = auto ? await auto.save(request.vodId, request.meta || request.title) : { vodId: request.vodId, ok: false, error: 'unavailable' };
+      const result = auto ? await auto.save(request.vodId, meta) : { vodId: request.vodId, ok: false, error: 'unavailable' };
       work(Object.assign({ type: 'done', result }, about));
       return result;
     }
     if (request.action === ACTION_AUTOCOMPRESS) {
-      const auto = window.__vodUnmuterAuto;
       return { freed: auto ? await auto.compress((p) => work(Object.assign({ type: 'compressing' }, p))) : 0 };
     }
     if (request.action === ACTION_FOLLOWS) {
-      const auto = window.__vodUnmuterAuto;
       return auto ? auto.follows() : { error: 'unavailable' };
     }
     const store = window.__vodUnmuterStore;

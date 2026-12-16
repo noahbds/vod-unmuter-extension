@@ -6,8 +6,8 @@
 //  - keep the extension's copy of the saved list ("savedCache"), for the menu;
 //  - restore settings from a backup file (the backup page, on twitch.tv);
 //  - run auto-saves asked for by the background script (background.js).
-import { cleanSettings, DEFAULTS } from '../common/settings.js';
-import { BADGE_CSS, WHERE_CSS } from '../common/log-style.js';
+import { autoSaveOn, cleanSettings, DEFAULTS } from '../common/settings.js';
+import { consoleLine } from '../common/log-style.js';
 import { isTwitchLogin } from '../common/twitch.js';
 import {
   ACTION_AUTOCOMPRESS, ACTION_AUTOSAVE, ACTION_COMPRESS, ACTION_DEVLOG, ACTION_DEVTRACE, ACTION_DEV, ACTION_DIAG, ACTION_FOLLOWS, fromPage, PAGE_ADD_AUTO_CHANNEL, PAGE_APPLY_BACKUP_SETTINGS,
@@ -21,7 +21,7 @@ let isDev = false, autoSaves = false;
 async function send() {
   let settings = DEFAULTS;
   try { settings = await api.storage.sync.get(DEFAULTS); } catch (e) { /* use defaults */ }
-  autoSaves = !!settings.saveAudio && (!!settings.autoFollowed || (settings.autoChannels || []).length > 0);
+  autoSaves = autoSaveOn(settings);
   // "Auto-save channels I follow": the list the background read last.
   let followedLogins = [];
   try {
@@ -155,8 +155,7 @@ function onExtensionMessage(msg, sender, sendResponse) {
     // the viewer uses, so a stream they watch keeps most of the connection
     // (page/auto-save.js also asks for fewer parts at once there).
     const AUTOSAVE_AT_ONCE = location.pathname === '/robots.txt' ? 2 : 1;
-    console.log('%c[VOD Unmuter]%c %s%c %s', BADGE_CSS, WHERE_CSS, 'bridge', '',
-      `auto-save asked by the extension: ${(msg.vodIds || []).length} VOD(s) to save in this tab, ${AUTOSAVE_AT_ONCE} at a time (${(msg.vodIds || []).join(', ')})`);
+    consoleLine('info', 'bridge', [`auto-save asked by the extension: ${(msg.vodIds || []).length} VOD(s) to save in this tab, ${AUTOSAVE_AT_ONCE} at a time (${(msg.vodIds || []).join(', ')})`]);
     (async () => {
       const ids = msg.vodIds || [];
       let next = 0;

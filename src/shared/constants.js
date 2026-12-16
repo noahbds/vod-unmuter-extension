@@ -1,6 +1,5 @@
 // Hook module (page and player worker): see src/hook/core.js. Pure: no state, no browser APIs.
 
-export const TAG = '[VOD Unmuter]';
 export { CHANNEL } from '../common/protocol.js';
 
 export const PLAYING_MS = 10 * 60 * 1000; // "playing" = downloaded a segment of it in the last 10 min

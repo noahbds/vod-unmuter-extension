@@ -1,6 +1,6 @@
 // Background: which VODs of the auto-save channels may still have originals
 // to save (Twitch's API).
-import { gql as twitchGql } from '../common/twitch.js';
+import { GQL_MAX_FIELDS, gql as twitchGql } from '../common/twitch.js';
 import { leaveAlone } from './leave-alone.js';
 import { devSelection, devTrace, hoursAgo, log } from './state.js';
 
@@ -24,7 +24,7 @@ export const MUTE_LATE_HOURS = 12; // Twitch can still mute parts this long afte
 // Twitch's API can say parts are muted before the VOD's playlist shows them
 // (all of them, or the latest ones). Such a VOD is checked again at each look of the end
 // watch, this many times, then every hour. `rec.lagChecks` counts them.
-export const LAG_CHECKS = 10;
+const LAG_CHECKS = 10;
 export const isLagging = (rec) => rec.lagChecks > 0 && rec.lagChecks < LAG_CHECKS;
 
 // The muted seconds a VOD's last check covered. Twitch can mute a VOD in
@@ -63,7 +63,7 @@ export function noteLasting(ch, rec, result) {
 }
 // 'long' (still there past LATE_AFTER_HOURS), 'short' (there, then gone),
 // 'none' (never seen there), or null (not known yet).
-export function lastingOf(ch) {
+function lastingOf(ch) {
   const looks = (ch && ch.lasting) || [];
   const late = looks.filter(([h]) => h > LATE_AFTER_HOURS).pop();
   if (late && late[1]) return 'long';
@@ -76,7 +76,7 @@ export function lastingOf(ch) {
 // closest to the end of the window first, channels that never had anything
 // left last (they used to take both places of a run).
 const RECENT_FIRST = { short: 0, none: 0, long: 2 };
-export function saveFirst(a, b) {
+function saveFirst(a, b) {
   if (a.late !== b.late) return a.late ? 1 : -1;
   if (a.late) return (a.lasting === 'none') - (b.lasting === 'none') || a.endedAt - b.endedAt;
   return (RECENT_FIRST[a.lasting] ?? 1) - (RECENT_FIRST[b.lasting] ?? 1) || b.endedAt - a.endedAt;
@@ -88,7 +88,6 @@ async function gql(query) {
   return r.json();
 }
 
-const GQL_BATCH = 15;
 
 // VODs of the auto-save channels that may still have originals to save.
 // `saved` (vodId -> { segments, restorable, checkedAt }, from the extension's
@@ -107,8 +106,8 @@ export async function findWork(channels, state, force, saved = new Map(), runId 
   const quiet = { none: 0, done: 0, waiting: 0 };
   const candidates = []; // VODs to save, put in order once every channel is known (saveFirst)
   const looked = []; // { ch, notes } per channel, logged then
-  for (let start = 0; start < channels.length; start += GQL_BATCH) {
-    const batch = channels.slice(start, start + GQL_BATCH);
+  for (let start = 0; start < channels.length; start += GQL_MAX_FIELDS) {
+    const batch = channels.slice(start, start + GQL_MAX_FIELDS);
     let data = null, batchErr = null;
     try {
       const fields = batch.map((login, idx) =>
@@ -125,14 +124,9 @@ export async function findWork(channels, state, force, saved = new Map(), runId 
     batch.forEach((login, idx) => {
       const ch = state.channels[login] || (state.channels[login] = {});
       ch.lastCheck = now;
-      if (batchErr) {
-        ch.error = batchErr;
-        log('warn', `${login}: could not list the channel's VODs on Twitch: ${ch.error} (the menu shows it; tried again next run)`);
-        return;
-      }
       const user = data && data['c' + idx];
-      if (!user) {
-        ch.error = 'channel not found';
+      if (batchErr || !user) {
+        ch.error = batchErr || 'channel not found';
         log('warn', `${login}: could not list the channel's VODs on Twitch: ${ch.error} (the menu shows it; tried again next run)`);
         return;
       }

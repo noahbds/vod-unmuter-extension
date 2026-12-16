@@ -40,7 +40,8 @@ export function viewerAuth() {
   return heard || null;
 }
 
-const ssaiOn = (value) => { try { const t = JSON.parse(value); return !!(t && t.vod_ssai_options && t.vod_ssai_options.enabled); } catch (e) { return false; } };
+// A token (its `value`, JSON) that asks for SSAI.
+export const ssaiOn = (value) => { try { const t = JSON.parse(value); return !!(t && t.vod_ssai_options && t.vod_ssai_options.enabled); } catch (e) { return false; } };
 
 // ask(auth) -> { status, tok: { value, signature } | null }. Returns that
 // answer and how it was had: 'login', 'anonymous', or 'anonymous' with

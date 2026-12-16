@@ -12,6 +12,9 @@ export const SETTING_KEYS = Object.keys(DEFAULTS).filter((k) => k !== 'autoChann
 // A fresh copy of the defaults (autoChannels is an array: never share it).
 export const defaultSettings = () => Object.assign({}, DEFAULTS, { autoChannels: [] });
 
+// Auto-save has something to do: saving is on, and channels are picked.
+export const autoSaveOn = (s) => !!s.saveAudio && (!!s.autoFollowed || (s.autoChannels || []).length > 0);
+
 // The values the menu offers (popup/popup.html) for the settings that are a
 // choice: anything else coming from outside the menu is dropped.
 const CHOICES = {

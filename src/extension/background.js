@@ -21,7 +21,7 @@
 // followed.js (the channels the viewer follows), end-watch.js (streams live
 // or just ended).
 // Every event listener is registered here, when the worker starts.
-import { DEFAULTS } from '../common/settings.js';
+import { autoSaveOn, DEFAULTS } from '../common/settings.js';
 import { api, devLastRuns, devRun, devRunUpdate, devTrace, isDevMode, log, session, setDevMode, updateState, VERSION } from './state.js';
 import { findWork } from './twitch-vods.js';
 import { endWatchTick, WATCH_ALARM, WATCH_EVERY_MINUTES } from './end-watch.js';
@@ -91,7 +91,7 @@ const OVERDUE_MS = (EVERY_MINUTES + 2) * 6e4;
 async function catchUp() {
   if (running) return;
   const settings = await api.storage.sync.get(DEFAULTS);
-  if (!settings.saveAudio || (!settings.autoChannels.length && !settings.autoFollowed)) return;
+  if (!autoSaveOn(settings)) return;
   const { autoState } = await api.storage.local.get({ autoState: null });
   const last = autoState && autoState.lastRun;
   if (!last || Date.now() - last < OVERDUE_MS || running) return;
@@ -176,7 +176,7 @@ async function checkRun(force, kind, runId) {
   const settings = await api.storage.sync.get(DEFAULTS);
   // (The channels: how many, not which.)
   devRunUpdate(runId, (r) => { r.settings = Object.assign({}, settings, { autoChannels: (settings.autoChannels || []).length }); });
-  if (!settings.saveAudio || (!settings.autoChannels.length && !settings.autoFollowed)) {
+  if (!autoSaveOn(settings)) {
     if (force) log('info', `auto-save: nothing to do: ${!settings.saveAudio ? 'saving is off in the menu' : 'no channel in the auto-save list'}`);
     await closeOwnTabIfIdle();
     return { ok: true, work: 0 };

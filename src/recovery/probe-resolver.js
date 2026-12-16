@@ -1,6 +1,6 @@
 // Hook module (page and player worker): see src/hook/core.js.
 
-import { FALLBACK_DIRS, fileLabel, fmtTime, isMiss, jobName, MAX_PARALLEL, partName, prettyQuality, SAVE_PARALLEL, sleep, SUFFIXES } from '../shared/constants.js';
+import { capSize, FALLBACK_DIRS, fileLabel, fmtTime, isMiss, jobName, MAX_PARALLEL, partName, prettyQuality, SAVE_PARALLEL, sleep, SUFFIXES } from '../shared/constants.js';
 import { dirExts, handOff, known, mp4Dirs, mp4Inits, pending, renditions } from '../shared/state.js';
 import { readBody, timedFetch } from '../shared/timed-fetch.js';
 import { headersOf, log, msSince, trace, tracing } from '../shared/logger.js';
@@ -368,26 +368,28 @@ async function ask(seg, source, tried) {
 // checks, 4 parts of 7,436 not found (720p60 files found only after a long
 // run of refusals). Kept by the page or player only: a new page asks again
 // from the start.
-export const DEAD_AFTER = 10;
-export const REASK_EVERY = 8;
-export const deadKinds = new Map(); // vodBase -> Map("quality/suffix" -> { misses, found, skipped })
-const kindOf = (job, source) => (source.includes('/') ? source : job.dir + '/' + source);
-function deadOf(job, source) {
-  let v = deadKinds.get(job.vodBase);
-  if (!v) { v = new Map(); deadKinds.set(job.vodBase, v); if (deadKinds.size > 50) deadKinds.delete(deadKinds.keys().next().value); }
-  const k = kindOf(job, source);
-  if (!v.has(k)) v.set(k, { misses: 0, found: 0, skipped: 0 });
-  return v.get(k);
+const DEAD_AFTER = 10;
+const REASK_EVERY = 8;
+const deadKinds = new Map(); // vodBase -> Map("quality/suffix" -> { misses, found, skipped })
+// A VOD's entry `key` in `map` (vodBase -> Map), made with `fresh()` the
+// first time. At most 50 VODs: the first one seen goes first.
+function perVod(map, job, key, fresh) {
+  let v = map.get(job.vodBase);
+  if (!v) { v = new Map(); map.set(job.vodBase, v); capSize(map); }
+  if (!v.has(key)) v.set(key, fresh());
+  return v.get(key);
 }
+const kindOf = (job, source) => (source.includes('/') ? source : job.dir + '/' + source);
+const deadOf = (job, source) => perVod(deadKinds, job, kindOf(job, source), () => ({ misses: 0, found: 0, skipped: 0 }));
 // Not asked this time? (Every REASK_EVERY-th part still is.)
-export function skipDead(job, source) {
+function skipDead(job, source) {
   const o = deadOf(job, source);
   if (o.found || o.misses < DEAD_AFTER) return false;
   o.skipped++;
   return o.skipped % REASK_EVERY !== 0;
 }
 // What Twitch answered (not from memory). Unknown (null) changes nothing.
-export function noteDead(job, source, found) {
+function noteDead(job, source, found) {
   if (found === null || found === undefined) return;
   const o = deadOf(job, source);
   if (found) o.found++; else o.misses++;
@@ -578,13 +580,7 @@ export const SMALLER_TRIES = 3; // tried this many times before its answers deci
 const SMALLER_HIT_RATE = 0.25;  // then only while found at least this often
 export const smallerOdds = new Map();
 const oddsKey = (source) => (source.includes('/') ? source : source + '/.ts');
-function oddsOf(job, source) {
-  const dir = oddsKey(source);
-  let v = smallerOdds.get(job.vodBase);
-  if (!v) { v = new Map(); smallerOdds.set(job.vodBase, v); if (smallerOdds.size > 50) smallerOdds.delete(smallerOdds.keys().next().value); }
-  if (!v.has(dir)) v.set(dir, { started: 0, answered: 0, found: 0 });
-  return v.get(dir);
-}
+const oddsOf = (job, source) => perVod(smallerOdds, job, oddsKey(source), () => ({ started: 0, answered: 0, found: 0 }));
 // Worth asking a smaller quality's file before a bigger one?
 // `proven`: only once its answers show it (not merely untried yet).
 export function smallerPromising(job, dir, proven = false) {
@@ -592,7 +588,7 @@ export function smallerPromising(job, dir, proven = false) {
   if (o.answered >= SMALLER_TRIES || proven) return o.answered >= (proven ? SMALLER_TRIES : 1) && o.found / o.answered >= SMALLER_HIT_RATE;
   return o.started < SMALLER_TRIES;
 }
-export const noteSmallerStart = (job, dir) => { oddsOf(job, dir).started++; };
+const noteSmallerStart = (job, dir) => { oddsOf(job, dir).started++; };
 export const noteSmallerSkip = (job, dir) => { oddsOf(job, dir).started--; };
 export function noteSmallerAnswer(job, dir, found) {
   const o = oddsOf(job, dir);

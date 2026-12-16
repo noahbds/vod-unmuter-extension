@@ -371,7 +371,7 @@ async function maybeStripVodSsai(input, init, url, res, rawReqBody) {
   return res;
 }
 
-async function maybeUnwrapWeaverMaster(playlistUrl, text, res, init) {
+async function maybeUnwrapWeaverMaster(playlistUrl, text, init) {
   const idMatch = String(playlistUrl || '').match(VOD_MASTER_RE);
   if (!idMatch || !/\/v\d+\/vod\//.test(text)) return null;
   const vodId = idMatch[1];
@@ -498,7 +498,7 @@ export async function handleOther(input, init, url) {
     let entry = playlists.get(playlistUrl);
     const text = await res.clone().text();
     if (text.includes('#EXT-X-STREAM-INF')) {
-      const direct = await maybeUnwrapWeaverMaster(playlistUrl, text, res, init);
+      const direct = await maybeUnwrapWeaverMaster(playlistUrl, text, init);
       if (direct) { readMaster(direct.text, direct.url); return direct.res; }
       readMaster(text, playlistUrl);
       return res;
