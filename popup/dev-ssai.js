@@ -1,6 +1,6 @@
 // Dev page: the SSAI tab — technical monitoring of Twitch's VOD SSAI rollout
 // (vod_ssai_options / elastic-weaver /v1/vod/ playlists) and bypass health.
-import { badge, bars, card, el, link, muted, num, plural, span, table, when } from './dev-ui.js';
+import { badge, bars, card, copy, el, link, longList, muted, num, plural, span, table, when } from './dev-ui.js';
 
 const pct = (a, b) => (b ? `${Math.round((100 * a) / b)}%` : '—');
 const median = (arr) => {
@@ -12,80 +12,94 @@ const bitrateLabel = (kbps) => (kbps ? `${(kbps / 1000).toFixed(1)}M` : '?');
 
 const OUTCOME_BADGE = {
   switched: ['Bypassed', 'good'],
-  clean: ['Direct (no SSAI)', ''],
-  fallback: ['Bypass failed', 'bad'],
-  unbypassed: ['Unbypassed /v1/vod/', 'bad'],
+  clean: ['Direct', ''],
+  fallback: ['Failed', 'bad'],
+  unbypassed: ['Unbypassed', 'bad'],
 };
 
 const KIND_LABEL = {
-  gql: 'GQL token',
-  master: 'Master fallback',
-  media: 'Media /v1/vod/',
+  gql: 'GQL',
+  master: 'Master',
+  media: 'Media',
 };
 
-function configSummary(x) {
+function shortCodecs(codecs) {
+  if (!codecs || !codecs.length) return '';
+  const names = new Set();
+  for (const c of codecs) {
+    if (/hev1|hvc1/i.test(c)) names.add('HEVC');
+    if (/av01/i.test(c)) names.add('AV1');
+    if (/avc1/i.test(c)) names.add('H.264');
+  }
+  return [...names].join(', ');
+}
+
+function groupKey(x) {
+  if (x.kind === 'gql') return [x.type || 'SSAI', x.midrolls ? 'midrolls' : 'no midrolls', x.adBreakDuration && x.midrollInterval ? `${x.adBreakDuration}s/${x.midrollInterval}s` : null].filter(Boolean).join(' · ');
+  if (x.kind === 'master') return [x.cluster || x.node || 'weaver', x.nodeType].filter(Boolean).join(' · ');
+  if (x.kind === 'media') return x.host || '/v1/vod/';
+  return 'unknown';
+}
+
+function rowSummary(x) {
   if (x.kind === 'gql') {
-    if (x.outcome === 'clean') return `platform=${x.platform || '?'}${x.hasDeviceId ? ' · device-id' : ' · no device-id'}`;
-    return [
-      x.type || 'SSAI',
-      x.midrolls ? 'midrolls' : 'no midrolls',
-      x.adBreakDuration ? `break ${x.adBreakDuration}s` : null,
-      x.midrollInterval ? `every ${x.midrollInterval}s` : null,
-    ].filter(Boolean).join(' · ');
+    if (x.outcome === 'clean') return `direct (${x.platform || '?'}${x.maxRes ? ', ' + x.maxRes : ''})`;
+    const q = x.maxRes ? (x.retryMaxRes && x.retryMaxRes !== x.maxRes ? `${x.maxRes} → ${x.retryMaxRes}` : x.maxRes) : '';
+    return [x.type || 'SSAI', x.midrolls ? 'midrolls' : null, q].filter(Boolean).join(' · ');
   }
   if (x.kind === 'master') {
-    return [x.cluster || x.node || 'weaver', x.nodeType, x.variants != null ? `${x.variants} → ${x.directVariants ?? '?'} variants` : null, x.directHost].filter(Boolean).join(' · ');
+    const vars = x.variants != null ? `${x.variants} → ${x.directVariants ?? '?'} variants` : null;
+    const c = shortCodecs(x.codecs);
+    return [x.cluster || x.node || 'weaver', vars, c].filter(Boolean).join(' · ');
   }
   if (x.kind === 'media') {
-    return [x.host, x.files != null ? `${x.files} files` : null, x.totalDuration ? `dur ${Math.round(x.totalDuration)}s` : null, x.hasDna ? '?dna' : null].filter(Boolean).join(' · ');
+    return [x.host, x.files != null ? `${x.files} files` : null, x.hasDna ? '?dna' : null].filter(Boolean).join(' · ');
   }
   return '';
 }
 
-function qualitySummary(x) {
-  if (x.kind !== 'gql') return x.codecs && x.codecs.length ? x.codecs.slice(0, 2).join(', ') : '—';
-  const before = [x.maxRes, x.maxBitrate ? bitrateLabel(x.maxBitrate) : null].filter(Boolean).join(' ');
-  if (x.outcome !== 'switched') return before || '—';
-  const after = [x.retryMaxRes, x.retryMaxBitrate ? bitrateLabel(x.retryMaxBitrate) : null].filter(Boolean).join(' ');
-  if (!before && !after) return '—';
-  return before === after ? `${before} (unchanged)` : `${before || '?'} → ${after || '?'}`;
-}
-
-function technicalDetails(x) {
-  const rows = [
-    ['Path', KIND_LABEL[x.kind] || x.kind],
-    ['Outcome', x.outcome],
-    ['Where', x.where || '?'],
-    ['VOD', x.vodId || '—'],
-    ['Channel', x.channel || '—'],
+function technicalDetails(app, x) {
+  const [bText, bTone] = OUTCOME_BADGE[x.outcome] || [x.outcome, ''];
+  const fields = [
+    ['Path', `${KIND_LABEL[x.kind] || x.kind} (${x.where || '?'})`],
+    ['VOD', x.vodId ? `#${x.vodId}` : null],
+    ['Channel', x.channel],
+    ['HTTP / Latency', [x.status ? `HTTP ${x.status}` : null, typeof x.ms === 'number' ? span(x.ms) : null].filter(Boolean).join(' · ') || null],
     ['GQL op', x.opName],
     ['Token version', x.tokenVersion],
     ['Platform', x.retryPlatform ? `${x.platform || '?'} → ${x.retryPlatform}` : x.platform],
-    ['Device-ID in token', x.hasDeviceId === undefined ? null : String(x.hasDeviceId)],
-    ['Logged in', x.loggedIn === undefined ? null : String(x.loggedIn)],
-    ['Privileged / sub', x.privileged === undefined ? null : (x.retryPrivileged !== undefined && x.retryPrivileged !== x.privileged ? `${x.privileged} → ${x.retryPrivileged}` : String(x.privileged))],
+    ['Device-ID / Auth', x.kind === 'gql' ? [`device-id: ${x.hasDeviceId ? 'yes' : 'no'}`, x.loggedIn ? 'logged in' : 'anon', x.authPreserved ? 'auth kept' : null].filter(Boolean).join(' · ') : null],
+    ['Headers stripped', x.headersStripped && x.headersStripped.length ? x.headersStripped.join(', ') : null],
     ['Max resolution', x.retryMaxRes ? `${x.maxRes || '?'} → ${x.retryMaxRes}` : x.maxRes],
     ['Max bitrate', x.retryMaxBitrate ? `${bitrateLabel(x.maxBitrate)} → ${bitrateLabel(x.retryMaxBitrate)}` : (x.maxBitrate ? bitrateLabel(x.maxBitrate) : null)],
-    ['Headers stripped', x.headersStripped && x.headersStripped.length ? x.headersStripped.join(', ') : null],
-    ['Auth preserved', x.authPreserved === undefined ? null : String(x.authPreserved)],
-    ['SSAI type', x.type],
-    ['Midrolls', x.midrolls === undefined ? null : String(x.midrolls)],
-    ['Ad break / interval', x.adBreakDuration || x.midrollInterval ? `${x.adBreakDuration ?? '?'}s / ${x.midrollInterval ?? '?'}s` : null],
-    ['Weaver cluster / node', [x.cluster, x.node, x.nodeType].filter(Boolean).join(' · ') || null],
-    ['Variants / direct CDN', x.variants != null ? `${x.variants} → ${x.directVariants ?? '?'}${x.directHost ? ` (${x.directHost})` : ''}` : null],
-    ['Codecs', x.codecs && x.codecs.length ? x.codecs.join(' | ') : null],
-    ['Media host / segment host', [x.host, x.segmentHost].filter(Boolean).join(' → ') || null],
-    ['Sliding window', x.files != null ? `${x.files} files, seq=${x.mediaSeq ?? '?'}, offset=${x.contentOffset ?? '?'}s, total=${x.totalDuration ?? '?'}s, endlist=${x.hasEndlist}` : null],
-    ['HTTP status', x.status],
-    ['Bypass latency', typeof x.ms === 'number' ? `${x.ms} ms` : null],
+    ['SSAI options', x.type ? [x.type, x.midrolls ? 'midrolls' : 'no midrolls', x.adBreakDuration ? `break ${x.adBreakDuration}s` : null, x.midrollInterval ? `interval ${x.midrollInterval}s` : null].filter(Boolean).join(' · ') : null],
+    ['Weaver node', [x.cluster, x.node, x.nodeType].filter(Boolean).join(' · ') || null],
+    ['Variants', x.variants != null ? `${x.variants} weaver → ${x.directVariants ?? '?'} direct` : null],
+    ['Direct CDN', x.directHost],
+    ['Media / Segment host', [x.host, x.segmentHost].filter(Boolean).join(' → ') || null],
+    ['Sliding window', x.files != null ? `${x.files} files · seq ${x.mediaSeq ?? '?'} · offset ${x.contentOffset ?? '?'}s · total ${x.totalDuration ?? '?'}s · endlist=${x.hasEndlist}` : null],
     ['Error', x.error],
   ].filter(([, v]) => v !== null && v !== undefined && v !== '');
-  return el('div', { class: 'detail-box' },
-    table([['Field', ([k]) => k], ['Value', ([, v]) => String(v), 'mono']], rows));
+
+  return [
+    el('div', { class: 'detail-head' },
+      badge(bText, bTone),
+      el('b', null, `${KIND_LABEL[x.kind] || x.kind}${x.channel ? ' · ' + x.channel : ''}${x.vodId ? ' #' + x.vodId : ''}`)),
+    el('div', { class: 'muted', style: 'margin:4px 0 8px' }, new Date(x.t).toLocaleString()),
+    el('div', { class: 'row-actions', style: 'margin-bottom:10px' },
+      link('Trace around this event', () => app.go('trace', { stages: ['ssai', 'playlist'], since: x.t - 5000, until: x.t + 10000 })),
+      link('Copy JSON', (e) => copy(e.target, JSON.stringify(x, null, 2)))),
+    el('div', { class: 'ssai-kv' }, ...fields.map(([k, v]) =>
+      el('div', { class: 'ssai-cell' }, el('div', { class: 'muted' }, k), el('div', { class: 'mono' }, String(v))))),
+    x.codecs && x.codecs.length ? el('div', { style: 'margin-top:10px' },
+      el('div', { class: 'muted', style: 'margin-bottom:4px' }, `Codecs (${x.codecs.length})`),
+      el('pre', { class: 'answer-text', style: 'margin:0' }, x.codecs.join('\n'))) : null,
+  ].filter(Boolean);
 }
 
 export function ssaiTab(app) {
   const box = el('div');
+  let listView = null;
   const draw = () => {
     const all = app.d.stats.flatMap((s) => (s.ssai || []).map((x) => Object.assign({ statVod: s.vod }, x)))
       .sort((a, b) => b.t - a.t);
@@ -103,13 +117,15 @@ export function ssaiTab(app) {
     const gqlSsai = gqlAll.filter((x) => x.outcome !== 'clean');
     const clean = all.filter((x) => x.outcome === 'clean');
     const switched = all.filter((x) => x.outcome === 'switched');
+    const masterSwitched = switched.filter((x) => x.kind === 'master');
+    const gqlSwitched = switched.filter((x) => x.kind === 'gql');
     const bad = all.filter((x) => x.outcome === 'fallback' || x.outcome === 'unbypassed');
-    const degraded = switched.filter((x) => (x.maxRes && x.retryMaxRes && x.maxRes !== x.retryMaxRes) || (x.maxBitrate && x.retryMaxBitrate && x.retryMaxBitrate < x.maxBitrate));
+    const degradedGql = gqlSwitched.filter((x) => (x.maxRes && x.retryMaxRes && x.maxRes !== x.retryMaxRes) || (x.maxBitrate && x.retryMaxBitrate && x.retryMaxBitrate < x.maxBitrate));
+    const droppedVars = masterSwitched.filter((x) => x.variants != null && x.directVariants != null && x.directVariants < x.variants);
     const latencies = switched.map((x) => x.ms).filter((x) => typeof x === 'number');
     const medMs = median(latencies);
     const maxMs = latencies.length ? Math.max(...latencies) : null;
 
-    // Breakdowns
     const byOutcome = new Map();
     const byConfig = new Map();
     const byChannel = new Map();
@@ -117,7 +133,7 @@ export function ssaiTab(app) {
       const ok = `${KIND_LABEL[x.kind] || x.kind} · ${(OUTCOME_BADGE[x.outcome] || [x.outcome])[0]}`;
       byOutcome.set(ok, (byOutcome.get(ok) || 0) + 1);
       if (x.outcome !== 'clean') {
-        const cfg = configSummary(x) || 'unknown';
+        const cfg = groupKey(x);
         byConfig.set(cfg, (byConfig.get(cfg) || 0) + 1);
       }
       if (x.channel) {
@@ -128,37 +144,55 @@ export function ssaiTab(app) {
       }
     }
 
-    const eventRows = all.slice(0, 150).map((x) => {
-      const [bText, bTone] = OUTCOME_BADGE[x.outcome] || [x.outcome, ''];
-      const det = el('details', { class: 'fold' },
-        el('summary', null, 'Inspect'),
-        technicalDetails(x),
-        el('div', { class: 'row-actions' },
-          link('Trace around this event', () => app.go('trace', { stages: ['ssai', 'playlist'], since: x.t - 5000, until: x.t + 10000 }))));
-      return { x, bText, bTone, det };
+    const rolloutCard = gqlAll.length
+      ? card('SSAI rollout rate', pct(gqlSsai.length, gqlAll.length), `${num(gqlSsai.length)} SSAI of ${num(gqlAll.length)} GQL tokens (${num(clean.length)} direct)`)
+      : card('Bypass path', masterSwitched.length ? 'Master fallback' : '—', `${num(masterSwitched.length)} via usher /v1/vod/ (0 GQL tokens seen)`);
+
+    const parityCard = gqlSwitched.length
+      ? card('Quality parity', degradedGql.length ? `${num(degradedGql.length)} changed` : 'Preserved',
+          degradedGql.length ? 'maxRes or maxBitrate differed on retry' : 'maxRes & maxBitrate identical before/after',
+          degradedGql.length ? 'warn' : 'good')
+      : masterSwitched.length
+        ? card('Variant parity', droppedVars.length ? `${num(droppedVars.length)} fewer` : 'Same count',
+            droppedVars.length ? `e.g. ${droppedVars[0].variants} → ${droppedVars[0].directVariants} (anonymous fallback)` : `${masterSwitched[0].variants ?? '?'} → ${masterSwitched[0].directVariants ?? '?'} variants`,
+            droppedVars.length ? 'warn' : 'good')
+        : card('Quality parity', '—', 'no bypass retries yet');
+
+    listView = longList({
+      label: 'SSAI events',
+      row: (x) => {
+        const [bText, bTone] = OUTCOME_BADGE[x.outcome] || [x.outcome, ''];
+        const cls = x.outcome === 'fallback' || x.outcome === 'unbypassed' ? 'bad' : '';
+        return el('div', { class: `ssai-row ${cls}` },
+          el('span', { class: 't' }, when(x.t)),
+          el('span', { class: 's st-ssai' }, KIND_LABEL[x.kind] || x.kind),
+          el('span', { class: bTone ? `ssai-out ${bTone}` : 'ssai-out' }, bText),
+          el('span', { class: 'w' }, [x.channel, x.vodId ? `#${x.vodId}` : null].filter(Boolean).join(' ') || '—'),
+          el('span', { class: 'x' }, rowSummary(x)),
+          el('span', { class: 't', style: 'text-align:right' }, typeof x.ms === 'number' ? span(x.ms) : ''));
+      },
+      detail: (x) => technicalDetails(app, x),
     });
+    listView.set(all);
 
     box.replaceChildren(
       el('section', { class: 'cards' },
-        card('SSAI rollout rate', gqlAll.length ? pct(gqlSsai.length, gqlAll.length) : '—',
-          `${num(gqlSsai.length)} SSAI of ${num(gqlAll.length)} VOD tokens (${num(clean.length)} clean)`),
+        rolloutCard,
         card('Bypass success', switched.length + bad.length ? `${num(switched.length)} / ${num(switched.length + bad.length)}` : 'No SSAI yet',
           bad.length ? `${num(bad.length)} failed or unbypassed` : '100% switched to direct VOD playlist',
           bad.length ? 'bad' : switched.length ? 'good' : ''),
         card('Bypass overhead', medMs !== null ? span(medMs) : '—',
           maxMs !== null ? `median · max ${span(maxMs)}` : 'no bypass retries yet'),
-        card('Quality parity', degraded.length ? `${num(degraded.length)} changed` : switched.length ? 'Preserved' : '—',
-          degraded.length ? 'maxRes or maxBitrate differed on retry' : 'maxRes & maxBitrate identical before/after',
-          degraded.length ? 'warn' : switched.length ? 'good' : '')),
+        parityCard),
       el('p', { class: 'muted' },
-        'Monitors Twitch\'s VOD SSAI experiment (', el('code', null, 'vod_ssai_options'), ' and ', el('code', null, '/v1/vod/'), ' weaver playlists) across GQL tokens, master playlists, and media playlists. ',
+        'Monitors Twitch\'s VOD SSAI experiment (', el('code', null, 'vod_ssai_options'), ' and ', el('code', null, '/v1/vod/'), ' weaver playlists). Click any event below to inspect its full technical fields. ',
         link('View raw SSAI traces', () => app.go('trace', { stages: ['ssai'] }))),
       el('div', { class: 'cols' },
         el('section', null,
           el('h2', null, 'Events by path & outcome'),
           bars([...byOutcome.entries()].sort((a, b) => b[1] - a[1]).map(([label, value]) => ({ label, value, text: `${num(value)} (${pct(value, all.length)})` })))),
         el('section', null,
-          el('h2', null, 'SSAI configurations observed'),
+          el('h2', null, 'Weaver clusters & SSAI types'),
           byConfig.size
             ? bars([...byConfig.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([label, value]) => ({ label, value, text: num(value) })))
             : muted('Only clean (non-SSAI) VOD tokens seen so far.'))),
@@ -171,17 +205,7 @@ export function ssaiTab(app) {
           ['SSAI %', ([, c]) => pct(c.ssai, c.total), 'num'],
         ], [...byChannel.entries()].sort((a, b) => b[1].ssai - a[1].ssai || b[1].total - a[1].total).slice(0, 20))) : '',
       el('h2', null, `Recent SSAI events (${plural(all.length, 'event')})`),
-      table([
-        ['Time', (r) => when(r.x.t)],
-        ['Path', (r) => KIND_LABEL[r.x.kind] || r.x.kind],
-        ['Outcome', (r) => badge(r.bText, r.bTone)],
-        ['VOD / Channel', (r) => [r.x.channel, r.x.vodId ? `#${r.x.vodId}` : null].filter(Boolean).join(' ') || '—'],
-        ['SSAI / Weaver config', (r) => configSummary(r.x) || '—'],
-        ['Quality / Codecs', (r) => qualitySummary(r.x)],
-        ['Latency', (r) => (typeof r.x.ms === 'number' ? span(r.x.ms) : '—'), 'num'],
-        ['HTTP', (r) => (r.x.status ? String(r.x.status) : '—'), 'num'],
-        ['Details', (r) => r.det],
-      ], eventRows),
+      listView.el,
     );
   };
   draw();

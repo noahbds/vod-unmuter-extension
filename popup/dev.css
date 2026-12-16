@@ -84,6 +84,11 @@ pre { margin: 6px 0; padding: 8px 10px; background: var(--field); border-radius:
 .row > span { overflow: hidden; text-overflow: ellipsis; }
 .row.line { grid-template-columns: 9.5em 4em 7em 1fr; }
 .row.tr { grid-template-columns: 9.5em 7em 6.5em 11em 1fr; }
+.row.ssai-row { grid-template-columns: 9em 4.5em 6.5em 10em 1fr 4.5em; }
+.ssai-out { font-weight: 600; } .ssai-out.good { color: var(--good); } .ssai-out.bad { color: var(--bad); }
+.ssai-kv { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px 12px; }
+.ssai-cell { border: 1px solid var(--line); border-radius: 5px; padding: 6px 8px; background: var(--field); min-width: 0; }
+.ssai-cell .mono { overflow-wrap: anywhere; font-size: 12px; margin-top: 2px; }
 .row:hover { background: var(--field); }
 .row.on { background: var(--infobg); box-shadow: inset 3px 0 var(--accent); }
 .row .t, .row .w, .row .l, .row.debug .x { color: var(--muted); }
