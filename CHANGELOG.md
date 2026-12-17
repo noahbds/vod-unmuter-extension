@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.1.0 (in progress: not released yet)
+
+- Code reorganisation, with no change to what the extension does: folders
+  by where the code runs, one name per file, repeated code written once,
+  comments above every function, a code formatter and linter, and the tests
+  in the repository. Saved audio, settings and backup files are untouched.
+
 ## 3.0.3 (2026-12-16)
 
 - The same as 3.0.1, for addons.mozilla.org: 3.0.1 and 3.0.2 were only
