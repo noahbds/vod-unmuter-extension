@@ -1,4 +1,4 @@
-// UI (page MAIN world, in ui.js). // Which stretches of the VOD are really played, told to the background
+// UI (page MAIN world, in ui.js). Which stretches of the VOD are really played, told to the background
 // (background/leave-alone.js): auto-save leaves alone a VOD watched whole.
 // For every VOD, with muted parts or not: Twitch often mutes it later.
 import { PAGE_WATCHED, postToBridge } from '../common/messages.js';

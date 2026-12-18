@@ -102,28 +102,13 @@ npm run check           # lint, the comment rules and the tests: run before a co
 
 The browser reloads the extension whenever `dist/` changes: after editing
 `src/`, run `npm run build`. Settings for web-ext are in `web-ext-config.mjs`.
-GitHub Actions builds and lints every push and pull request
+GitHub Actions builds and lints every push to `main` and every pull request
 (`.github/workflows/build.yml`) and keeps the zips as a download. Tests
 run locally only: `test/` is tracked on dev-debugging, not on main.
 
 ### Releasing
 
-1. Bump the version (`manifest.json`, `package.json`, `package-lock.json`,
-   the zip names above, a `CHANGELOG.md` heading) and run `npm run lint`.
-2. Firefox: upload `twitch-vod-unmuter-firefox-<version>.zip` to the add-on
-   on addons.mozilla.org with **Upload a New Version**. At its first step,
-   check that **On this site** is chosen: the page may pre-select *On your
-   own* (self-distributed, "Self") after an upload done that way. Once
-   Mozilla approves it, download the signed `.xpi` from that version's page.
-3. Chrome: upload `twitch-vod-unmuter-chrome-<version>.zip` to the Chrome Web
-   Store.
-4. Make the GitHub release with the three zips and the signed `.xpi`.
-
-Don't sign a version as self-distributed (*On your own*, or
-`web-ext sign --channel unlisted`): AMO users don't get it, and a version
-number is accepted once per add-on ("version already exists"), so that
-number can then never be published on addons.mozilla.org (3.0.1 and 3.0.2
-were lost this way).
+The steps are in [docs/RELEASE.md](docs/RELEASE.md).
 
 ---
 
@@ -627,66 +612,6 @@ extension. Firefox: `about:debugging`, *This Firefox*, then *Inspect*.
 
 ## Project files
 
-The folders under `src/` say where their code runs.
-
-```
-CHANGELOG.md           What changed in each version
-docs/                  RELEASE.md (release checklist), STORE_LISTING.md;
-                       dev/: the dev version's plans
-tools/                 build.mjs: builds dist/ for Chrome and Firefox (folders
-                       + zips, and a source zip): bundles every script with
-                       esbuild, then checks the page and worker bundles;
-                       verify-bundles.mjs: boots the bundles in a fake page
-                       and player worker (used by the build);
-                       check-version.mjs (npm run check-version);
-                       read-export.mjs: reads a Dev page export
-test/                  Local tests (npm test; on this branch only, not on main),
-                       one folder per src/ folder, and browser tests
-                       (test/README.md)
-manifest.json          Extension manifest (Manifest V3, Chrome + Firefox)
-package.json           npm scripts (build, test, lint, format, start:*)
-eslint.config.mjs      ESLint (npm run lint:code); .prettierrc.json: Prettier
-web-ext-config.mjs     web-ext settings (lint, run)
-.github/workflows/     CI: build and lint on every push and pull request
-src/background/        The extension's background (built as background.js):
-                       auto-save timer, finds recent VODs, picks a Twitch tab
-src/bridge/            Content script (bridge.js): passes settings, menu and
-                       auto-save requests to the page
-src/hook/              hook.js, which runs in Twitch's page and, copied, in
-                       the player's worker: hook-core.js (both),
-                       hook-worker.js (the worker's copy), hook-page.js
-  base/                shared state, logging and the names in log lines
-  player/              playlist and segment requests, worker messages, the
-                       SSAI swap
-  recovery/            checking muted parts (which file, which quality, how
-                       many requests at once), saving them, what the UI is told
-  saved-audio/         the hook's side of saved audio and the deleted-files
-                       cache (asks src/store-worker/)
-  page-only/           never in the worker: backups, auto-save, getting the
-                       hook into the player's worker, the page's side of
-                       bridge.js
-src/store-worker/      The storage worker: a worker each Twitch page starts
-                       (on twitch.tv's origin) that owns the IndexedDB: saved
-                       audio, deleted files, backups, compression to AAC
-                       (aac/: WebCodecs, or WebAssembly where it can't)
-src/ui/                ui.js: counter, panel, seek bar colors, hover details;
-                       full-pages/: the Back up and work pages
-src/pages/             The extension's own pages: menu/ (the toolbar menu),
-                       welcome/ (first run), page-parts/ (used by both),
-                       dev/ (the dev version's Dev page)
-src/dev/               Dev version only: analysis/ (reads a log or an
-                       export), collect/ (records what happens, one folder per
-                       place the code runs). The release build leaves it out.
-src/common/            Used by every part: settings defaults, Twitch API and
-                       file names, messages, DOM helpers, number and time
-                       formats, log style, saved-audio format
-src/media/             MPEG-TS (find, extract, splice audio), fragmented MP4
-                       (mp4-read, mp4-write, mp4-adts), ADTS, deflate
-assets/icons/          Extension icons (16, 32, 48, 128 px)
-assets/art/            Logo sources (SVG), 512 px logo, store images and
-                       screenshots; original-*: alternative logo without
-                       Twitch's shape
-licenses/              Built in: licenses of the WebAssembly AAC encoder
-                       (tools/build.mjs ships its worker build unchanged, from
-                       node_modules, as aac-encoder.js)
-```
+How the code is organised (where each part runs, the folders, how the parts
+talk, the build and the rules for the code) is in
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).

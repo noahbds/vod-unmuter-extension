@@ -19,7 +19,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run check-version
-      # Builds dist/ and runs the build's own checks on src/hook.js and src/ui.js,
+      # Builds dist/ and runs the build's own checks on dist/*/hook.js and ui.js,
       # then Mozilla's add-on linter on the Firefox build, then ESLint.
       - run: npm run lint
       - uses: actions/upload-artifact@v7
