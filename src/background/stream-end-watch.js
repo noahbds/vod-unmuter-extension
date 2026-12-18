@@ -50,7 +50,7 @@ async function tick(requestCheck) {
   const { autoState } = await api.storage.local.get({ autoState: null });
   const ids = Object.entries((autoState && autoState.vods) || {}).filter(([, rec]) => watched(rec, now)).map(([id]) => id);
   if (!ids.length) return;
-  const answers = await ask(ids);
+  const answers = await askTwitchAboutVods(ids);
   if (!answers.size) return;
 
   const wanted = [];
@@ -103,7 +103,7 @@ async function tick(requestCheck) {
 }
 
 // Twitch's API, for these VODs: Map id -> video (null: not found).
-async function ask(ids) {
+async function askTwitchAboutVods(ids) {
   const out = new Map();
   for (let start = 0; start < ids.length; start += GQL_MAX_FIELDS) {
     const batch = ids.slice(start, start + GQL_MAX_FIELDS);

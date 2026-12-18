@@ -112,7 +112,7 @@ async function closeStrayNow() {
 }
 
 // Sends a bridge.js message to a tab, waiting for its scripts to load.
-export async function send(tabId, message) {
+export async function sendToTab(tabId, message) {
   for (let i = 0; i < 10; i++) {
     try {
       return await api.tabs.sendMessage(tabId, message, { frameId: 0 });
@@ -123,7 +123,7 @@ export async function send(tabId, message) {
   return null;
 }
 
-export const sendTo = (picked, message) => (picked && picked.tab ? send(picked.tab.id, message) : Promise.resolve(null));
+export const sendTo = (picked, message) => (picked && picked.tab ? sendToTab(picked.tab.id, message) : Promise.resolve(null));
 
 // Our own tab: closed `delaySeconds` from now (the menu: a minute, in case
 // another request follows; auto-save: a moment, so its page says "All done"),

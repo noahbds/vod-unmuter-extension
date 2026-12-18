@@ -18,7 +18,7 @@ import {
 const api = globalThis.browser || globalThis.chrome;
 
 let autoSaves = false;
-async function send() {
+async function sendSettings() {
   let settings = DEFAULTS;
   try { settings = await api.storage.sync.get(DEFAULTS); } catch (e) { /* use defaults */ }
   autoSaves = autoSaveOn(settings);
@@ -76,13 +76,13 @@ window.addEventListener('message', (ev) => {
   const d = ev.data;
   if (d.type === PAGE_WATCHED && autoSaves) vodNews({ vodId: d.vodId, played: [Number(d.from), Number(d.to)] });
   if (d.type === PAGE_DELETED) vodNews(d.undo ? { vodId: d.vodId, wanted: true } : { vodId: d.vodId, deleted: true });
-  if (d.type === PAGE_GET_SETTINGS) send();
+  if (d.type === PAGE_GET_SETTINGS) sendSettings();
   if (d.type === PAGE_ADD_AUTO_CHANNEL && typeof d.login === 'string') addAutoChannel(d.login.toLowerCase());
   if (d.type === PAGE_APPLY_BACKUP_SETTINGS && window === window.top) applyBackupSettings(d.settings, d.autoChannels);
   if (d.type === PAGE_SAVED_LIST && window === window.top) cacheSavedList(d);
 });
-api.storage.onChanged.addListener((changes, area) => { if (area === 'sync' || changes.followedChannels) send(); });
-send();
+api.storage.onChanged.addListener((changes, area) => { if (area === 'sync' || changes.followedChannels) sendSettings(); });
+sendSettings();
 
 // Ask the page (MAIN world) something and wait for its answer.
 function askPage(request, timeoutMs) {

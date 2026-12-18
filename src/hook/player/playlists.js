@@ -254,13 +254,13 @@ async function maybeUnwrapWeaverMaster(playlistUrl, text, init) {
   try {
     // With the viewer's login when there is one: anonymous tokens stop at
     // 1080p (ssai-token.js).
-    const ask = async (auth) => {
+    const askToken = async (auth) => {
       const r = await askPlaybackToken(idMatch[1], '_', { token: auth || undefined, fetchImpl: (u, o) => realFetch.call(scope, u, o) });
       if (!r.ok) return { status: r.status, tok: null };
       const j = await r.json().catch(() => null);
       return { status: r.status, tok: (j && j.data && j.data.videoPlaybackAccessToken) || null };
     };
-    const got = await bestToken(ask, viewerAuth());
+    const got = await bestToken(askToken, viewerAuth());
     if (got.status && got.status !== 200) return null;
     const tok = got.tok;
     if (!tok || !tok.value || !tok.signature) return null;

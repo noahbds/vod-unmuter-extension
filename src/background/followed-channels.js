@@ -5,7 +5,7 @@
 // refreshed every few hours. Auto-save then treats those channels like the
 // ones added by hand.
 import { api, log } from './background-state.js';
-import { send, sendTo, TWITCH_TABS } from './work-tab.js';
+import { sendToTab, sendTo, TWITCH_TABS } from './work-tab.js';
 import { ACTION_FOLLOWS, VU_STORAGE } from '../common/messages.js';
 import { isTwitchLogin } from '../common/twitch-names.js';
 
@@ -60,7 +60,7 @@ export async function refreshFollowed(target) {
       .filter((t) => t.id !== target.tab.id && !/\/robots\.txt/.test(t.url || ''));
     if (tabs.length) {
       log('info', 'channels you follow: more than 100, asking an open Twitch tab for the rest');
-      const fromTab = await send(tabs[0].id, { vu: VU_STORAGE, action: ACTION_FOLLOWS });
+      const fromTab = await sendToTab(tabs[0].id, { vu: VU_STORAGE, action: ACTION_FOLLOWS });
       if (fromTab && Array.isArray(fromTab.logins) && fromTab.logins.length >= (reply.logins || []).length) reply = fromTab;
     }
   }

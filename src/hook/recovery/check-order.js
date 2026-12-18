@@ -7,7 +7,7 @@ import { flushGone, loadGone } from '../saved-audio/deleted-files.js';
 import { listSaved, loadSavedNums, updateVodInfo } from '../saved-audio/saved-parts.js';
 import { describeChecks, resolveSegment, setResult, tryAudioFirst } from './sound-sources.js';
 import { isCurrent, jobs } from './recovery-state.js';
-import { describe, sendResult, sendState, throttledProgress } from './ui-updates.js';
+import { soundSourceOf, sendResult, sendState, throttledProgress } from './ui-updates.js';
 import { dropBehind, maybeSaveAll } from './save-parts.js';
 import { scheduleCompress } from './compress-requests.js';
 import { jobName, partName, partStretches } from '../base/log-names.js';
@@ -201,7 +201,7 @@ export async function checkAll(job) {
 export function checkSummary(job, restored, gone, unknown) {
   const muted = job.segs.reduce((n, s) => n + s.duration, 0);
   const from = {};
-  for (const s of job.segs) if (s.source) { const k = describe(s).kind; from[k] = (from[k] || 0) + 1; }
+  for (const s of job.segs) if (s.source) { const k = soundSourceOf(s).kind; from[k] = (from[k] || 0) + 1; }
   const NAMES = { original: 'original files', backup: '"-unmuted" backups', other: 'other qualities', 'other-backup': 'other qualities\' backups', saved: 'saved copies' };
   const sources = Object.entries(from).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${n} from ${NAMES[k]}`).join(', ');
   return `${restored}/${job.segs.length} muted parts can be unmuted` + (sources ? ` (${sources})` : '') +

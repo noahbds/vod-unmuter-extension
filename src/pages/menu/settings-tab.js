@@ -1,7 +1,7 @@
 // Popup: the Settings tab.
 import { DEFAULTS, SETTING_KEYS } from '../../common/settings-defaults.js';
 import { canEncodeAac } from '../../common/aac-config.js';
-import { $, api, ask } from '../page-parts/background-request.js';
+import { $, api, askBackground } from '../page-parts/background-request.js';
 import { reloadSaved } from './saved-audio-tab.js';
 
 const NUMBERS = ['keepDays', 'maxStorageMB'];
@@ -30,7 +30,7 @@ export async function loadSettings() {
       if (el.hasAttribute('data-reload')) $('note').hidden = false;
       refreshDependents();
       if (NUMBERS.includes(key)) setTimeout(reloadSaved, 300); // old saves may be removed
-      if (key === 'saveQuality' && value !== 'original') ask('compress', { quality: value }).then(reloadSaved);
+      if (key === 'saveQuality' && value !== 'original') askBackground('compress', { quality: value }).then(reloadSaved);
     });
   }
   refreshDependents();

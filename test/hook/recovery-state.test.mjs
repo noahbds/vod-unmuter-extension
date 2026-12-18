@@ -38,9 +38,9 @@ test('the player worker copy knows where it runs', () => {
   assert.equal(state.TAB, 'testtab1');
 });
 
-test('describe says where a segment\'s sound comes from', () => {
+test('soundSourceOf says where a segment\'s sound comes from', () => {
   const job = makeJob('chunked');
-  const d = (source) => rs.describe({ job, source });
+  const d = (source) => rs.soundSourceOf({ job, source });
   assert.deepEqual(d('.ts'), { kind: 'original', quality: 'Source' });
   assert.deepEqual(d('-unmuted.ts'), { kind: 'backup', quality: 'Source' });
   assert.deepEqual(d('saved'), { kind: 'saved', quality: '' });

@@ -19,7 +19,7 @@ const ALL_GONE_AFTER_H = 32;
 //         'saved'        a copy saved on this computer earlier
 //         'other'        the original file of another quality (audio only)
 //         'other-backup' the "-unmuted" file of another quality (audio only)
-export function describe(seg) {
+export function soundSourceOf(seg) {
   if (seg.source === 'saved') return { kind: 'saved', quality: '' };
   const slash = seg.source.indexOf('/');
   const file = slash < 0 ? seg.source : seg.source.slice(slash + 1);
@@ -67,7 +67,7 @@ export function buildRanges(segs) {
     if (s.removedAfterWatch === 'behind') cur.removedBehind = (cur.removedBehind || 0) + 1;
     else if (s.removedAfterWatch) cur.removedWatched++;
     if (s.source) {
-      const d = describe(s);
+      const d = soundSourceOf(s);
       const k = d.kind + '|' + d.quality;
       if (!cur.sources.has(k)) cur.sources.set(k, Object.assign(d, { segments: 0 }));
       cur.sources.get(k).segments++;

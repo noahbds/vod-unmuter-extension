@@ -275,7 +275,7 @@ export async function donorUrlFor(seg, source) {
 // `tried` (optional) gets each file asked: { source, found, remembered,
 // tries, ms } (remembered: answered from memory or the deleted-files cache,
 // no request; tries: the HTTP status of each try; ms: time spent on them).
-async function ask(seg, source, tried) {
+async function askFile(seg, source, tried) {
   const url = source.includes('/') ? await donorUrlFor(seg, source) : urlFor(seg, source);
   const remembered = known.has(url);
   if (!remembered && skipDead(seg.job, source)) {
@@ -331,7 +331,7 @@ function noteDead(job, source, found) {
 }
 export async function findOwn(seg, tried) {
   for (const sfx of SUFFIXES) {
-    const found = await ask(seg, sfx, tried);
+    const found = await askFile(seg, sfx, tried);
     if (found) return sfx;
     if (found === null) seg.unknown = true;
   }
@@ -353,7 +353,7 @@ async function findDonor(seg, dirs, tried) {
     }
     let found;
     try {
-      found = await ask(seg, source, tried);
+      found = await askFile(seg, source, tried);
     } catch (e) {
       if (reserved) noteSmallerSkip(seg.job, source);
       throw e;
@@ -379,7 +379,7 @@ const audioFirst = (job) => (job.auto && job.dir !== 'audio_only'
 async function askAudio(seg, sources, tried) {
   for (const source of sources) {
     const wasKnown = known.has(await donorUrlFor(seg, source));
-    const found = await ask(seg, source, tried);
+    const found = await askFile(seg, source, tried);
     if (found !== null && !wasKnown) noteSmallerAnswer(seg.job, source, found);
     if (found) return source;
     if (found === null) seg.unknown = true;
