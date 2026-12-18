@@ -8,19 +8,19 @@ import { hoursAgo, log } from './background-state.js';
 // so, but on some channels keeps their "-unmuted" backups for weeks (README,
 // "How long Twitch keeps the original audio"). So VODs up to a week
 // old are checked once (a VOD with nothing left costs a sample of 24 parts:
-// scan-scheduler.js), at most LATE_PER_RUN of them per run (the others wait
+// check-order.js), at most LATE_PER_RUN of them per run (the others wait
 // for later runs), so a first run doesn't check dozens at once. The menu's
 // "Check now" button (`force` 'all') takes them all.
 const WINDOW_HOURS = 7 * 24;
 const LATE_AFTER_HOURS = 36;
 const LATE_PER_RUN = 2;
 const RETRY_MINUTES = 15;     // don't redo a VOD more often than this
-// A stream still live: Twitch mutes it only after it ends (end-watch.js
+// A stream still live: Twitch mutes it only after it ends (stream-end-watch.js
 // then starts a run within minutes), so every 2 hours is enough. Checking
 // every run would open the Twitch tab every 20 minutes whenever one of the
 // channels is live, which with "Channels I follow" is nearly always.
 const LIVE_EVERY_MINUTES = 120;
-export const MUTE_LATE_HOURS = 12; // Twitch can still mute parts this long after a stream (results.js too)
+export const MUTE_LATE_HOURS = 12; // Twitch can still mute parts this long after a stream (run-results.js too)
 // Twitch's API can say parts are muted before the VOD's playlist shows them
 // (all of them, or the latest ones). Such a VOD is checked again at each look of the end
 // watch, this many times, then every hour. `rec.lagChecks` counts them.
@@ -177,7 +177,7 @@ export async function findWork(channels, state, force, saved = new Map(), watche
     if (c.late && force !== 'all' && lateTaken >= LATE_PER_RUN) { c.note(`${c.what}: older than ${LATE_AFTER_HOURS} h, checked in a later run (${LATE_PER_RUN} such VODs per run)`); continue; }
     if (c.late) lateTaken++;
     c.note(`${c.what}: to save${c.late ? ' (older VOD: Twitch may have kept "-unmuted" backups)' : c.lasting === 'short' || c.lasting === 'none' ? ' (first: this channel\'s sound goes fast)' : ''}`);
-    c.rec.runMutedSeconds = c.mutedSeconds; // what this run is sent for (results.js)
+    c.rec.runMutedSeconds = c.mutedSeconds; // what this run is sent for (run-results.js)
     work.push(c.id);
   }
   for (const { ch, notes } of looked) {

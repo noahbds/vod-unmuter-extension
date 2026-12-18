@@ -132,7 +132,7 @@ export function startUiLoop() {
   const style = h('style', { id: 'vod-unmuter-style' }, UI_CSS);
   (document.head || document.documentElement).append(style);
   ui.badge = h('div', { class: 'vu-ctrl' });
-  // A closed panel isn't kept up to date (panel.js): bring it up to date as it opens.
+  // A closed panel isn't kept up to date (counter-panel.js): bring it up to date as it opens.
   const openPanel = () => { if (ui.panelStale) renderBadge(); };
   ui.badge.addEventListener('mouseenter', openPanel);
   ui.badge.addEventListener('focusin', openPanel);

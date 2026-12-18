@@ -5,7 +5,7 @@ import { currentAutoList } from './followed-channels.js';
 import { isLagging, MUTE_LATE_HOURS, MUTE_SLACK_SECONDS, noteLasting } from './channel-vods.js';
 
 // Nothing muted yet, in the MUTE_LATE_HOURS after the stream: the tab
-// checks again this often (only when Twitch's API doesn't say: twitch-vods.js).
+// checks again this often (only when Twitch's API doesn't say: channel-vods.js).
 const MUTE_LATE_EVERY_MINUTES = 60;
 // The API says more is muted than the playlist shows yet: at the end watch's
 // next look (every 2 minutes; a little less here, not to miss it).
@@ -85,7 +85,7 @@ export function recordResult(result) {
     // Nothing muted yet: Twitch may still mute parts in the hours after the
     // stream, so keep looking for a while (one small playlist request).
     // All of it saved: remembered with Twitch's muted total at the time, so
-    // the next runs skip it until Twitch mutes more (twitch-vods.js).
+    // the next runs skip it until Twitch mutes more (channel-vods.js).
     // (The total when the run started: Twitch may have muted more since.)
     const sentFor = rec.runMutedSeconds ?? null;
     const shown = result.mutedSeconds ?? (rec.muted ? Infinity : 0); // in the playlist (a tab from before an update doesn't say)

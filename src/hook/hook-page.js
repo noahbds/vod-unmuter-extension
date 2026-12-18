@@ -33,7 +33,7 @@ import { hookPlayerWorkers } from './page-only/worker-injection.js';
 import { startPageBridge } from './page-only/page-bridge.js';
 import { startStoreRelay } from './page-only/store-relay.js';
 
-// The player worker's copy (worker-entry.js, built by build.mjs), with this
+// The player worker's copy (hook-worker.js, built by build.mjs), with this
 // tab's id in front.
 hookPlayerWorkers('self.__vodUnmuterTab = ' + JSON.stringify(globalThis.__vodUnmuterTab) + ';\n' + __VU_WORKER_HOOK__);
 startStoreRelay();

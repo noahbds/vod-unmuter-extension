@@ -9,7 +9,7 @@ import { setupHookEnv, src } from '../helpers/env.mjs';
 const idb = createFakeIndexedDB();
 setupHookEnv({ page: true, idb });
 let n = 0;
-// A fresh copy of db.js (its own connection), as a new tab would have.
+// A fresh copy of database.js (its own connection), as a new tab would have.
 const freshDb = () => import(src('store-worker/database.js') + '?copy' + (++n));
 const row = (store) => [...idb.dbs.get('vod-unmuter').stores.get(store).rows.entries()];
 function make(name, version, stores) {

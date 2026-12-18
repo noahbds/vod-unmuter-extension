@@ -161,7 +161,7 @@ async function probeOnce(url) {
     try {
       const r = await timedFetch(url, { cache: 'no-store' }, ctrl);
       let taken = false;
-      // Saving may take the download as it is (see takeFromCheck in save-jobs.js).
+      // Saving may take the download as it is (see takeFromCheck in save-parts.js).
       try { taken = r.ok && !!handOff.take && handOff.take(url, r); } catch (e) { /* not taken */ }
       if (!taken) ctrl.abort(); // don't download the body, found or not
       note.ms += Date.now() - t0;

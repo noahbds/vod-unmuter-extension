@@ -2,23 +2,23 @@
 //
 // Auto-save: every 20 minutes, look at the channels in the popup's auto-save
 // list (and, with "Channels I follow" on, the channels the viewer follows:
-// followed.js). For each VOD that is live or ended less than 7 days ago
+// followed-channels.js). For each VOD that is live or ended less than 7 days ago
 // (Twitch deletes the originals, often within a day, but sometimes keeps
-// "-unmuted" backups longer: twitch-vods.js), ask a twitch.tv tab to
+// "-unmuted" backups longer: channel-vods.js), ask a twitch.tv tab to
 // save its muted parts: an open one, or our own background one
 // (twitch.tv/robots.txt, shown as a VOD Unmuter page: ui/full-pages/work-page.js), closed
 // when done. And right after a stream ends: Twitch mutes a VOD minutes after
 // its end, so while a channel is live and for 3 hours after, Twitch's API is
-// asked every 2 minutes, and new muting starts a run at once (end-watch.js).
+// asked every 2 minutes, and new muting starts a run at once (stream-end-watch.js).
 //
 // The saving itself happens in the page (hook.js), because saved audio lives
 // in twitch.tv's browser storage and subscriber-only VODs need the viewer's
 // Twitch login.
 //
-// Its parts: state.js (logging, saved state), twitch-vods.js (which VODs to
-// save), tabs.js (where to run), results.js (results, badge, notifications),
-// menu-relay.js (the popup's saved-audio requests, sent to a Twitch page),
-// followed.js (the channels the viewer follows), end-watch.js (streams live
+// Its parts: background-state.js (logging, saved state), channel-vods.js (which VODs to
+// save), work-tab.js (where to run), run-results.js (results, badge, notifications),
+// menu-requests.js (the popup's saved-audio requests, sent to a Twitch page),
+// followed-channels.js (the channels the viewer follows), stream-end-watch.js (streams live
 // or just ended).
 // Every event listener is registered here, when the worker starts.
 import { autoSaveOn, DEFAULTS } from '../common/settings-defaults.js';
@@ -38,7 +38,7 @@ const BUSY_MINUTES = 45;      // safety: forget a run that never reported back
 
 // ------------------------------------------------------------------ schedule
 // The 20-minute run, and the look at streams live or just ended
-// (end-watch.js). Created at install and browser start only: re-creating an
+// (stream-end-watch.js). Created at install and browser start only: re-creating an
 // alarm each time the worker wakes would push it back.
 function schedule() {
   api.alarms.create(ALARM, { periodInMinutes: EVERY_MINUTES, delayInMinutes: 1 });
@@ -62,7 +62,7 @@ api.alarms.onAlarm.addListener((alarm) => {
 // 20-minute run may not have come for hours. The 2-minute look comes soon
 // after every wake: it starts the run when the last one is too old by the
 // clock. (A VOD whose save failed, e.g. a request cut by the computer
-// going to sleep, is tried again only by that run: end-watch.js asks only
+// going to sleep, is tried again only by that run: stream-end-watch.js asks only
 // for new muting.)
 const OVERDUE_MS = (EVERY_MINUTES + 2) * 6e4;
 async function catchUp() {
@@ -85,12 +85,12 @@ api.alarms.onAlarm.addListener(onCloseAlarm);
 // same VOD and sent it twice to the same tab, which refused the second
 // ("still busy"). Now an alarm during a run is covered by that run, and a
 // "check now" during a run makes one more run right after it (however
-// many were asked meanwhile). A run for new muting (end-watch.js) waits
+// many were asked meanwhile). A run for new muting (stream-end-watch.js) waits
 // for the current one too, since that one may have started before it.
 let running = null;
 let queued = null;
 // `force`: false, true ("check now": a channel was added), or 'all' (the
-// menu's "Check now" button: every older VOD too, twitch-vods.js).
+// menu's "Check now" button: every older VOD too, channel-vods.js).
 const rank = (x) => (x === 'all' ? 3 : x === true ? 2 : x === 'end-watch' ? 1 : 0);
 const stronger = (a, b) => (rank(a) >= rank(b) ? a : b);
 let queuedForce = false, queuedKind = 'asked'; // the queued run: forced if any of its askers was
@@ -136,7 +136,7 @@ async function checkRun(force, kind) {
   await session.set({ autoQueued: false });
 
   // The channels the viewer follows: read again every few hours, in a Twitch
-  // page that is there anyway (followed.js followedNeedsTab).
+  // page that is there anyway (followed-channels.js followedNeedsTab).
   let picked = null;
   let followed = settings.autoFollowed ? await getFollowed() : null;
   let followedLater = false;

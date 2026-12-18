@@ -439,7 +439,7 @@ test('settings from a backup file keep only known keys and values the menu offer
   assert.deepEqual(cleanSettings(null), {});
 });
 
-// Auto-save right after a stream ends (end-watch.js): while a channel is
+// Auto-save right after a stream ends (stream-end-watch.js): while a channel is
 // live and for 3 hours after, Twitch's API is asked every 2 minutes, and
 // new muting starts a run at once.
 function liveTwitch(vod, queries = []) {

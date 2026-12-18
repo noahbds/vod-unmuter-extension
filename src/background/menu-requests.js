@@ -1,6 +1,6 @@
 // Background: the popup's requests about saved audio (list, delete, pin,
 // compress, diagnostic report). Saved audio lives in twitch.tv's storage, so
-// they go to a Twitch tab (tabs.js): an open one, or (`open`) our own, closed
+// they go to a Twitch tab (work-tab.js): an open one, or (`open`) our own, closed
 // a minute after the last request. (Just looking needs none: the popup shows
 // the extension's copy of the list first, see src/pages/menu/saved-audio-tab.js.)
 import { noteDeleted } from './leave-alone.js';

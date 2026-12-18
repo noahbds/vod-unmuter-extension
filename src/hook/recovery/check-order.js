@@ -148,7 +148,7 @@ export async function checkAll(job) {
   if (job.behind && saveMode() === 'unplayed' && !job.auto) await dropBehind(job, []);
   // Parts saved on this computer can be unmuted whatever Twitch still has:
   // count them at once and don't ask Twitch about them. (Playing one still
-  // tries Twitch's original file first, see segment-handler.js.)
+  // tries Twitch's original file first, see segments.js.)
   const savedSegs = job.segs.filter((s) => job.saved.has(s.num));
   for (const s of savedSegs) setResult(s, 'saved');
   job.done += savedSegs.length;

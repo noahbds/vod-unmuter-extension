@@ -252,7 +252,7 @@ api.storage.onChanged.addListener((changes, area) => {
 // Saved audio is read when its tab is shown.
 let loaded = false;
 document.addEventListener('vu-tab', (e) => { if (e.detail === 'saved' && !loaded) { loaded = true; loadSaved(); } });
-// (tabs.js ran first: the Saved tab may already be the one shown.)
+// (tab-bar.js ran first: the Saved tab may already be the one shown.)
 if ($('panel-saved') && !$('panel-saved').hidden) { loaded = true; loadSaved(); }
 // After a settings change: only if it's already loaded.
 export const reloadSaved = () => (loaded ? loadSaved() : Promise.resolve());

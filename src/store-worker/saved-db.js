@@ -1,6 +1,6 @@
 // Storage worker: saved audio. Every function here is called by the hook
-// through the worker's port (see api.js), so arguments and results are plain
-// data: no callbacks, no job objects. Layout: see db.js.
+// through the worker's port (see store-requests.js), so arguments and results are plain
+// data: no callbacks, no job objects. Layout: see database.js.
 //
 // A VOD's `segments` and `bytes` are added up from `parts` when read, never
 // stored: no write has to keep counters right.

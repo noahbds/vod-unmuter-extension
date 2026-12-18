@@ -9,7 +9,7 @@
 // WATCH_EVERY_MINUTES how much of the VOD is muted (one small request for
 // all of them, no Twitch tab), and new muting starts an auto-save run at once.
 //
-// Kept in each VOD's record (state.js autoState.vods): `live`, `endedAt` and
+// Kept in each VOD's record (background-state.js autoState.vods): `live`, `endedAt` and
 // `mutedSeconds` from the last look, and `watchAskedFor`, the muted seconds
 // a run was started for (so the same muting starts only one).
 import { autoSaveOn, DEFAULTS } from '../common/settings-defaults.js';
@@ -91,7 +91,7 @@ async function tick(requestCheck) {
       for (const w of wanted) {
         const rec = state.vods[w.vodId];
         if (!rec) continue;
-        const taken = w.mutedSec === null || rec.runMutedSeconds >= w.mutedSec; // twitch-vods.js
+        const taken = w.mutedSec === null || rec.runMutedSeconds >= w.mutedSec; // channel-vods.js
         rec.watchLeftOut = taken ? 0 : (rec.watchLeftOut || 0) + 1;
         if (!taken && rec.watchLeftOut < MAX_LEFT_OUT) continue;
         rec.watchLeftOut = 0;

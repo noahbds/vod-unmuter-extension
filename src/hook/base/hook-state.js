@@ -48,7 +48,7 @@ export const post = (msg) => { try { channel && channel.postMessage(Object.assig
 
 export const known = new Map();       // file URL -> true (exists) / false (gone)
 // Saving can take a file the check found, download included (set by
-// save-jobs.js, used by probeOnce in probe-resolver.js; kept here because
+// save-parts.js, used by probeOnce in request-limits.js; kept here because
 // those two modules import each other).
 export const handOff = { take: null };
 export const pending = new Map();     // file URL -> Promise<boolean>

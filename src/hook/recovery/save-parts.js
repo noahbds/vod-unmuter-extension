@@ -1,7 +1,7 @@
 // Hook module (page and player worker): see src/hook/hook-core.js.
 //
 // Saving step 1: download the sound of every muted part that can still be
-// unmuted, and store it (compress-jobs.js then makes it smaller).
+// unmuted, and store it (compress-requests.js then makes it smaller).
 
 import { handOff, known, saveMode, savingOn, settings } from '../base/hook-state.js';
 import { log } from '../base/hook-log.js';
@@ -157,7 +157,7 @@ export async function saveFromBytes(seg, bytes, dir, isMp4) {
     return saved.record;
   });
   if (!info) return;
-  for (const j of jobs) if (j.vodKey === job.vodKey) { j.saved.add(seg.num); j.savedAdds = (j.savedAdds || 0) + 1; } // (savedAdds: compress-jobs.js)
+  for (const j of jobs) if (j.vodKey === job.vodKey) { j.saved.add(seg.num); j.savedAdds = (j.savedAdds || 0) + 1; } // (savedAdds: compress-requests.js)
   noteSaved(job, info);
 }
 

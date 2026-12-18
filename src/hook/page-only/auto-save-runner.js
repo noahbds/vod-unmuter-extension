@@ -2,7 +2,7 @@
 //
 // Auto-save: saves a VOD's muted parts without playing it, when the
 // background asks (background/background.js). The channels you follow are read
-// by follows.js.
+// by follows-reader.js.
 
 import { scope } from '../base/global-scope.js';
 import { IS_PAGE } from '../base/hook-state.js';
@@ -235,7 +235,7 @@ async function autoSave(vodId, meta) {
   } catch (e) {
     out.error = (e && e.message) || String(e);
     // Subscriber-only, without access: expected (not a fault), and the next
-    // runs wait 3 hours before trying it again (results.js). A warning here
+    // runs wait 3 hours before trying it again (run-results.js). A warning here
     // would be listed by Chrome as one of the extension's errors.
     log(/subscriber-only/i.test(out.error) ? 'info' : 'warn', '@auto-save', `VOD ${vodId}:`, out.error);
   } finally {

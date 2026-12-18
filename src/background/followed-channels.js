@@ -46,7 +46,7 @@ export function followedNeedsTab(followed, force) {
   return !!force || !(followed.logins || []).length || Date.now() - (followed.at || 0) > MAX_AGE_HOURS * 36e5;
 }
 
-// Reads the list again in a Twitch tab (`target`: see tabs.js pickTab).
+// Reads the list again in a Twitch tab (`target`: see work-tab.js pickTab).
 // Keeps the previous list when it can't be read (Twitch down, logged out for
 // a moment).
 export async function refreshFollowed(target) {

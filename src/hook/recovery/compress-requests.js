@@ -33,7 +33,7 @@ const targetKbps = () => (aacSupported === false ? 0 : KBPS[settings.saveQuality
 const encoders = () => (IS_PAGE && scope.location.pathname === '/robots.txt' && navigator.hardwareConcurrency >= 4 ? 2 : 1);
 
 // One compression run at a time per VOD. A run is only worth it when parts
-// were saved since the last one (job.savedAdds, save-jobs.js), or the target
+// were saved since the last one (job.savedAdds, save-parts.js), or the target
 // changed (another saved quality): each run reads every saved part of the
 // VOD. Before, every request ran: saving's end and auto-save both asked,
 // so each VOD was read twice, for nothing on "Original".

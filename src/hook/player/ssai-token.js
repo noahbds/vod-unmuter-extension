@@ -1,7 +1,7 @@
 // Hook module (page and player worker): see src/hook/hook-core.js.
 //
 // The access token asked for when Twitch serves a VOD's master playlist with
-// SSAI (playlist-handler.js maybeUnwrapWeaverMaster). Asked anonymously, a
+// SSAI (playlists.js maybeUnwrapWeaverMaster). Asked anonymously, a
 // token stops at 1080p: measured 2026-12-16, maximum_resolution FULL_HD with
 // the reason QUAD_HD: AUTHZ_NOT_LOGGED_IN, so a 1440p "Source" was lost on
 // the way. So it is asked with the viewer's login first, as Twitch's player
@@ -31,7 +31,7 @@ if (channel && !IS_PAGE) {
 }
 
 // The viewer's login, or null. The worker has it from the page's answer to
-// its 'hello' (channel-handler.js), sent when it starts, long before the
+// its 'hello' (worker-messages.js), sent when it starts, long before the
 // first master playlist. Not there yet: asked again, and this one token is
 // asked anonymously (no wait added to the player's request).
 export function viewerAuth() {

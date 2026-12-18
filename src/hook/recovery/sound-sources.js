@@ -170,7 +170,7 @@ export function setResult(seg, source) {
 // Order: saved copy, same quality, other qualities (auto-save: audio_only
 // before them, see AUDIO_FIRST).
 // `report` (optional) gets what was found, to be logged with the check's
-// summary (see scan-scheduler.js); without it, it is logged at once.
+// summary (see check-order.js); without it, it is logged at once.
 export async function resolveSegment(s, report) {
   const started = Date.now();
   const tried = [];

@@ -2,7 +2,7 @@
 //
 // The jobs (one per VOD quality whose playlist was seen), which one the
 // player plays, and freeing the memory of old VODs. What the UI is told
-// about them: ui-report.js.
+// about them: ui-updates.js.
 
 import { dirExts, INSTANCE, IS_PAGE, known, mp4Dirs, mp4Inits, playlists, post, renditions, segments, vodIdsByBase } from '../base/hook-state.js';
 import { maybeSaveAll } from './save-parts.js';

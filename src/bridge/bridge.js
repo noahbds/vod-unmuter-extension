@@ -151,7 +151,7 @@ function onExtensionMessage(msg, sender, sendResponse) {
       await Promise.all(Array.from({ length: Math.min(AUTOSAVE_AT_ONCE, ids.length) }, worker));
       // Everything is saved: the next run may start now, while this one's
       // parts are made smaller (that has no deadline, saving does). Our own
-      // tab stays open until it's done (tabs.js).
+      // tab stays open until it's done (background/work-tab.js).
       autoBusy = false;
       compressing++; // (before the message: an earlier run's end must not close the tab)
       try { await api.runtime.sendMessage({ vu: VU_AUTOSAVE_FINISHED, compressing: true }); } catch (e) { /* ignore */ }
