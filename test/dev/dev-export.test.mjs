@@ -1,10 +1,10 @@
-// The Dev page's export (popup/dev-export.js, popup/zip.js): a ZIP with a
+// The Dev page's export (src/pages/dev/data/export.js, src/pages/dev/kit/zip.js): a ZIP with a
 // folder per VOD and a JSON file per trace stage.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { inflateRawSync } from 'node:zlib';
-import { crc32, makeZip } from '../../popup/zip.js';
-import { exportFiles, vodFolders } from '../../popup/dev-export.js';
+import { crc32, makeZip } from '../../src/pages/dev/kit/zip.js';
+import { exportFiles, vodFolders } from '../../src/pages/dev/data/export.js';
 
 // Reads a ZIP back from its central directory: name -> text.
 function unzip(buf) {

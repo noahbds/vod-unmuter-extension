@@ -1,9 +1,9 @@
-// UI module (page MAIN world): see src/ui/entry.js.
+// UI module (page MAIN world): see src/ui/ui.js.
 // Verdicts, reasons, source descriptions and seek bar tooltip lines.
 
-import { agoText, h, plural } from './dom.js';
-import { settings, ui } from './state.js';
-import { PAGE_ADD_AUTO_CHANNEL, postToBridge } from '../common/protocol.js';
+import { agoText, h, plural } from './ui-dom.js';
+import { settings, ui } from './ui-state.js';
+import { PAGE_ADD_AUTO_CHANNEL, postToBridge } from '../common/messages.js';
 
 export const REPO = 'https://github.com/noahbds/vod-unmuter-extension';
 const WHY_URL = REPO + '#how-long-twitch-keeps-the-original-audio';

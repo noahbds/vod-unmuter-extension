@@ -1,16 +1,16 @@
-// Twitch's answers kept as text (dev/answers.js): cleaned before they are
+// Twitch's answers kept as text (dev/analysis/answers.js): cleaned before they are
 // kept, stored apart, shown and exported.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { setupHookEnv, src, storeReady } from '../unit/helpers/env.mjs';
+import { setupHookEnv, src, storeReady } from '../helpers/env.mjs';
 
 setupHookEnv({ page: true });
-await import(src('dev/store-tools.js')); // the dev version's log and tools, as in its build
-const { answerKind, ANSWER_MAX, cleanJson, cleanPlaylist, readAnswer } = await import(src('dev/answers.js'));
-const state = await import(src('shared/state.js'));
-await import(src('storage/dev-log.js'));
-await import(src('dev/hook-tools.js'));
-const devDb = await import(src('store/dev-db.js'));
+await import(src('dev/collect/store-worker/store-tools.js')); // the dev version's log and tools, as in its build
+const { answerKind, ANSWER_MAX, cleanJson, cleanPlaylist, readAnswer } = await import(src('dev/analysis/answers.js'));
+const state = await import(src('hook/base/hook-state.js'));
+await import(src('dev/collect/hook/dev-log.js'));
+await import(src('dev/collect/hook/hook-tools.js'));
+const devDb = await import(src('dev/collect/store-worker/dev-db.js'));
 await storeReady;
 const settle = () => new Promise((r) => setTimeout(r, 30));
 const FOLDER = '7dc25f8bb7c0b0665571_hctuan_318608895204_1796823464';
@@ -78,8 +78,8 @@ test('kept apart from the lines, once when nothing changed; never in a store ins
 
 test('exported as files, and opened again with their text', async () => {
   globalThis.chrome = globalThis.chrome || { runtime: { getManifest: () => ({ version: '2.2.1' }) } };
-  const { exportFiles } = await import('../../popup/dev-export.js');
-  const { readExport } = await import('../../popup/dev-import.js');
+  const { exportFiles } = await import('../../src/pages/dev/data/export.js');
+  const { readExport } = await import('../../src/pages/dev/data/import.js');
   const t = Date.UTC(2026, 11, 12, 10);
   const line = (data, more) => Object.assign({ t, where: 'player', tab: 'a', level: 'trace', stage: 'answer', text: 'quality playlist: HTTP 200', data }, more);
   const files = exportFiles({

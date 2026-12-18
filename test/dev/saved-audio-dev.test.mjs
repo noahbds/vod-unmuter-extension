@@ -2,11 +2,11 @@
 // against an in-memory IndexedDB.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { setupHookEnv, src } from '../unit/helpers/env.mjs';
+import { setupHookEnv, src } from '../helpers/env.mjs';
 
 setupHookEnv({ page: true });
-const saved = await import(src('storage/saved-audio.js'));
-await import(src('page/backup.js')); // the page's __vodUnmuterStore
+const saved = await import(src('hook/saved-audio/saved-parts.js'));
+await import(src('hook/page-only/backup-relay.js')); // the page's __vodUnmuterStore
 
 const VOD_A = 'a1b2c3d4e5_some_channel_42424242_1700000000';
 const bytes = (n, seed) => Uint8Array.from({ length: n }, (_, i) => (i * 31 + seed) & 0xff);

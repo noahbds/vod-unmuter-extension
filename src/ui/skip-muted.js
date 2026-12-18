@@ -1,10 +1,10 @@
-// UI module (page MAIN world): see src/ui/entry.js.
+// UI module (page MAIN world): see src/ui/ui.js.
 // "Skip parts that stay muted": jumps the player past parts whose sound
 // Twitch already deleted, with an Undo toast.
 
-import { clock, findPlayer, h } from './dom.js';
-import { settings, ui } from './state.js';
-import { seekToTime } from './panel.js';
+import { clock, findPlayer, h } from './ui-dom.js';
+import { settings, ui } from './ui-state.js';
+import { seekToTime } from './counter-panel.js';
 import { skippedOver } from './watch-log.js';
 
 // Pure helper: finds a confirmed still-muted range ('no', not 'pending' or 'wait')

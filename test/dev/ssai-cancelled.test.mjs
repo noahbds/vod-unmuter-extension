@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ssaiBad, ssaiCancelled } from '../../src/dev/signals.js';
+import { ssaiBad, ssaiCancelled } from '../../src/dev/analysis/signals.js';
 
 test('an SSAI bypass the player called off is not a failure; a real one still is', () => {
   const old = { kind: 'master', outcome: 'fallback', error: 'Request cancelled' };

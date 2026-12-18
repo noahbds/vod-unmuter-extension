@@ -3,20 +3,20 @@
 // failure switches, the sound check's maths, and a VOD turned into a test.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createFakeIndexedDB } from '../unit/helpers/fake-idb.mjs';
-import { setupHookEnv, src, storeReady } from '../unit/helpers/env.mjs';
+import { createFakeIndexedDB } from '../helpers/fake-idb.mjs';
+import { setupHookEnv, src, storeReady } from '../helpers/env.mjs';
 
 const idb = createFakeIndexedDB();
 const asked = [];
 setupHookEnv({ page: true, idb, fetch: async (url) => { asked.push(url); return new Response('x', { status: 200 }); } });
 await storeReady;
-const { severity, matcher, fileOf, parseRanges } = await import(src('dev/signals.js'));
-const { foldAll, AGG } = await import(src('dev/aggregate.js'));
-const F = await import(src('dev/findings.js'));
-const { exportFiles } = await import('../../popup/dev-export.js');
-const { readExport, parseLog } = await import('../../popup/dev-import.js');
-const { makeZip, readZip } = await import('../../popup/zip.js');
-const { fromParts } = await import('../../popup/dev-data.js').catch((e) => ({ skipped: e }));
+const { severity, matcher, fileOf, parseRanges } = await import(src('dev/analysis/signals.js'));
+const { foldAll, AGG } = await import(src('dev/analysis/aggregate.js'));
+const F = await import(src('dev/analysis/findings.js'));
+const { exportFiles } = await import('../../src/pages/dev/data/export.js');
+const { readExport, parseLog } = await import('../../src/pages/dev/data/import.js');
+const { makeZip, readZip } = await import('../../src/pages/dev/kit/zip.js');
+const { fromParts } = await import('../../src/pages/dev/data/data.js').catch((e) => ({ skipped: e }));
 
 const T0 = Date.UTC(2026, 11, 8, 12);
 const K = 'f1_berlu_111_1796600000';
@@ -78,14 +78,14 @@ test('made-up failures are counted apart, never as Twitch\'s', () => {
 });
 
 // ---- the log's database
-const devDb = await import(src('store/dev-db.js'));
+const devDb = await import(src('dev/collect/store-worker/dev-db.js'));
 test('dev log: a version 1 database keeps its lines, gets its indexes, and its summaries are made', async () => {
   const old = createFakeIndexedDB();
   const rows = [[1, req('check', 403)], [2, req('check', 200)], [3, { t: T0, where: 'page', tab: 'k', level: 'info', text: 'hello' }]];
   old.dbs.set('vod-unmuter-dev', { version: 1, stores: new Map([['lines', { keyPath: undefined, autoIncrement: true, next: 4, rows: new Map(rows) }]]) });
   const was = globalThis.scope.indexedDB;
   globalThis.scope.indexedDB = old;
-  const db = await import(src('store/dev-db.js') + '?v1');
+  const db = await import(src('dev/collect/store-worker/dev-db.js') + '?v1');
   const stats = await db.devStats();
   assert.deepEqual(stats.find((s) => s.vod === K).kinds, { check: { 200: 1, 403: 1 } });
   assert.equal((await db.devLogQuery({ vodExact: K })).length, 2, 'by the VOD index');
@@ -116,7 +116,7 @@ const sample = () => {
 };
 
 test('export: opened again, it gives the same problems, totals, VODs and lines', async (t) => {
-  if (!fromParts) { t.skip('popup/dev-data.js needs a browser'); return; }
+  if (!fromParts) { t.skip('src/pages/dev/data/data.js needs a browser'); return; }
   const d = sample();
   const zip = await makeZip(exportFiles(d));
   const x = readExport(await readZip(zip), 'again');
@@ -165,8 +165,8 @@ test('zip: a damaged or other file is refused, not half read', async () => {
 
 // ---- failure switches
 test('failure switches: off by default, only on the extension\'s downloads, over by themselves, absent from a release', async () => {
-  const state = await import(src('shared/state.js'));
-  await import(src('dev/hook-tools.js'));
+  const state = await import(src('hook/base/hook-state.js'));
+  await import(src('dev/collect/hook/hook-tools.js'));
   const { devHooks } = state;
   const many = async (u, n = 60) => { const out = []; for (let i = 0; i < n; i++) out.push((await devHooks.fetch(u, {})).status); return out.filter((s) => s === 503).length; };
   const set = (devFaults, dev = true) => state.updateSettings({ version: '2.2.0', dev, devFaults });
@@ -189,7 +189,7 @@ test('failure switches: off by default, only on the extension\'s downloads, over
 
 // ---- sound
 test('sound check: a 10 ms hole is found, a pause and steady sound are not; two copies are compared', async () => {
-  const { holeAt, compareSound } = await import(src('dev/sound.js'));
+  const { holeAt, compareSound } = await import(src('dev/analysis/sound.js'));
   const rate = 48000, n = rate * 2;
   const x = Float32Array.from({ length: n }, (_, i) => 0.3 * Math.sin(i * 0.05) + 0.1 * Math.sin(i * 0.0131 + Math.sin(i * 0.0007)));
   assert.equal(holeAt(x, rate, rate), false);
@@ -206,14 +206,14 @@ test('sound check: a 10 ms hole is found, a pause and steady sound are not; two 
 
 // ---- a VOD as a test file
 test('test file: what Twitch had, with no title, channel or address in it', async () => {
-  const { testFileOf } = await import(src('dev/vod-test.js'));
+  const { testFileOf } = await import(src('dev/analysis/vod-test.js'));
   const t = testFileOf({ key: K, channel: 'berlu', title: 'A', stat: null }, sample().traces);
   assert.deepEqual([t.muted, t.parts, t.files], [[7, 8], 20, { 7: { 'chunked/.ts': true }, 8: { 'chunked/.ts': false } }]);
   assert.ok(!/berlu|cloudfront|http/.test(JSON.stringify(t)));
 });
 
 test('a run\'s VODs get the compression done after it, not an earlier or a later one', async () => {
-  const { runsOf } = await import('../../src/dev/findings.js');
+  const { runsOf } = await import('../../src/dev/analysis/findings.js');
   const auto = { start: 1000, t: 5000, ms: 4000, check: 1000, save: 2000, compress: 0, ok: true, muted: 18, restorable: 18, saved: 18, run: 'r1', vodId: '1' };
   const d = { selections: [], runs: [{ id: 'r1', at: 900, kind: 'asked', ms: 50, work: ['1', '2'], result: 'saving 2 VOD(s)', finishedAt: 9000, compressedAt: 20000 }], stats: [
     { vod: 'a', auto: [auto], compress: [{ t: 4000, ms: 100 }, { t: 15000, ms: 3000, changed: 18, freed: 5 }, { t: 90000, ms: 100 }] },
@@ -226,7 +226,7 @@ test('a run\'s VODs get the compression done after it, not an earlier or a later
 });
 
 test('a VOD\'s page: auto-save\'s decision about that VOD, repeats as one line', async () => {
-  const { decisionLines, isSelection } = await import('../../src/dev/findings.js');
+  const { decisionLines, isSelection } = await import('../../src/dev/analysis/findings.js');
   const M = 6e4, line = (t, data) => ({ t, stage: 'auto-save', where: 'background', level: 'trace', text: 'VOD selection: 0 to save of 2 recent VOD(s)', data });
   const full = (why) => ({ decisions: [{ vodId: '1', decision: 'done (0/0 saved)' }, { vodId: '2', decision: why }] });
   const cut = (why) => ({ truncated: true, json: JSON.stringify({ work: ['2'], decisions: [{ channel: 'a', vodId: '1', decision: 'other' }, { channel: 'b', vodId: '2', decision: why }, { channel: 'b', vodId: '3', decision: 'cut here' }] }).slice(0, -12) });
@@ -246,7 +246,7 @@ test('a VOD\'s page: auto-save\'s decision about that VOD, repeats as one line',
 });
 
 test('sleep: told from a slow or stopped tab, noted once by several tabs, cut out of a run', async () => {
-  const { sleepBetween, addSleep, asleepMs } = await import('../../src/dev/sleep.js');
+  const { sleepBetween, addSleep, asleepMs } = await import('../../src/dev/analysis/sleep.js');
   const H = 36e5, at = (wall, mono) => ({ wall, mono });
   assert.deepEqual(sleepBetween(at(1000, 0), at(1000 + H, 1000)), { from: 2000, to: 1000 + H }, 'the second clock stops during sleep');
   assert.equal(sleepBetween(at(0, 0), at(20000, 20000), true), null, 'busy for a while');
@@ -258,7 +258,7 @@ test('sleep: told from a slow or stopped tab, noted once by several tabs, cut ou
 });
 
 test('runs: a gap counts from the end of any run, and sleep during a run is known', async () => {
-  const { runsOf, findings } = await import('../../src/dev/findings.js');
+  const { runsOf, findings } = await import('../../src/dev/analysis/findings.js');
   const H = 36e5, lines = [{ t: 9 * H, stage: 'sleep', level: 'trace', where: 'storage', text: 'x', data: { from: 8 * H + 5000, to: 9 * H } }];
   const d = { now: 17 * H, vods: [], bg: [], tools: [], muteWatch: {}, stats: [...foldAll(lines).values()], runs: [
     { id: 'a', at: 4 * H, kind: 'alarm', gap: null, ms: 2000, result: 'nothing to save' },
@@ -308,8 +308,8 @@ test('sound that was there at an earlier check, or saved, isn\'t "gone before th
   assert.equal(F.vodList(recorded({ 1: record({ muted: 10, restorable: 2, saved: 9 }) }))[0].goneFirst, 1);
 });
 
-const { withoutSleep, markSleep } = await import(src('dev/awake.js'));
-const { alertsIn, dayKey } = await import(src('dev/aggregate.js'));
+const { withoutSleep, markSleep } = await import(src('dev/analysis/awake.js'));
+const { alertsIn, dayKey } = await import(src('dev/analysis/aggregate.js'));
 const sleepLine = (from, to) => ({ t: to, where: 'storage', level: 'trace', stage: 'sleep', text: 'asleep', data: { from, to } });
 
 test('sleep: taken out of requests, compression, parts and waits, even when noted after them', () => {

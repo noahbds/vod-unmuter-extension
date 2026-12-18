@@ -25,7 +25,7 @@ module.exports = {
       const now = await b.page.evaluate(() => window.__vodUnmuterDevTools.run({ act: 'live', afterId: 0 })).catch(() => null);
       quiet = now && now.tabs && !now.tabs.some((x) => x.jobs.some((j) => j.saving || j.compressing)) ? quiet + 1 : 0;
     }
-    const devUrl = `chrome-extension://${b.id}/popup/dev.html`;
+    const devUrl = `chrome-extension://${b.id}/pages/dev/dev.html`;
     const dev = await b.ctx.newPage();
     dev.on('pageerror', (e) => errors.push(e.message));
     await dev.goto(devUrl);
@@ -209,7 +209,7 @@ module.exports = {
     await c.page.evaluate(() => { window.__vodUnmuterDevTools.run = async () => ({ error: 'unknown request' }); });
     const dev3 = await c.ctx.newPage();
     dev3.on('pageerror', (e) => errors.push(e.message));
-    const dev3Url = `chrome-extension://${c.id}/popup/dev.html`;
+    const dev3Url = `chrome-extension://${c.id}/pages/dev/dev.html`;
     await dev3.goto(dev3Url);
     await dev3.waitForSelector('#summary', { timeout: 60000 });
     t.ok(await dev3.isHidden('#pageError') && /[1-9][\d,]* requests/.test(await dev3.textContent('#summary')), 'with only an old Twitch tab open, the Dev page gets its data through a tab of its own');

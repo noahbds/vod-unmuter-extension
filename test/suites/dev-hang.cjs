@@ -12,7 +12,7 @@ module.exports = {
     const errors = [];
     const dev = await b.ctx.newPage();
     dev.on('pageerror', (e) => errors.push(e.message));
-    await dev.goto(`chrome-extension://${b.id}/popup/dev.html`);
+    await dev.goto(`chrome-extension://${b.id}/pages/dev/dev.html`);
     await dev.waitForSelector('nav [data-tab=tools]');
     const text = (sel) => dev.textContent(sel, { timeout: 5000 });
     const tab = (k) => dev.click(`nav [data-tab=${k}]`);

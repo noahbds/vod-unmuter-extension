@@ -7,7 +7,7 @@ import vm from 'node:vm';
 // What the page exposes, used by ui.js, bridge.js (through the page).
 const STORE_API = ['list', 'remove', 'removeMany', 'expire', 'exportSaved', 'importSaved', 'readBackupHeader', 'clearGone', 'compressSaved', 'pin'];
 const DEBUG_API = ['jobs', 'renditions', 'scanTs', 'extractAudio', 'spliceAudio', 'listSaved', 'loadRecord', 'recordToAudio', 'muxAdts', 'splitAdts', 'packetsToAdts'];
-// Functions that only exist in the page's modules (src/page/): the player
+// Functions that only exist in the page's modules (src/hook/page-only/): the player
 // worker's copy must not contain them.
 const PAGE_ONLY_NAMES = ['autoSave', 'readFollows', 'hookPlayerWorkers', 'startPageBridge', 'startStoreRelay'];
 
@@ -57,7 +57,7 @@ function makeSandbox(kind, opts = {}) {
       navigator: {},
       // Workers are only recorded, except the storage worker (the page's
       // "vod-unmuter-store" message): its port goes to `opts.storeHost`
-      // (src/store/serve.js on a fake IndexedDB), or nowhere.
+      // (src/store-worker/port-server.js on a fake IndexedDB), or nowhere.
       Worker: class {
         constructor(url, options) { this.url = String(url); this.options = options; rec.workers.push(this); }
         addEventListener() {}
@@ -92,7 +92,7 @@ export async function sandboxCheck(code, opts = {}) {
   const fail = (msg) => { throw new Error('sandbox: ' + msg); };
   opts = Object.assign({ bus: {} }, opts); // the page and its worker share the storage channels
   const page = makeSandbox('page', opts);
-  page.run(code, 'dist/src/hook.js');
+  page.run(code, 'dist/hook.js');
   const w = page.global;
   if (!w.__vodUnmuterLoaded || !w.__vodUnmuterHooked) fail('the page was not hooked');
   if (!/^[a-z0-9]{1,8}$/.test(w.__vodUnmuterTab)) fail('no tab id');
@@ -102,7 +102,7 @@ export async function sandboxCheck(code, opts = {}) {
 
   // Loading the bundle a second time does nothing.
   const hookedFetch = w.fetch;
-  page.run(code, 'dist/src/hook.js (again)');
+  page.run(code, 'dist/hook.js (again)');
   if (w.fetch !== hookedFetch) fail('the page was hooked twice');
 
   // a. Twitch makes its player worker from a Blob of its code.
@@ -147,7 +147,7 @@ export async function sandboxCheck(code, opts = {}) {
   return { page, worker, workerCode };
 }
 
-// Boots the built src/ui.js in a minimal fake page context.
+// Boots the built ui.js in a minimal fake page context.
 export async function uiSandboxCheck(uiCode, opts = {}) {
   const fail = (msg) => { throw new Error('ui sandbox: ' + msg); };
   const page = makeSandbox('page', opts);
@@ -182,7 +182,7 @@ export async function uiSandboxCheck(uiCode, opts = {}) {
       addEventListener() {},
     },
   });
-  page.run(uiCode, 'dist/src/ui.js');
+  page.run(uiCode, 'dist/ui.js');
   if (!page.global.__vodUnmuterUI) fail('__vodUnmuterUI was not set');
   if (typeof page.global.__vodUnmuterDiag !== 'function') fail('__vodUnmuterDiag was not exposed');
   if (!page.rec.posted.some((m) => m.type === 'hello')) fail('ui.js did not say hello on the channel');

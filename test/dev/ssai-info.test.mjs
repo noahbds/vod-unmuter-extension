@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { sessionData, usherRequest, variantDiff, variantsOf, mediaShape } from '../../src/player/ssai-info.js';
-import { byVod, explain, outcomeOf, sessionKeys } from '../../src/dev/ssai.js';
+import { sessionData, usherRequest, variantDiff, variantsOf, mediaShape } from '../../src/dev/collect/hook/ssai-info.js';
+import { byVod, explain, outcomeOf, sessionKeys } from '../../src/dev/analysis/ssai.js';
 
 const weaver = `#EXTM3U
 #EXT-X-SESSION-DATA:DATA-ID="MANIFEST-NODE-TYPE",VALUE="weaver_cluster"

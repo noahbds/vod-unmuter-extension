@@ -1,13 +1,13 @@
-// UI module (page MAIN world): see src/ui/entry.js.
+// UI module (page MAIN world): see src/ui/ui.js.
 // Seek bar recoloring, watched fill and hover details (auto-skipping still-muted
 // stretches: skip-muted.js).
 
-import { cleanVodTitle, clock, currentVodId, findPlayer, h, span, UI_CSS } from './dom.js';
+import { cleanVodTitle, clock, currentVodId, findPlayer, h, span, UI_CSS } from './ui-dom.js';
 import { dismissSkipToast, maybeSkipMuted } from './skip-muted.js';
-import { applyUiSettings, settings, ui, UNREACHABLE_AFTER_MS } from './state.js';
+import { applyUiSettings, settings, ui, UNREACHABLE_AFTER_MS } from './ui-state.js';
 import { explainSource, reasonText, savedCopyLine } from './explanations.js';
-import { highlightCurrentRange, placeBadge, renderBadge, setPanelPinned } from './panel.js';
-import { CHANNEL } from '../common/protocol.js';
+import { highlightCurrentRange, placeBadge, renderBadge, setPanelPinned } from './counter-panel.js';
+import { CHANNEL } from '../common/messages.js';
 
 function renderBars() {
   const state = ui.state;

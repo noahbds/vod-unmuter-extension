@@ -25,7 +25,7 @@ module.exports = {
 
     const p = await b.ctx.newPage();
     p.on('pageerror', (e) => errs.push(e.message));
-    await p.goto(`chrome-extension://${b.id}/popup/dev.html`);
+    await p.goto(`chrome-extension://${b.id}/pages/dev/dev.html`);
     const ready = () => p.waitForFunction(() => document.querySelector('#refresh').textContent === 'Refresh', null, { timeout: 60000 });
     await ready();
     await p.evaluate((x) => chrome.storage.local.get({ autoState: {} }).then(({ autoState: s }) => chrome.storage.local.set({ autoState: Object.assign({ channels: {}, vods: {} }, s, { deleted: { [x]: Date.now() } }), watchedVods: { [x]: { at: Date.now(), played: [[0, 600]] } } })), id);

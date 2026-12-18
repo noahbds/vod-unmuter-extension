@@ -44,14 +44,14 @@ module.exports = {
     t.ok(!(await traces('storage')).some((l) => l.data && l.data.stalled), 'nothing is said to be stuck');
 
     // Something goes wrong: what was held is kept.
-    await dev.goto(`chrome-extension://${b.id}/popup/dev.html`);
+    await dev.goto(`chrome-extension://${b.id}/pages/dev/dev.html`);
     await dev.waitForSelector('#summary', { timeout: 30000 });
     await b.page.evaluate(() => { window.__vodUnmuterDevTools.boom = () => { throw new Error('on purpose'); }; }).catch(() => {});
     t.ok((await local('devAwake') || []).length > 0, 'the background notes when it is awake');
     t.ok(await until(async () => (await local('devSpace') || []).length > 0, 20), `storage samples: ${JSON.stringify((await local('devSpace') || [])[0])}`);
 
     const vod = (await ask({ act: 'live', afterId: 0 })).tabs.flatMap((x) => x.jobs)[0].vod;
-    await dev.goto(`chrome-extension://${b.id}/popup/dev.html#vod=${encodeURIComponent(vod)}`);
+    await dev.goto(`chrome-extension://${b.id}/pages/dev/dev.html#vod=${encodeURIComponent(vod)}`);
     await dev.reload();
     t.ok(await until(() => dev.isVisible('#buffer'), 20), 'VOD page: the buffer graph');
     t.ok(await until(() => dev.isVisible('#playlistDiff'), 10), 'VOD page: playlists compared');

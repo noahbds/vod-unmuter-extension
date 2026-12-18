@@ -1,17 +1,17 @@
-// The dev version's debugging tools: the persistent log (storage/dev-log.js
-// -> store/dev-db.js), the logger feeding it, and the request counts
-// (recovery/request-stats.js).
+// The dev version's debugging tools: the persistent log (dev/collect/hook/dev-log.js
+// -> dev/collect/store-worker/dev-db.js), the logger feeding it, and the request counts
+// (dev/collect/hook/request-stats.js).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { setupHookEnv, src, storeReady } from '../unit/helpers/env.mjs';
+import { setupHookEnv, src, storeReady } from '../helpers/env.mjs';
 
 setupHookEnv({ page: true });
-await import(src('dev/store-tools.js')); // the dev version's log and tools, as in its build
-const state = await import(src('shared/state.js'));
-const { log, logGroup } = await import(src('shared/logger.js'));
-await import(src('storage/dev-log.js'));
-const devDb = await import(src('store/dev-db.js'));
-const stats = await import(src('recovery/request-stats.js'));
+await import(src('dev/collect/store-worker/store-tools.js')); // the dev version's log and tools, as in its build
+const state = await import(src('hook/base/hook-state.js'));
+const { log, logGroup } = await import(src('hook/base/hook-log.js'));
+await import(src('dev/collect/hook/dev-log.js'));
+const devDb = await import(src('dev/collect/store-worker/dev-db.js'));
+const stats = await import(src('dev/collect/hook/request-stats.js'));
 await storeReady;
 const settle = () => new Promise((r) => setTimeout(r, 20));
 const texts = async () => (await devDb.devLogRead(1000)).map((l) => `${l.level} ${l.where}: ${l.text}`);
@@ -75,7 +75,7 @@ test('request counts: per VOD folder, kind and answer, with bytes and hand-offs'
 
 // ---- trace
 test('trace: structured lines with the part they concern; URL queries (tokens) removed; nothing for store installs', async () => {
-  const { trace, scrub } = await import(src('shared/logger.js'));
+  const { trace, scrub } = await import(src('hook/base/hook-log.js'));
   await devDb.devLogClear();
   state.updateSettings({ version: '9', dev: true });
   const job = { vodKey: 'abc_chan_1_170', dir: 'chunked' };
@@ -106,7 +106,7 @@ test('trace: structured lines with the part they concern; URL queries (tokens) r
 });
 
 test('splice details: why a donor did not fit, and what a splice did', async () => {
-  const { segment } = await import('../unit/helpers/ts.mjs');
+  const { segment } = await import('../helpers/ts.mjs');
   const { extractAudio, spliceAudio } = await import(src('media/transport-stream.js'));
   const target = segment({ pts: 900000, fill: 0 }).bytes;
   const why = {};
@@ -123,7 +123,7 @@ test('splice details: why a donor did not fit, and what a splice did', async () 
 });
 
 test('trace query: read a page at a time (newest first), every line once', async () => {
-  const { trace } = await import(src('shared/logger.js'));
+  const { trace } = await import(src('hook/base/hook-log.js'));
   await devDb.devLogClear();
   state.updateSettings({ version: '9', dev: true });
   for (let i = 0; i < 25; i++) trace('check', null, `line ${i}`);
@@ -143,7 +143,7 @@ test('trace query: read a page at a time (newest first), every line once', async
 
 // Seen in a real export: Twitch's master playlist carries the viewer's IP.
 test('master playlist trace: never the IP, serving id or country; withheld qualities decoded; live masters ignored', async () => {
-  const { masterTags, readMaster } = await import(src('player/playlist-handler.js'));
+  const { masterTags, readMaster } = await import(src('hook/player/playlists.js'));
   const withheld = Buffer.from(JSON.stringify([{ 'STABLE-VARIANT-ID': 'audio_only', CODECS: 'mp4a.40.2', BANDWIDTH: 216879, FILTER_REASONS: ['FR_AUDIO_DISALLOWED'] }])).toString('base64');
   const text = ['#EXTM3U', '#EXT-X-VERSION:3',
     `#EXT-X-SESSION-DATA:DATA-ID="com.amazon.ivs.unavailable-media",VALUE="${withheld}"`,
@@ -168,11 +168,11 @@ test('master playlist trace: never the IP, serving id or country; withheld quali
 test('Dev page: every field it sends reaches the page (bridge.js passes it on)', async () => {
   const fs = await import('node:fs');
   const read = (f) => fs.readFileSync(new URL('../../' + f, import.meta.url), 'utf8');
-  const pages = ['dev.js', 'dev-data.js'].map((f) => read('popup/' + f)).join('\n');
+  const pages = ['src/pages/dev/dev.js', 'src/pages/dev/data/data.js'].map(read).join('\n');
   const sent = new Set([...pages.matchAll(/ask\(ACTION_[A-Z]+, \{ ([^}]*?)\s*(?:\{|\})/g)].flatMap((m) => m[1].split(',').map((x) => x.split(':')[0].trim()).filter(Boolean)));
   sent.delete('quiet'); // (for the background: menu-relay.js)
   assert.ok(sent.has('filter') && sent.has('limit') && sent.has('dev'), [...sent].join(','));
-  const passed = /askPage\(\{([^}]*)\}/.exec(read('src/extension/bridge.js'))[1];
+  const passed = /askPage\(\{([^}]*)\}/.exec(read('src/bridge/bridge.js'))[1];
   for (const k of sent) assert.match(passed, new RegExp(`\\b${k}: msg\\.${k}\\b`), `bridge.js drops "${k}"`);
 });
 
@@ -197,9 +197,9 @@ test('request counts per VOD come from the request traces (every tab and worker)
 });
 
 test('Clear everything: removes saved audio (pinned included), VOD check history, deleted-file cache, tools, answers, history and pending log queues', async () => {
-  const saved = await import(src('storage/saved-audio.js'));
-  const gone = await import(src('storage/gone-cache.js'));
-  await import(src('dev/page-tools.js'));
+  const saved = await import(src('hook/saved-audio/saved-parts.js'));
+  const gone = await import(src('hook/saved-audio/deleted-files.js'));
+  await import(src('dev/collect/page/page-tools.js'));
   state.updateSettings({ version: '2.2.1', dev: true });
   const vod = 'abc_gotaga_999_1796600000';
   const part = { fmt: 'aac', type: 0x0f, pts: 0, kbps: 96, data: new Uint8Array([1, 2, 3, 4]) };
@@ -236,7 +236,7 @@ test('Clear everything: removes saved audio (pinned included), VOD check history
   assert.deepEqual(await saved.listSaved(true), []);
   assert.equal(await saved.loadRecord(vod, 1), null);
   assert.deepEqual([...await saved.loadSavedNums(vod)], []);
-  const { callStore } = await import(src('storage/client.js'));
+  const { callStore } = await import(src('hook/saved-audio/store-client.js'));
   assert.equal(await callStore('goneGet', [vod]), undefined);
   assert.deepEqual(await devDb.devLogRead(1000), []);
   assert.deepEqual(await devDb.devLogQuery({ traces: true }), []);

@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { answerCurves, blocksOf, clockDrift, downloadsOf, partStory, wakes } from '../../src/dev/inspect.js';
-import { brokenRules, strangeIn } from '../../src/dev/never.js';
-import { alertsIn, foldAll } from '../../src/dev/aggregate.js';
-import { findings } from '../../src/dev/findings.js';
-import { anonymize } from '../../src/dev/anonymize.js';
-import { patternOf, unusual } from '../../src/dev/failures.js';
+import { answerCurves, blocksOf, clockDrift, downloadsOf, partStory, wakes } from '../../src/dev/analysis/inspect.js';
+import { brokenRules, strangeIn } from '../../src/dev/analysis/never.js';
+import { alertsIn, foldAll } from '../../src/dev/analysis/aggregate.js';
+import { findings } from '../../src/dev/analysis/findings.js';
+import { anonymize } from '../../src/dev/analysis/anonymize.js';
+import { patternOf, unusual } from '../../src/dev/analysis/failures.js';
 
 const T = 1797200000000, VOD = 'f1_berlu_111_1797100000';
 const line = (stage, text, data, more) => Object.assign({ t: T, where: 'page', level: 'trace', stage, vod: VOD, text, data, ver: '2.2.1' }, more);

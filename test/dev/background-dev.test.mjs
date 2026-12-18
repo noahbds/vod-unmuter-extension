@@ -1,5 +1,5 @@
-// src/extension/background.js (bundled, run in a fake browser) and
-// popup/channel-form.js: batched GQL channel checks, multi-channel paste,
+// src/background/background.js (bundled, run in a fake browser) and
+// src/pages/page-parts/channel-input.js: batched GQL channel checks, multi-channel paste,
 // stale autoBusyUntil recovery, the extension's own Twitch tab, followed
 // channels, and missing twitch.tv access.
 import test from 'node:test';
@@ -54,7 +54,7 @@ async function runBackground({ sync = {}, local = {}, session = {}, tabs = {}, a
     setTimeout, clearTimeout, Date, Promise, Object, Array, Set, Map, JSON, Math, String, Number, Error, RegExp, encodeURIComponent,
   });
   ctx.globalThis = ctx;
-  vm.runInContext(bundles['src/background.js'], ctx);
+  vm.runInContext(bundles['background.js'], ctx);
   const message = (msg, sender = {}) => new Promise((resolve) => { for (const fn of listeners.message) fn(msg, sender, (r) => resolve(JSON.parse(JSON.stringify(r ?? null)))); });
   return {
     stores, alarms,

@@ -2,18 +2,18 @@
 // step times, the race against Twitch, requests as bars, and daily totals.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createFakeIndexedDB } from '../unit/helpers/fake-idb.mjs';
-import { setupHookEnv, src, storeReady } from '../unit/helpers/env.mjs';
+import { createFakeIndexedDB } from '../helpers/fake-idb.mjs';
+import { setupHookEnv, src, storeReady } from '../helpers/env.mjs';
 
 setupHookEnv({ page: true, idb: createFakeIndexedDB() });
 await storeReady;
-const F = await import(src('dev/findings.js'));
-const { addDays, foldAll, segsOf } = await import(src('dev/aggregate.js'));
-const { stallsIn, STALL_MS } = await import(src('dev/stall.js'));
-const { raceOf, survival, median } = await import(src('dev/race.js'));
-const P = await import(src('dev/perf.js'));
-const { makeLimiter } = await import(src('recovery/probe-resolver.js'));
-const { compressAt } = await import(src('store/compress-db.js'));
+const F = await import(src('dev/analysis/findings.js'));
+const { addDays, foldAll, segsOf } = await import(src('dev/analysis/aggregate.js'));
+const { stallsIn, STALL_MS } = await import(src('dev/analysis/stall.js'));
+const { raceOf, survival, median } = await import(src('dev/analysis/race.js'));
+const P = await import(src('dev/analysis/perf.js'));
+const { makeLimiter } = await import(src('hook/recovery/sound-sources.js'));
+const { compressAt } = await import(src('store-worker/compress-db.js'));
 
 const M = 6e4, H = 36e5, T0 = Date.UTC(2026, 11, 13, 19);
 const K = 'f1_berlu_111_1796600000';
@@ -97,7 +97,7 @@ test('daily totals: per day and version, the download\'s own line isn\'t a secon
 });
 
 test('the daily totals of VODs dropped from the log are kept', async () => {
-  const db = await import(src('store/dev-db.js'));
+  const db = await import(src('dev/collect/store-worker/dev-db.js'));
   const old = Date.now() - 30 * 24 * H;
   await db.devLogAdd([line(old, 'request', 'x', { kind: 'save', status: 200, ms: 100, url: 'u' })]);
   assert.equal((await db.devStats()).length >= 1, true);
@@ -122,8 +122,8 @@ test('player errors: which part was playing and how it was served', () => {
 });
 
 test('export: run outcomes, the background\'s life and daily totals come back', async () => {
-  const { exportFiles } = await import('../../popup/dev-export.js');
-  const { readExport } = await import('../../popup/dev-import.js');
+  const { exportFiles } = await import('../../src/pages/dev/data/export.js');
+  const { readExport } = await import('../../src/pages/dev/data/import.js');
   const files = exportFiles({ now: T0 + H, version: '2.2.1', userAgent: 't', bg: [], runs: [{ id: 'r1', at: T0, kind: 'alarm', work: ['1'], finishedAt: T0 + M, compressedAt: T0 + 31 * M, compress: { outcome: 'timeout' }, tab: { id: 1, own: true }, ver: '2.2.1' }], traces: [], page: { lines: [], vods: [], requests: {} },
     life: { starts: [{ at: T0 }], alarms: {} }, history: { '2026-12-01|2.2.0': { requests: 3, saved: 1 } } });
   const by = new Map(files.map((f) => [f.name, f.data])), get = (n) => [...by].find(([k]) => k.endsWith(n))[1];
@@ -142,9 +142,9 @@ test('part map: a part saved once and no longer stored was deleted here', () => 
 });
 
 test('encoder restarts: kept with the part they were for, and a finding', async () => {
-  const { storeApi } = await import(src('store/api.js'));
-  await import(src('dev/store-tools.js'));
-  const { watchers } = await import(src('media/stuck.js'));
+  const { storeApi } = await import(src('store-worker/store-requests.js'));
+  await import(src('dev/collect/store-worker/store-tools.js'));
+  const { watchers } = await import(src('store-worker/aac/codec-watchdog.js'));
   storeApi.devSetup({ on: true, version: '2.2.1', tab: 't1', hidden: true });
   compressAt.clear();
   compressAt.set(1, { vod: K, num: 7, step: 'encoding', at: Date.now() - 30000 });
@@ -170,7 +170,7 @@ test('left alone: deleted, watched whole, or partway through', () => {
 });
 
 test('playback: parts in runs, quality changes, sittings', async () => {
-  const { countsOf, sittings, stretches } = await import(src('dev/playback.js'));
+  const { countsOf, sittings, stretches } = await import(src('dev/analysis/playback.js'));
   const own = (t, n, q = 'chunked') => line(t, 'play', `part ${n}: …`, { given: 'Twitch\'s own file', quality: q, start: n * 10, sec: 10, ms: 100 + n, status: 200 }, { seg: n, tab: 'a' });
   const mutedPart = (t, n, sourceAfter) => line(t, 'play', `part ${n}: …`, { result: 'x', quality: 'chunked', startSec: n * 10, durationSec: 10, answeredMs: 40, sourceAfter }, { seg: n, tab: 'a' });
   const ev = (t, data) => line(t, 'play', '…', data, { tab: 'a' });

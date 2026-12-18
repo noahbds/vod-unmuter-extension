@@ -1,4 +1,4 @@
-// Hook module (page and player worker): see src/hook/core.js. Pure: no state, no browser APIs.
+// Hook module (page and player worker): see src/hook/hook-core.js. Pure: no state, no browser APIs.
 
 // ------------------------------------------------------------ MPEG-TS
 // PTS (90 kHz) is a 33-bit clock: it starts again from 0 every 26.5 hours.

@@ -4,6 +4,9 @@
 //
 // Output (in dist/):
 //   chrome/                                    unpacked, for "Load unpacked"
+//                                              (manifest.json, background.js,
+//                                              bridge.js, hook.js, ui.js,
+//                                              aac-encoder.js, pages/, icons/)
 //   firefox/                                   unpacked, for about:debugging
 //   twitch-vod-unmuter-chrome-<version>.zip    for the Chrome Web Store
 //   twitch-vod-unmuter-firefox-<version>.zip   for addons.mozilla.org (signing)
@@ -12,7 +15,7 @@
 //                                              the dev version (below)
 //
 // Dev version: the same extension with its developer tools on (the Dev
-// page, popup/dev.html: technical traces, auto-save runs, request counts,
+// page, pages/dev/dev.html: technical traces, auto-save runs, request counts,
 // export), named "… (dev)". The release builds leave the Dev page out and
 // never turn those tools on, however they are installed (__VU_DEV_BUILD__
 // in src/extension/background.js).
@@ -22,16 +25,19 @@
 // gets its add-on settings (id, minimum version).
 //
 // esbuild bundles the page scripts from their ES modules, unminified:
-//   src/hook.js   from src/hook/page-entry.js. It carries, as strings, the
-//                 player worker's copy of the hook (src/hook/worker-entry.js,
-//                 which must not contain anything from src/page/ or src/ui/:
-//                 checked from esbuild's metafile), and the storage worker
-//                 (src/store/worker-entry.js), which the page starts.
-//   src/ui.js     from src/ui/entry.js.
-//   src/background.js, src/bridge.js   from src/extension/.
-//   popup/popup.js, popup/welcome.js   (they import popup/channel-form.js),
-//   popup/dev.js (the dev version's Dev page).
+//   hook.js       from src/hook/hook-page.js. It carries, as strings, the
+//                 player worker's copy of the hook (src/hook/hook-worker.js,
+//                 which must not contain anything from src/hook/page-only/
+//                 or src/ui/: checked from esbuild's metafile), and the
+//                 storage worker (src/store-worker/store-worker.js), which
+//                 the page starts.
+//   ui.js         from src/ui/ui.js.
+//   background.js, bridge.js   from src/background/ and src/bridge/.
+//   pages/menu/menu.js, pages/welcome/welcome.js   from src/pages/ (they
+//                 import src/pages/page-parts/), pages/dev/dev.js (the dev
+//                 version's Dev page).
 // Shared code lives in src/common/ (settings, Twitch API, DOM helpers).
+// Other files are copied: src/pages/ to pages/, assets/icons/ to icons/.
 // Each bundle is wrapped in a guard so it runs once per page or worker. The
 // build then boots them in a sandbox (tools/verify-bundles.mjs) and stops
 // if anything is wrong. Every other file is copied as it is.
@@ -49,31 +55,33 @@ import { sandboxCheck, uiSandboxCheck } from './verify-bundles.mjs';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = path.join(ROOT, 'dist');
-const FILES = ['src', 'popup', 'icons', 'LICENSE']; // everything the extension needs
-const HOOK = 'src/hook.js';
-const UI = 'src/ui.js';
+const FILES = ['src', 'assets/icons', 'LICENSE']; // everything the extension needs
+const HOOK = 'hook.js';
+const UI = 'ui.js';
 // Scripts bundled without a guard: dist path -> entry module.
 const SCRIPTS = {
-  'src/background.js': 'src/extension/background.js',
-  'src/bridge.js': 'src/extension/bridge.js',
-  'popup/popup.js': 'popup/popup.js',
-  'popup/welcome.js': 'popup/welcome.js',
-  'popup/dev.js': 'popup/dev.js',
+  'background.js': 'src/background/background.js',
+  'bridge.js': 'src/bridge/bridge.js',
+  'pages/menu/menu.js': 'src/pages/menu/menu.js',
+  'pages/welcome/welcome.js': 'src/pages/welcome/welcome.js',
+  'pages/dev/dev.js': 'src/pages/dev/dev.js',
 };
+// Where a copied source file goes in dist/.
+const distPath = (rel) => rel.replace(/^src\//, '').replace(/^assets\/icons\//, 'icons/');
 
 // Third-party files shipped unchanged: dist path -> file under node_modules.
 // The WebAssembly AAC encoder for browsers whose WebCodecs has none
-// (src/media/aac-wasm.js), with its licenses (MPL-2.0; FFmpeg: LGPL-2.1).
+// (src/store-worker/aac/aac-wasm.js), with its licenses (MPL-2.0; FFmpeg: LGPL-2.1).
 const AAC = 'node_modules/@mediabunny/aac-encoder/';
 const VENDOR = {
-  'src/aac-encoder.js': AAC + 'dist/bundles/mediabunny-aac-encoder.worker.js',
+  'aac-encoder.js': AAC + 'dist/bundles/mediabunny-aac-encoder.worker.js',
   'licenses/aac-encoder/LICENSE': AAC + 'LICENSE',
   'licenses/aac-encoder/ffmpeg/LICENSE.md': AAC + 'licenses/ffmpeg/LICENSE.md',
   'licenses/aac-encoder/ffmpeg/COPYING.LGPLv2.1': AAC + 'licenses/ffmpeg/COPYING.LGPLv2.1',
 };
 
 // Only in the dev build.
-const DEV_ONLY = ['popup/dev.html', 'popup/dev.css', 'popup/dev.js'];
+const DEV_ONLY = ['pages/dev/dev.html', 'pages/dev/dev.css', 'pages/dev/dev.js'];
 
 const readText = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
@@ -89,8 +97,8 @@ function listFiles(dir) {
   return out;
 }
 
-// Every .js file under src/ and popup/ is a module that ends up in a bundle.
-const isModule = (rel) => /^(src|popup)\//.test(rel) && rel.endsWith('.js');
+// Every .js file under src/ is a module that ends up in a bundle.
+const isModule = (rel) => /^src\//.test(rel) && rel.endsWith('.js');
 
 function sourceFiles() {
   const files = [];
@@ -111,7 +119,7 @@ function copyInto(target, bundles, dev) {
     files.push(rel);
   };
   const wanted = (rel) => dev || !DEV_ONLY.includes(rel);
-  for (const rel of sourceFiles()) if (!isModule(rel) && wanted(rel)) write(rel, fs.readFileSync(path.join(ROOT, rel)));
+  for (const rel of sourceFiles()) if (!isModule(rel) && wanted(distPath(rel))) write(distPath(rel), fs.readFileSync(path.join(ROOT, rel)));
   for (const [rel, code] of Object.entries(bundles)) if (wanted(rel)) write(rel, code);
   for (const [rel, from] of Object.entries(VENDOR)) write(rel, fs.readFileSync(path.join(ROOT, from)));
   return files;
@@ -187,17 +195,17 @@ function zip(dir, names, outFile) {
 const guard = (flag, code) => `(() => {\n  'use strict';\n  if (globalThis.${flag}) return;\n  globalThis.${flag} = true;\n${code.trimEnd()}\n})();\n`;
 
 // The dev version's tools come in through these modules, imported only for
-// what they do (src/dev/*-tools.js): the release build gets empty ones, so
+// what they do (src/dev/collect/*/*-tools.js): the release build gets empty ones, so
 // nothing they import is in it either.
 const noDevTools = {
   name: 'no-dev-tools',
-  setup(b) { b.onLoad({ filter: /[\\/]src[\\/]dev[\\/][\w-]+-tools\.js$/ }, () => ({ contents: '', loader: 'js' })); },
+  setup(b) { b.onLoad({ filter: /[\\/]src[\\/]dev[\\/]collect[\\/][\w-]+[\\/][\w-]+-tools\.js$/ }, () => ({ contents: '', loader: 'js' })); },
 };
 // Every one of them has this text in its code: none may be in a release.
 const DEV_MARK = 'vod-unmuter dev tools';
 
 // This build's name, in the page's and the background's code
-// (src/common/build.js): the version and a hash of the sources.
+// (src/common/build-id.js): the version and a hash of the sources.
 function buildId() {
   const hash = createHash('sha256');
   for (const f of sourceFiles().concat('manifest.json', 'tools/build.mjs').sort()) hash.update(f + '\0').update(fs.readFileSync(path.join(ROOT, f)));
@@ -215,7 +223,7 @@ async function bundle(entry, define = {}, dev) {
     target: ['chrome120', 'firefox140'],
     charset: 'ascii',      // non-ASCII is escaped: no Unicode surprises in the bundles
     legalComments: 'none',
-    loader: { '.png': 'dataurl' }, // the extension's logo on its own Twitch tab (ui/work-page.js)
+    loader: { '.png': 'dataurl' }, // the extension's logo on its own Twitch tab (ui/full-pages/work-page.js)
     metafile: true,
     logLevel: 'silent',
     define: { __VU_BUILD__: JSON.stringify(buildId()), ...define },
@@ -273,28 +281,28 @@ function codeMap() {
 // `dev`: true (dev build), false (release) or undefined (as the sources:
 // the install type decides, for tests).
 export async function buildBundles(dev) {
-  const worker = await bundle('src/hook/worker-entry.js', {}, dev);
-  const leaks = worker.inputs.filter((f) => f.startsWith('src/page/') || f.startsWith('src/ui/'));
+  const worker = await bundle('src/hook/hook-worker.js', {}, dev);
+  const leaks = worker.inputs.filter((f) => f.startsWith('src/hook/page-only/') || f.startsWith('src/ui/'));
   if (leaks.length) throw new Error(`the player worker's hook must not import page-only code: ${leaks.join(', ')}`);
   // (Where the hook ends in the player worker's code: an error further down is
-  // Twitch's own, see dev/hook-tools.js.)
+  // Twitch's own, see dev/collect/hook/hook-tools.js.)
   let workerCode = guard('__vodUnmuterHooked', worker.code);
   workerCode = workerCode.replace('"__VU_HOOK_LINES__"', String(workerCode.split('\n').length + 1));
   // The storage worker, started by the page on its own origin (twitch.tv).
-  const store = await bundle('src/store/worker-entry.js', {}, dev);
-  const page = await bundle('src/hook/page-entry.js', { __VU_WORKER_HOOK__: JSON.stringify(workerCode), __VU_STORE_WORKER__: JSON.stringify(store.code) }, dev);
+  const store = await bundle('src/store-worker/store-worker.js', {}, dev);
+  const page = await bundle('src/hook/hook-page.js', { __VU_WORKER_HOOK__: JSON.stringify(workerCode), __VU_STORE_WORKER__: JSON.stringify(store.code) }, dev);
   // Saved audio is only ever touched by the storage worker (its own bundle).
-  const dbInPage = page.inputs.filter((f) => f.startsWith('src/store/'));
-  if (dbInPage.length) throw new Error(`the page's hook must reach saved audio through storage/client.js, not import ${dbInPage.join(', ')}`);
+  const dbInPage = page.inputs.filter((f) => f.startsWith('src/store-worker/'));
+  if (dbInPage.length) throw new Error(`the page's hook must reach saved audio through hook/saved-audio/store-client.js, not import ${dbInPage.join(', ')}`);
   // The page's flag, and the core's own flag so a worker-less player isn't hooked twice.
   const hookCode = guard('__vodUnmuterLoaded', `  globalThis.__vodUnmuterHooked = true;\n${page.code}`);
-  const ui = await bundle('src/ui/entry.js');
+  const ui = await bundle('src/ui/ui.js');
   const uiCode = guard('__vodUnmuterUI', ui.code);
   const out = { [HOOK]: hookCode, [UI]: uiCode };
   const inputs = { worker: worker.inputs, page: page.inputs, ui: ui.inputs, store: store.inputs };
   for (const [rel, entry] of Object.entries(SCRIPTS)) {
     if (dev === false && DEV_ONLY.includes(rel)) continue;
-    const b = await bundle(entry, Object.assign(dev === undefined ? {} : { __VU_DEV_BUILD__: String(dev) }, rel === 'popup/dev.js' ? { __VU_CODE_MAP__: JSON.stringify(codeMap()) } : null), dev);
+    const b = await bundle(entry, Object.assign(dev === undefined ? {} : { __VU_DEV_BUILD__: String(dev) }, rel === 'pages/dev/dev.js' ? { __VU_CODE_MAP__: JSON.stringify(codeMap()) } : null), dev);
     out[rel] = b.code;
     inputs[rel] = b.inputs;
   }
@@ -322,7 +330,7 @@ function sourceZip(outFile) {
     console.warn('source   skipped: git is not available');
     return;
   }
-  names = names.filter((n) => !/^(dist|art)\//.test(n) && !n.endsWith('.DS_Store') && fs.existsSync(path.join(ROOT, n)));
+  names = names.filter((n) => !/^(dist|assets\/art)\//.test(n) && !n.endsWith('.DS_Store') && fs.existsSync(path.join(ROOT, n)));
   zip(ROOT, names, outFile);
 }
 
@@ -369,7 +377,7 @@ async function main() {
     if (!fs.existsSync(path.join(ROOT, from))) throw new Error(`${from} is missing: run npm ci`);
     if (rel.endsWith('.js')) checkSyntax([rel], { [rel]: readText(from) });
   }
-  if (!(base.web_accessible_resources || []).some((w) => w.resources.includes('src/aac-encoder.js'))) throw new Error('manifest.json: src/aac-encoder.js must be web-accessible (the storage worker fetches it)');
+  if (!(base.web_accessible_resources || []).some((w) => w.resources.includes('aac-encoder.js'))) throw new Error('manifest.json: aac-encoder.js must be web-accessible (the storage worker fetches it)');
   await sandboxCheck(bundles[HOOK]);
   await uiSandboxCheck(bundles[UI]);
   const kb = (code) => (code.length / 1024).toFixed(0) + ' KB';

@@ -4,21 +4,21 @@
 //   node tools/read-export.mjs <export.zip> [what] [filters] [--json]
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
-import { readExport } from '../popup/dev-import.js';
-import { fromParts } from '../popup/dev-parts.js';
-import { readZip } from '../popup/zip.js';
-import { CAUSES, lossCauses, offTime } from '../src/dev/causes.js';
-import { errorGroups, outcomes, sharedTraits } from '../src/dev/failures.js';
-import { summaryReport } from '../src/dev/report.js';
-import { archiveOf } from '../src/dev/archive.js';
-import { marksOf, runDiff, sinceThen } from '../src/dev/compare.js';
-import { suspiciousJoins } from '../src/dev/contexts.js';
-import { coveredMs, stretchesOf } from '../src/dev/coverage.js';
-import { channels, findings, KEEPS, RESULTS, runsOf, span, totals, vodList } from '../src/dev/findings.js';
-import { deadlineOf, forecast, usualLife } from '../src/dev/lifespan.js';
-import { ruleError, runRule } from '../src/dev/rules.js';
-import { storyOf } from '../src/dev/story.js';
-import { wasteOf } from '../src/dev/waste.js';
+import { readExport } from '../src/pages/dev/data/import.js';
+import { fromParts } from '../src/pages/dev/data/parts.js';
+import { readZip } from '../src/pages/dev/kit/zip.js';
+import { CAUSES, lossCauses, offTime } from '../src/dev/analysis/causes.js';
+import { errorGroups, outcomes, sharedTraits } from '../src/dev/analysis/failures.js';
+import { summaryReport } from '../src/dev/analysis/report.js';
+import { archiveOf } from '../src/dev/analysis/archive.js';
+import { marksOf, runDiff, sinceThen } from '../src/dev/analysis/compare.js';
+import { suspiciousJoins } from '../src/dev/analysis/contexts.js';
+import { coveredMs, stretchesOf } from '../src/dev/analysis/coverage.js';
+import { channels, findings, KEEPS, RESULTS, runsOf, span, totals, vodList } from '../src/dev/analysis/findings.js';
+import { deadlineOf, forecast, usualLife } from '../src/dev/analysis/lifespan.js';
+import { ruleError, runRule } from '../src/dev/analysis/rules.js';
+import { storyOf } from '../src/dev/analysis/story.js';
+import { wasteOf } from '../src/dev/analysis/waste.js';
 
 const HELP = `Reads an export of the Dev page, without a browser.
 

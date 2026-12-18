@@ -1,4 +1,4 @@
-// Retakes the store screenshots (art/screenshot-1…5.png, 1280×800) from the
+// Retakes the store screenshots (assets/art/screenshots/screenshot-1…5.png, 1280×800) from the
 // built extension (dist/chrome):
 //   node store-screenshots.cjs [VOD id]    everything (a recent VOD with muted parts)
 //   node store-screenshots.cjs --menu      only the menu ones (4 and 5)
@@ -14,7 +14,7 @@ const B = require('./lib/browser.cjs');
 const { findVods } = require('./lib/twitch.cjs');
 
 const RAW = path.join(__dirname, '.cache', 'shots');
-const ART = path.join(B.ROOT, 'art');
+const ART = path.join(B.ROOT, 'assets', 'art', 'screenshots');
 const W = 1128, H = 457; // the player's width, and how much of it is shown (from its controls up)
 const raw = (name) => (name === 'panel' ? path.join(__dirname, 'fixtures', 'panel-1818.png') : path.join(RAW, name + '.png'));
 const menuOnly = process.argv.includes('--menu'), composeOnly = process.argv.includes('--compose');
@@ -104,7 +104,7 @@ async function compose() {
     await b.page.setContent(`<!doctype html><style>${CSS}</style>${html}`, { waitUntil: 'networkidle' });
     await b.page.evaluate(() => document.fonts.ready);
     await b.page.screenshot({ path: path.join(ART, file) });
-    console.log('  art/' + file);
+    console.log('  assets/art/screenshots/' + file);
   };
   try {
     if (!menuOnly) {

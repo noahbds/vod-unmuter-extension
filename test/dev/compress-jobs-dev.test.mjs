@@ -1,24 +1,24 @@
-// When the extension compresses saved audio (recovery/compress-jobs.js).
+// When the extension compresses saved audio (hook/recovery/compress-requests.js).
 // Seen in a real trace: each VOD was read twice in a row by "compression
 // runs" that could change nothing (saved quality "Original"): saving's end
 // and auto-save both asked, and the second ask queued a second run.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { setupHookEnv, src, storeReady } from '../unit/helpers/env.mjs';
+import { setupHookEnv, src, storeReady } from '../helpers/env.mjs';
 
 setupHookEnv({ page: true });
 // A browser that can make AAC (otherwise no quality has anything to compress).
 globalThis.scope.AudioDecoder = function () {};
 globalThis.scope.AudioDecoder.isConfigSupported = async () => ({ supported: true });
-const state = await import(src('shared/state.js'));
-await import(src('recovery/compress-jobs.js')); // loaded before the test, as when the whole file ran
+const state = await import(src('hook/base/hook-state.js'));
+await import(src('hook/recovery/compress-requests.js')); // loaded before the test, as when the whole file ran
 await storeReady;
 await new Promise((r) => setTimeout(r, 50)); // aac-support.js has looked
 delete globalThis.scope.AudioDecoder;
 
 test('auto-save: what a run saved is marked, then compressed once, after it; a mark left by a closed tab is picked up', async () => {
-  const { compressPending, markToCompress, storageTight } = await import(src('recovery/compress-jobs.js'));
-  const { listSaved, putRecord } = await import(src('storage/saved-audio.js'));
+  const { compressPending, markToCompress, storageTight } = await import(src('hook/recovery/compress-requests.js'));
+  const { listSaved, putRecord } = await import(src('hook/saved-audio/saved-parts.js'));
   state.updateSettings({ saveAudio: true, saveQuality: 'high' });
   const rec = () => ({ fmt: 'adts', type: 0x0f, pts: 0, data: new Uint8Array(1000) });
   for (const vod of ['va', 'vb', 'vc']) for (const n of [1, 2]) await putRecord(vod, n, rec());

@@ -2,19 +2,19 @@
 // playlists, story, rules, compare, contexts), and exports read back.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { addSample, addToArchive, archiveOf, fromBackground, mergeRecord } from '../../src/dev/archive.js';
-import { addAwake, calendar, coveredMs, stretchesOf, weekGrid } from '../../src/dev/coverage.js';
-import { deadlineOf, forecast, goneBetween, noticedVsLost, perDay, survivalCurve, usualLife } from '../../src/dev/lifespan.js';
-import { comparePlaylists, rangesOf, rewritten, sideBySide } from '../../src/dev/playlists.js';
-import { ruleError, runRule } from '../../src/dev/rules.js';
-import { marksOf, runDiff, sinceThen } from '../../src/dev/compare.js';
-import { bufferLooks, compressPace, contextLanes, lockHistory, queueLooks } from '../../src/dev/contexts.js';
-import { storyOf } from '../../src/dev/story.js';
-import { answersByHour, successGrid, wasteOf } from '../../src/dev/waste.js';
-import { foldAll } from '../../src/dev/aggregate.js';
-import { exportFiles } from '../../popup/dev-export.js';
-import { readExport } from '../../popup/dev-import.js';
-import { fromParts } from '../../popup/dev-parts.js';
+import { addSample, addToArchive, archiveOf, fromBackground, mergeRecord } from '../../src/dev/analysis/archive.js';
+import { addAwake, calendar, coveredMs, stretchesOf, weekGrid } from '../../src/dev/analysis/coverage.js';
+import { deadlineOf, forecast, goneBetween, noticedVsLost, perDay, survivalCurve, usualLife } from '../../src/dev/analysis/lifespan.js';
+import { comparePlaylists, rangesOf, rewritten, sideBySide } from '../../src/dev/analysis/playlist-compare.js';
+import { ruleError, runRule } from '../../src/dev/analysis/rules.js';
+import { marksOf, runDiff, sinceThen } from '../../src/dev/analysis/compare.js';
+import { bufferLooks, compressPace, contextLanes, lockHistory, queueLooks } from '../../src/dev/analysis/contexts.js';
+import { storyOf } from '../../src/dev/analysis/story.js';
+import { answersByHour, successGrid, wasteOf } from '../../src/dev/analysis/waste.js';
+import { foldAll } from '../../src/dev/analysis/aggregate.js';
+import { exportFiles } from '../../src/pages/dev/data/export.js';
+import { readExport } from '../../src/pages/dev/data/import.js';
+import { fromParts } from '../../src/pages/dev/data/parts.js';
 
 const H = 36e5, T = Date.parse('2026-12-10T12:00:00Z');
 const rec = (id, channel, looks, more) => Object.assign({ vodId: id, key: '', channel, endedAt: T, muted: 10, saved: 0, goneFirst: 0, lost: 0, last: T, looks: looks.map(([h, left]) => ({ at: T + h * H, left, of: 10 })) }, more);

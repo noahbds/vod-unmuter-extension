@@ -59,7 +59,7 @@ async function launch(opts = {}) {
   return {
     ctx, id, profile, consoleLines,
     page: ctx.pages()[0] || await ctx.newPage(),
-    popupUrl: `chrome-extension://${id}/popup/popup.html`,
+    popupUrl: `chrome-extension://${id}/pages/menu/menu.html`,
     async close() { await ctx.close().catch(() => {}); fs.rmSync(profile, { recursive: true, force: true }); },
   };
 }

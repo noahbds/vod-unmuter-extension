@@ -1,4 +1,4 @@
-// Hook module (page and player worker): see src/hook/core.js. Pure: no state, no browser APIs.
+// Hook module (page and player worker): see src/hook/hook-core.js. Pure: no state, no browser APIs.
 
 import { ADTS_RATES, adtsInfo, concat, wrapAdts } from './adts-muxer.js';
 import { PTS_WRAP, wrappedGap } from './transport-stream.js';

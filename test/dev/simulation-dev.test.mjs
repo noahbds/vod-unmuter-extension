@@ -14,8 +14,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildBundles } from '../../tools/build.mjs';
 import { sandboxCheck } from '../../tools/verify-bundles.mjs';
-import { createFakeIndexedDB, FakeKeyRange } from '../unit/helpers/fake-idb.mjs';
-import { segment } from '../unit/helpers/ts.mjs';
+import { createFakeIndexedDB, FakeKeyRange } from '../helpers/fake-idb.mjs';
+import { segment } from '../helpers/ts.mjs';
 
 const QUALITIES = ['chunked', '720p60', '480p30', '360p30', '160p30', 'audio_only'];
 const PARTS = 240;           // 40 minutes
@@ -85,11 +85,11 @@ async function fetchStub(input) {
   return res;
 }
 
-const { 'src/hook.js': code } = await buildBundles();
+const { 'hook.js': code } = await buildBundles();
 globalThis.__vuScope = { indexedDB: createFakeIndexedDB() };
 globalThis.IDBKeyRange = FakeKeyRange;
-const { serve } = await import('../../src/store/serve.js');
-await import('../../src/dev/store-tools.js'); // the dev version's log, as in its build
+const { serve } = await import('../../src/store-worker/port-server.js');
+await import('../../src/dev/collect/store-worker/store-tools.js'); // the dev version's log, as in its build
 const pageIdb = createFakeIndexedDB();
 async function boot() {
   const { worker } = await sandboxCheck(code, { fetch: fetchStub, indexedDB: pageIdb, IDBKeyRange: FakeKeyRange, storeHost: (port) => serve(port), timers: true });
@@ -350,7 +350,7 @@ const urlFor = (s) => s.job.vodBase + (s.source.includes('/') ? s.source.split('
 
 // Dev version (settings.dev): every finished check is in the VOD's history.
 test('dev version: each VOD keeps its check history', async () => {
-  const { listSaved } = await import('../../src/store/saved-db.js');
+  const { listSaved } = await import('../../src/store-worker/saved-db.js');
   const list = await listSaved();
   for (const v of vods.filter((x) => x.name === 'all' || x.name === 'half')) {
     const rec = list.find((r) => r.vod.includes(v.id));
@@ -365,7 +365,7 @@ test('dev version: each VOD keeps its check history', async () => {
 
 // Dev version (settings.dev): the trace records every step technically.
 test('dev version: the trace follows each part through every step', async () => {
-  const { devLogQuery } = await import('../../src/store/dev-db.js');
+  const { devLogQuery } = await import('../../src/dev/collect/store-worker/dev-db.js');
   let lines = [];
   for (const end = Date.now() + 5000; Date.now() < end; await new Promise((r) => setTimeout(r, 50))) {
     lines = await devLogQuery({ traces: true, limit: 200000 });

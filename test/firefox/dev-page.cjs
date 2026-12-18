@@ -54,7 +54,7 @@ async function run(vodId) {
     // (WebDriver may not navigate to an extension's page: Firefox itself opens it.)
     const before = await driver.getAllWindowHandles();
     await driver.setContext(firefox.Context.CHROME);
-    await driver.executeScript(`const w = Services.wm.getMostRecentWindow('navigator:browser'); w.gBrowser.selectedTab = w.gBrowser.addTrustedTab('moz-extension://${UUID}/popup/dev.html');`);
+    await driver.executeScript(`const w = Services.wm.getMostRecentWindow('navigator:browser'); w.gBrowser.selectedTab = w.gBrowser.addTrustedTab('moz-extension://${UUID}/pages/dev/dev.html');`);
     await driver.setContext(firefox.Context.CONTENT);
     await sleep(1500);
     await driver.switchTo().window((await driver.getAllWindowHandles()).find((h) => !before.includes(h)));
