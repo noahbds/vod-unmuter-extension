@@ -14,9 +14,10 @@ const rs = { ...await import(src('hook/recovery/recovery-state.js')), ...await i
 const probe = await import(src('hook/recovery/sound-sources.js'));
 const gone = await import(src('hook/saved-audio/deleted-files.js'));
 const { shortUrl, describeArg, logLines, log, logGroup } = await import(src('hook/base/hook-log.js'));
-const { jobName, fmtTime, partName, fileLabel, partStretches } = await import(src('hook/base/log-names.js'));
+const { jobName, partName, fileLabel, partStretches } = await import(src('hook/base/log-names.js'));
 const { isBehind, notAhead } = await import(src('hook/recovery/player-position.js'));
 const { prettyQuality } = await import(src('common/twitch-files.js'));
+const { clock } = await import(src('common/format.js'));
 const scan = await import(src('hook/recovery/check-order.js'));
 const state = await import(src('hook/base/hook-state.js'));
 
@@ -390,9 +391,9 @@ test('updateSettings merges and returns the previous settings', () => {
 });
 
 test('log names: times, parts and files', () => {
-  assert.equal(fmtTime(0), '0:00');
-  assert.equal(fmtTime(2420), '40:20');
-  assert.equal(fmtTime(29600), '8:13:20');
+  assert.equal(clock(0), '0:00');
+  assert.equal(clock(2420), '40:20');
+  assert.equal(clock(29600), '8:13:20');
   const job = makeJob('chunked');
   const s = seg(job, 242, { start: 2420, duration: 10 });
   assert.equal(partName(s), 'part 242 (40:20–40:30)');

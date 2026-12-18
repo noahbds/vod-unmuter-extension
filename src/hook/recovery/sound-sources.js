@@ -8,9 +8,10 @@ import { jobOf } from './recovery-state.js';
 import { reasonOf } from './ui-updates.js';
 import { sleep } from '../../common/timing.js';
 import { capSize } from '../base/cap-size.js';
-import { fileLabel, fmtTime, jobName, partName } from '../base/log-names.js';
+import { fileLabel, jobName, partName } from '../base/log-names.js';
 import { FALLBACK_DIRS, isMiss, prettyQuality, SUFFIXES } from '../../common/twitch-files.js';
 import { MAX_PARALLEL, SAVE_PARALLEL } from './request-limits.js';
+import { clock } from '../../common/format.js';
 
 // ------------------------------------------------------------ probing
 // Runs at most `max` tasks at once, in order. When Twitch says "too many
@@ -434,7 +435,7 @@ export function describeChecks(entries) {
   }
   return runs.map(({ from, to, all }) => {
     const where = all.length === 1 ? partName(from.seg)
-      : `parts ${from.seg.num}–${to.seg.num} (${fmtTime(from.seg.start)}–${fmtTime(to.seg.start + to.seg.duration)}, ${all.length} parts)`;
+      : `parts ${from.seg.num}–${to.seg.num} (${clock(from.seg.start)}–${clock(to.seg.start + to.seg.duration)}, ${all.length} parts)`;
     return `${where}: ${from.verdict} · asked: ${from.asked} · ${describeTime(all)}`;
   });
 }

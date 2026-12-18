@@ -10,8 +10,9 @@ import { isCurrent, jobs } from './recovery-state.js';
 import { describe, sendResult, sendState, throttledProgress } from './ui-updates.js';
 import { dropBehind, maybeSaveAll } from './save-parts.js';
 import { scheduleCompress } from './compress-requests.js';
-import { fmtTime, jobName, partName, partStretches } from '../base/log-names.js';
+import { jobName, partName, partStretches } from '../base/log-names.js';
 import { MAX_PARALLEL } from './request-limits.js';
+import { clock } from '../../common/format.js';
 
 const SAMPLE_SIZE = 24;
 // Past this, with nothing found in the sample, the rest isn't checked one
@@ -166,7 +167,7 @@ export async function checkAll(job) {
   for (let i = 0; i < Math.min(SAMPLE_SIZE, n); i++) sample.add(toCheck[Math.floor(((i + 0.5) * n) / Math.min(SAMPLE_SIZE, n))]);
   const order = [...sample].concat(toCheck.filter((s) => !sample.has(s)));
   job.sample = { size: sample.size, done: 0, found: 0 };
-  log('info', `${jobName(job)}: checking ${n} muted parts (${fmtTime(job.segs.reduce((t, s) => t + s.duration, 0))} of a ${fmtTime(job.total)} VOD)` +
+  log('info', `${jobName(job)}: checking ${n} muted parts (${clock(job.segs.reduce((t, s) => t + s.duration, 0))} of a ${clock(job.total)} VOD)` +
     ` · ${savedSegs.length} more saved on this computer (not checked: their saved copy is enough) · ${job.cachedGone} files already known as deleted` +
     ` · first a sample of ${sample.size} spread over the VOD, then the rest in playback order` +
     (job.mp4 ? ' · MP4 VOD (HEVC/AV1)' : '') +
@@ -204,7 +205,7 @@ export function checkSummary(job, restored, gone, unknown) {
   const NAMES = { original: 'original files', backup: '"-unmuted" backups', other: 'other qualities', 'other-backup': 'other qualities\' backups', saved: 'saved copies' };
   const sources = Object.entries(from).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${n} from ${NAMES[k]}`).join(', ');
   return `${restored}/${job.segs.length} muted parts can be unmuted` + (sources ? ` (${sources})` : '') +
-    ` · ${fmtTime(muted)} muted in a ${fmtTime(job.total)} VOD` +
+    ` · ${clock(muted)} muted in a ${clock(job.total)} VOD` +
     (gone ? ` · ${gone} stay muted, deleted by Twitch in every quality: ${partStretches(job.segs.filter((s) => !s.source && !s.unknown))}` +
       (job.skipped ? ` (${job.skipped} of them not checked one by one: nothing left in a sample of ${job.sample.size})` : '') : '') +
     (unknown ? ` · ${unknown} not checked yet (network or server errors), retried in 30 s: ${partStretches(job.segs.filter((s) => !s.source && s.unknown))}` : '') +

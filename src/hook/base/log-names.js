@@ -1,6 +1,7 @@
 // Hook module (page and player worker): see src/hook/hook-core.js. Pure: how
 // jobs, parts and files are named in log lines.
 
+import { clock } from '../../common/format.js';
 import { parseVodKey, prettyQuality } from '../../common/twitch-files.js';
 
 // For log lines. A job: "<channel> <stream day> · <quality>", e.g.
@@ -13,12 +14,7 @@ export const jobName = (job) => {
   const day = streamedAt ? ' ' + new Date(streamedAt).toISOString().slice(0, 10) : '';
   return `${chan}${day} · ${prettyQuality(job.dir)}`;
 };
-export const fmtTime = (sec) => {
-  const s = Math.max(0, Math.round(sec || 0));
-  const two = (n) => String(n).padStart(2, '0');
-  return s >= 3600 ? `${Math.floor(s / 3600)}:${two(Math.floor((s % 3600) / 60))}:${two(s % 60)}` : `${Math.floor(s / 60)}:${two(s % 60)}`;
-};
-export const partName = (seg) => `part ${seg.num} (${fmtTime(seg.start)}–${fmtTime(seg.start + seg.duration)})`;
+export const partName = (seg) => `part ${seg.num} (${clock(seg.start)}–${clock(seg.start + seg.duration)})`;
 // A file a muted part's sound can come from, e.g. 'Source original file',
 // '720p60 "-unmuted" backup' (source: see sound-sources.js).
 export const fileLabel = (job, source) => {
@@ -36,6 +32,6 @@ export const partStretches = (segs, max = 6) => {
     const last = runs[runs.length - 1];
     if (last && Math.abs(last.end - s.start) < 0.5) { last.end = s.start + s.duration; last.n++; } else runs.push({ start: s.start, end: s.start + s.duration, n: 1 });
   }
-  const text = runs.slice(0, max).map((r) => `${fmtTime(r.start)}–${fmtTime(r.end)} (${r.n} part${r.n > 1 ? 's' : ''})`).join(', ');
+  const text = runs.slice(0, max).map((r) => `${clock(r.start)}–${clock(r.end)} (${r.n} part${r.n > 1 ? 's' : ''})`).join(', ');
   return runs.length > max ? `${text} and ${runs.length - max} more stretches` : text;
 };

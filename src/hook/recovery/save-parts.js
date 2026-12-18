@@ -18,10 +18,11 @@ import { scheduleResult, sendResult } from './ui-updates.js';
 import { noteVodTotals, recheckSaved } from './check-order.js';
 import { mp4Frames, packAdts, packLossless } from './part-packing.js';
 import { compressJob } from './compress-requests.js';
-import { fileLabel, fmtTime, jobName, partName, partStretches } from '../base/log-names.js';
+import { fileLabel, jobName, partName, partStretches } from '../base/log-names.js';
 import { isBehind, notAhead, POSITION_WAIT_MS } from './player-position.js';
 import { isMiss, prettyQuality } from '../../common/twitch-files.js';
 import { SAVE_PARALLEL } from './request-limits.js';
+import { clock } from '../../common/format.js';
 
 // A job's muted part number `num` (or undefined).
 const segOf = (job, num) => (job.byNum && job.byNum.get(num)) || job.segs.find((s) => s.num === num);
@@ -45,7 +46,7 @@ export async function dropBehind(job, watched) {
   // Parts skipped over (not played) may have counted as unmuted only because
   // of their saved copy: ask Twitch about them now.
   for (const j of jobs) if (j.vodKey === job.vodKey) recheckSaved(j, drop.map((s) => segOf(j, s.num)).filter(Boolean));
-  log('info', `${jobName(job)}: removed the saved copies of ${drop.length} part(s) you watched or skipped (furthest position ${fmtTime(job.behind || 0)}; "Parts ahead of me")`);
+  log('info', `${jobName(job)}: removed the saved copies of ${drop.length} part(s) you watched or skipped (furthest position ${clock(job.behind || 0)}; "Parts ahead of me")`);
   scheduleResult(job);
 }
 
@@ -254,7 +255,7 @@ export async function maybeSaveAll(job) {
   // Saving already stopped (storage full or limit): this pass changes nothing, so it isn't logged.
   const quiet = job.limitReached;
   if (!quiet) log('info', `${jobName(job)}: saving the sound of ${todo.length} muted part(s)` +
-    (ahead ? ` ahead of you ("Parts ahead of me"${job.position !== undefined ? `, from ${fmtTime(job.position)}` : ''})` : ' ("Every muted part")') +
+    (ahead ? ` ahead of you ("Parts ahead of me"${job.position !== undefined ? `, from ${clock(job.position)}` : ''})` : ' ("Every muted part")') +
     ` · downloading each part from the smallest quality that still has it: smaller ones than the check found are tried while they pay off on this VOD, ${SAVE_PARALLEL} at a time`);
   const saveOne = (seg) => saveLimited(async () => {
     if (!savingOn(job) || job.limitReached || job.saved.has(seg.num)) return;
