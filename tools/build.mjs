@@ -1,393 +1,149 @@
-// Builds the extension for Chrome and Firefox: node tools/build.mjs (npm run
-// build). What it writes is listed above main(), how the scripts are bundled
-// above buildBundles(). This file can also be imported: it only builds when
-// run.
+// Builds the extension into dist/ (npm run build; npm run dev to rebuild on
+// every change). The parts are in tools/build/: config.mjs says what is
+// built. `node tools/build.mjs --help` lists the options. This file can also
+// be imported (buildBundles, for the tests): it only builds when run.
 import fs from 'node:fs';
 import path from 'node:path';
-import vm from 'node:vm';
-import zlib from 'node:zlib';
-import { createHash } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
+import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
-import * as esbuild from 'esbuild';
-import { sandboxCheck, uiSandboxCheck } from './verify-bundles.mjs';
+import { DIST, TARGETS, zipName } from './build/config.mjs';
+import { createBundler } from './build/bundler.mjs';
+import { checkBoot, checkInputs, checkSources, checkSyntax } from './build/checks.mjs';
+import { sourceZip, writeTarget } from './build/output.mjs';
+import { zip } from './build/zip.mjs';
+import { printSizes } from './build/report.mjs';
+import { startBrowser, watchFiles } from './build/watch.mjs';
 
-const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const DIST = path.join(ROOT, 'dist');
-/** Everything the extension needs */
-const FILES = ['src', 'assets/icons', 'LICENSE'];
-const HOOK = 'hook.js';
-const UI = 'ui.js';
-/** Scripts bundled without a guard: dist path -> entry module. */
-const SCRIPTS = {
-  'background.js': 'src/background/background.js',
-  'bridge.js': 'src/bridge/bridge.js',
-  'pages/menu/menu.js': 'src/pages/menu/menu.js',
-  'pages/welcome/welcome.js': 'src/pages/welcome/welcome.js',
-};
-/** Where a copied source file goes in dist/. */
-const distPath = (rel) => rel.replace(/^src\//, '').replace(/^assets\/icons\//, 'icons/');
+const HELP = `node tools/build.mjs [options]
 
-/**
- * Third-party files shipped unchanged: dist path -> file under node_modules.
- * The WebAssembly AAC encoder for browsers whose WebCodecs has none
- * (src/store-worker/aac/aac-wasm.js), with its licenses (MPL-2.0; FFmpeg: LGPL-2.1).
- */
-const AAC = 'node_modules/@mediabunny/aac-encoder/';
-const VENDOR = {
-  'aac-encoder.js': AAC + 'dist/bundles/mediabunny-aac-encoder.worker.js',
-  'licenses/aac-encoder/LICENSE': AAC + 'LICENSE',
-  'licenses/aac-encoder/ffmpeg/LICENSE.md': AAC + 'licenses/ffmpeg/LICENSE.md',
-  'licenses/aac-encoder/ffmpeg/COPYING.LGPLv2.1': AAC + 'licenses/ffmpeg/COPYING.LGPLv2.1',
-};
+  --target <chrome|firefox>  build one browser only (default: both)
+  --watch                    rebuild on every change (no zips)
+  --start                    with --watch: open the browser with the extension (web-ext run)
+  --no-zip                   leave out the zips
+  --help                     this text
 
-/** A file of the repository, as text. */
-const readText = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
-
-/** Every file under `dir`, hidden ones (.DS_Store and friends) left out. */
-function listFiles(dir) {
-  const out = [];
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (entry.name.startsWith('.')) continue;
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) out.push(...listFiles(full));
-    else out.push(full);
-  }
-  return out;
-}
-
-/** Every .js file under src/ is a module that ends up in a bundle. */
-const isModule = (rel) => /^src\//.test(rel) && rel.endsWith('.js');
-
-/** Every file the extension is made of (FILES), as repository paths. */
-function sourceFiles() {
-  const files = [];
-  for (const item of FILES) {
-    const src = path.join(ROOT, item);
-    for (const file of fs.statSync(src).isDirectory() ? listFiles(src) : [src]) {
-      files.push(path.relative(ROOT, file).split(path.sep).join('/'));
-    }
-  }
-  return files;
-}
-
-/** Writes one browser's files into `target`: copied sources, bundles, vendored files. Returns their paths. */
-function copyInto(target, bundles) {
-  const files = [];
-  const write = (rel, data) => {
-    fs.mkdirSync(path.dirname(path.join(target, rel)), { recursive: true });
-    fs.writeFileSync(path.join(target, rel), data);
-    files.push(rel);
-  };
-  for (const rel of sourceFiles()) if (!isModule(rel)) write(distPath(rel), fs.readFileSync(path.join(ROOT, rel)));
-  for (const [rel, code] of Object.entries(bundles)) write(rel, code);
-  for (const [rel, from] of Object.entries(VENDOR)) write(rel, fs.readFileSync(path.join(ROOT, from)));
-  return files;
-}
-
-/** The CRC-32 table, for zip(). */
-const CRC_TABLE = Array.from({ length: 256 }, (_, n) => {
-  let c = n;
-  for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-  return c >>> 0;
-});
-/** The CRC-32 of `buf`, as zip files want it. */
-function crc32(buf) {
-  let c = 0xffffffff;
-  for (const byte of buf) c = CRC_TABLE[(c ^ byte) & 0xff] ^ (c >>> 8);
-  return (c ^ 0xffffffff) >>> 0;
-}
+Writes dist/<browser>/ and, unless --watch or --no-zip, the zips:
+twitch-vod-unmuter-<browser>-<version>.zip for the stores, and
+twitch-vod-unmuter-source-<version>.zip for addons.mozilla.org's review.`;
 
 /**
- * Writes `names` (under `dir`) into a zip file, deflated where that makes
- * them smaller. A fixed date makes the zips reproducible; names are marked
- * UTF-8.
- */
-function zip(dir, names, outFile) {
-  const parts = [];
-  const central = [];
-  let offset = 0;
-  const DOS_DATE = ((2026 - 1980) << 9) | (1 << 5) | 1;
-  for (const name of names.sort()) {
-    const data = fs.readFileSync(path.join(dir, name));
-    const packed = zlib.deflateRawSync(data, { level: 9 });
-    const useDeflate = packed.length < data.length;
-    const body = useDeflate ? packed : data;
-    const nameBuf = Buffer.from(name, 'utf8');
-    const crc = crc32(data);
-    const local = Buffer.alloc(30);
-    local.writeUInt32LE(0x04034b50, 0);
-    local.writeUInt16LE(20, 4);
-    local.writeUInt16LE(0x0800, 6);
-    local.writeUInt16LE(useDeflate ? 8 : 0, 8);
-    local.writeUInt16LE(0, 10);
-    local.writeUInt16LE(DOS_DATE, 12);
-    local.writeUInt32LE(crc, 14);
-    local.writeUInt32LE(body.length, 18);
-    local.writeUInt32LE(data.length, 22);
-    local.writeUInt16LE(nameBuf.length, 26);
-    local.writeUInt16LE(0, 28);
-    parts.push(local, nameBuf, body);
-
-    const entry = Buffer.alloc(46);
-    entry.writeUInt32LE(0x02014b50, 0);
-    entry.writeUInt16LE(20, 4);
-    entry.writeUInt16LE(20, 6);
-    entry.writeUInt16LE(0x0800, 8);
-    entry.writeUInt16LE(useDeflate ? 8 : 0, 10);
-    entry.writeUInt16LE(0, 12);
-    entry.writeUInt16LE(DOS_DATE, 14);
-    entry.writeUInt32LE(crc, 16);
-    entry.writeUInt32LE(body.length, 20);
-    entry.writeUInt32LE(data.length, 24);
-    entry.writeUInt16LE(nameBuf.length, 28);
-    entry.writeUInt32LE(offset, 42);
-    central.push(entry, nameBuf);
-    offset += local.length + nameBuf.length + body.length;
-  }
-  const centralBuf = Buffer.concat(central);
-  const end = Buffer.alloc(22);
-  end.writeUInt32LE(0x06054b50, 0);
-  end.writeUInt16LE(names.length, 8);
-  end.writeUInt16LE(names.length, 10);
-  end.writeUInt32LE(centralBuf.length, 12);
-  end.writeUInt32LE(offset, 16);
-  fs.writeFileSync(outFile, Buffer.concat([...parts, centralBuf, end]));
-}
-
-/**
- * Runs `code` once per global: a second copy (another frame's injection, an
- * already hooked worker) sees the flag and stops.
- */
-const guard = (flag, code) =>
-  `(() => {\n  'use strict';\n  if (globalThis.${flag}) return;\n  globalThis.${flag} = true;\n${code.trimEnd()}\n})();\n`;
-
-/**
- * This build's name, in the page's and the background's code
- * (src/common/build-id.js): the version and a hash of the sources.
- */
-function buildId() {
-  const hash = createHash('sha256');
-  for (const f of sourceFiles().concat('manifest.json', 'tools/build.mjs').sort())
-    hash.update(f + '\0').update(fs.readFileSync(path.join(ROOT, f)));
-  return `${JSON.parse(readText('manifest.json')).version}+${hash.digest('hex').slice(0, 8)}`;
-}
-
-/**
- * One esbuild bundle of `entry`, in memory: { code, inputs }. It runs from
- * the repository's root, so the metafile's paths are relative to it, wherever
- * the build runs from. Non-ASCII is escaped (no Unicode surprises in the
- * bundles); PNG files become data: URLs (the extension's logo on its own
- * Twitch tab: ui/full-pages/work-page.js).
- */
-async function bundle(entry, define = {}) {
-  const result = await esbuild.build({
-    absWorkingDir: ROOT,
-    entryPoints: [path.join(ROOT, entry)],
-    bundle: true,
-    write: false,
-    format: 'iife',
-    minify: false,
-    target: ['chrome120', 'firefox140'],
-    charset: 'ascii',
-    legalComments: 'none',
-    loader: { '.png': 'dataurl' },
-    metafile: true,
-    logLevel: 'silent',
-    define: { __VU_BUILD__: JSON.stringify(buildId()), ...define },
-  });
-  const inputs = Object.keys(result.metafile.inputs).map((f) => f.split(path.sep).join('/'));
-  return { code: result.outputFiles[0].text, inputs };
-}
-
-/**
- * Bundles the page scripts in memory, unminified. Returns the files to write
- * in dist/.
- *   hook.js       from src/hook/hook-page.js. It carries, as strings, the
- *                 player worker's copy of the hook (src/hook/hook-worker.js,
- *                 which must not contain anything from src/hook/page-only/
- *                 or src/ui/: checked from esbuild's metafile), and the
- *                 storage worker (src/store-worker/store-worker.js), which
- *                 the page starts on its own origin (twitch.tv).
- *   ui.js         from src/ui/ui.js.
- *   background.js, bridge.js   from src/background/ and src/bridge/.
- *   pages/menu/menu.js, pages/welcome/welcome.js   from src/pages/ (they
- *                 import src/pages/page-parts/).
- * Shared code lives in src/common/ (settings, Twitch API, DOM helpers). Each
- * bundle is wrapped in a guard so it runs once per page or worker.
- * - The storage worker, started by the page on its own origin (twitch.tv).
- * - Saved audio is only ever touched by the storage worker (its own bundle).
- * - The page's flag, and the core's own flag so a worker-less player isn't
- *   hooked twice.
+ * Bundles every script once, in memory, for the tests: dist path -> code,
+ * plus `workerCode`, `inputs` (bundle -> its modules) and `build`.
  */
 export async function buildBundles() {
-  const worker = await bundle('src/hook/hook-worker.js');
-  const leaks = worker.inputs.filter((f) => f.startsWith('src/hook/page-only/') || f.startsWith('src/ui/'));
-  if (leaks.length) throw new Error(`the player worker's hook must not import page-only code: ${leaks.join(', ')}`);
-  const workerCode = guard('__vodUnmuterHooked', worker.code);
-  const store = await bundle('src/store-worker/store-worker.js');
-  const page = await bundle('src/hook/hook-page.js', {
-    __VU_WORKER_HOOK__: JSON.stringify(workerCode),
-    __VU_STORE_WORKER__: JSON.stringify(store.code),
-  });
-  const dbInPage = page.inputs.filter((f) => f.startsWith('src/store-worker/'));
-  if (dbInPage.length)
-    throw new Error(
-      `the page's hook must reach saved audio through hook/saved-audio/store-client.js, not import ${dbInPage.join(', ')}`,
-    );
-  const hookCode = guard('__vodUnmuterLoaded', `  globalThis.__vodUnmuterHooked = true;\n${page.code}`);
-  const ui = await bundle('src/ui/ui.js');
-  const uiCode = guard('__vodUnmuterUI', ui.code);
-  const out = { [HOOK]: hookCode, [UI]: uiCode };
-  const inputs = { worker: worker.inputs, page: page.inputs, ui: ui.inputs, store: store.inputs };
-  for (const [rel, entry] of Object.entries(SCRIPTS)) {
-    const b = await bundle(entry);
-    out[rel] = b.code;
-    inputs[rel] = b.inputs;
-  }
-  return { ...out, workerCode, inputs, build: buildId() };
-}
-
-/**
- * Every module under src/ must end up in a bundle (a file nothing imports is
- * either dead or forgotten).
- */
-function checkAllBundled(inputs) {
-  const used = new Set(Object.values(inputs).flat());
-  const missing = sourceFiles().filter((f) => isModule(f) && !used.has(f));
-  if (missing.length) throw new Error(`not in any bundle (imported by nothing): ${missing.join(', ')}`);
-}
-
-/** Source code for addons.mozilla.org's review: every file tracked by git. */
-function sourceZip(outFile) {
-  let names;
+  const bundler = await createBundler();
   try {
-    names = execFileSync('git', ['ls-files'], { cwd: ROOT, encoding: 'utf8' }).split('\n').filter(Boolean);
-  } catch (e) {
-    console.warn('source   skipped: git is not available');
-    return;
-  }
-  names = names.filter(
-    (n) => !/^(dist|assets\/art)\//.test(n) && !n.endsWith('.DS_Store') && fs.existsSync(path.join(ROOT, n)),
-  );
-  zip(ROOT, names, outFile);
-}
-
-/**
- * Checks the sources before building. Returns manifest.json.
- * - Its description fits the Chrome Web Store's limit (132 characters).
- * - Chrome refuses to load the extension if a script isn't strict UTF-8, which
- *   includes Unicode "non-characters" such as U+FFFF (Firefox accepts them).
- *   Write them as escapes ('￿') in the source instead.
- */
-function checkSources() {
-  const base = JSON.parse(readText('manifest.json'));
-  if (base.description.length > 132) {
-    throw new Error(
-      `manifest.json: description is ${base.description.length} characters; the Chrome Web Store allows 132.`,
-    );
-  }
-  for (const rel of sourceFiles()) {
-    if (!/\.(js|html|css|json)$/.test(rel)) continue;
-    const text = new TextDecoder('utf-8', { fatal: true }).decode(fs.readFileSync(path.join(ROOT, rel)));
-    const bad = [...text].findIndex((ch) => {
-      const c = ch.codePointAt(0);
-      return (c >= 0xfdd0 && c <= 0xfdef) || (c & 0xfffe) === 0xfffe;
-    });
-    if (bad >= 0)
-      throw new Error(
-        `${rel}: contains a Unicode non-character (Chrome won't load it). Use an escape like '\\uffff' instead.`,
-      );
-  }
-  return base;
-}
-
-/** Every script the extension loads must at least parse. */
-function checkSyntax(files, bundles) {
-  for (const rel of files) {
-    if (!rel.endsWith('.js')) continue;
-    const code = bundles[rel] ?? readText(rel);
-    try {
-      new vm.Script(code, { filename: rel });
-    } catch (e) {
-      throw new Error(`${rel}: ${e.message}`);
-    }
+    const { files, inputs, workerCode, build } = await bundler.build();
+    return { ...files, workerCode, inputs, build };
+  } finally {
+    await bundler.dispose();
   }
 }
 
-/**
- * Builds, in dist/:
- *   chrome/                                    unpacked, for "Load unpacked"
- *                                              (manifest.json, background.js,
- *                                              bridge.js, hook.js, ui.js,
- *                                              aac-encoder.js, pages/, icons/)
- *   firefox/                                   unpacked, for about:debugging
- *   twitch-vod-unmuter-chrome-<version>.zip    for the Chrome Web Store
- *   twitch-vod-unmuter-firefox-<version>.zip   for addons.mozilla.org (signing)
- *   twitch-vod-unmuter-source-<version>.zip    source code, for AMO review
- * The two builds differ only in manifest.json: Chrome runs the background
- * script as a service worker, Firefox as background scripts, and only Firefox
- * gets its add-on settings (id, minimum version). Other files are copied as
- * they are: src/pages/ to pages/, assets/icons/ to icons/. The build then
- * boots the bundles in a sandbox (tools/verify-bundles.mjs) and stops if
- * anything is wrong.
- */
-async function main() {
-  const base = checkSources();
-  const { workerCode, inputs, build, ...bundles } = await buildBundles();
-  checkAllBundled(inputs);
-  checkSyntax(
-    sourceFiles()
-      .filter((f) => !isModule(f))
-      .concat(Object.keys(bundles)),
-    bundles,
-  );
-  for (const [rel, from] of Object.entries(VENDOR)) {
-    if (!fs.existsSync(path.join(ROOT, from))) throw new Error(`${from} is missing: run npm ci`);
-    if (rel.endsWith('.js')) checkSyntax([rel], { [rel]: readText(from) });
-  }
-  if (!(base.web_accessible_resources || []).some((w) => w.resources.includes('aac-encoder.js')))
-    throw new Error('manifest.json: aac-encoder.js must be web-accessible (the storage worker fetches it)');
-  await sandboxCheck(bundles[HOOK]);
-  await uiSandboxCheck(bundles[UI]);
-  const kb = (code) => (code.length / 1024).toFixed(0) + ' KB';
-  console.log(`build    ${build}`);
-  console.log(
-    `hook     ${HOOK} from ${inputs.page.length} modules (${kb(bundles[HOOK])}, of which the player worker's copy ${kb(workerCode)}): checked (page + worker sandbox)`,
-  );
-  console.log(`ui       ${UI} from ${inputs.ui.length} modules (${kb(bundles[UI])}): checked (page sandbox)`);
-
-  const manifests = {
-    chrome() {
-      const m = structuredClone(base);
-      m.background = { service_worker: base.background.service_worker };
-      delete m.browser_specific_settings;
-      return m;
+/** Reads the command line. */
+function options() {
+  const { values } = parseArgs({
+    options: {
+      target: { type: 'string' },
+      watch: { type: 'boolean', default: false },
+      start: { type: 'boolean', default: false },
+      zip: { type: 'boolean', default: true },
+      help: { type: 'boolean', default: false },
     },
-    firefox() {
-      const m = structuredClone(base);
-      m.background = { scripts: base.background.scripts };
-      return m;
-    },
+    allowNegative: true,
+  });
+  if (values.target && !TARGETS[values.target])
+    throw new Error(`--target ${values.target}: not one of ${Object.keys(TARGETS).join(', ')}`);
+  if (values.start && !values.watch) throw new Error('--start needs --watch');
+  if (values.start && !values.target) throw new Error('--start needs --target chrome or --target firefox');
+  return {
+    ...values,
+    targets: values.target ? [values.target] : Object.keys(TARGETS),
+    zip: values.zip && !values.watch,
   };
-  fs.rmSync(DIST, { recursive: true, force: true });
-  for (const [browser, makeManifest] of Object.entries(manifests)) {
-    const dir = path.join(DIST, browser);
-    const files = copyInto(dir, bundles);
-    fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(makeManifest(), null, 2) + '\n');
-    files.push('manifest.json');
-    const zipName = `twitch-vod-unmuter-${browser}-${base.version}.zip`;
-    zip(dir, files, path.join(DIST, zipName));
-    const size = (fs.statSync(path.join(DIST, zipName)).size / 1024).toFixed(0);
-    console.log(`${browser.padEnd(8)} dist/${browser}/  +  dist/${zipName} (${files.length} files, ${size} KB)`);
+}
+
+/**
+ * One build: checks, bundles, writes the browsers' folders (and the zips).
+ * Returns what changed in dist/, by browser.
+ */
+async function buildOnce(bundler, opts) {
+  const started = Date.now();
+  const base = checkSources();
+  const result = await bundler.build();
+  checkInputs(result.inputs);
+  checkSyntax(result.files);
+  await checkBoot(result.files);
+  const changed = {};
+  const zips = {};
+  for (const target of opts.targets) {
+    const { files, changed: c } = writeTarget(target, result.files, base);
+    changed[target] = c;
+    if (!opts.zip) continue;
+    const name = zipName(target, base.version);
+    zip(path.join(DIST, target), files, path.join(DIST, name));
+    zips[name] = fs.statSync(path.join(DIST, name)).size;
   }
-  const srcZip = `twitch-vod-unmuter-source-${base.version}.zip`;
-  sourceZip(path.join(DIST, srcZip));
-  if (fs.existsSync(path.join(DIST, srcZip))) console.log(`source   dist/${srcZip}`);
+  if (opts.zip && !opts.target) {
+    const name = zipName('source', base.version);
+    if (sourceZip(path.join(DIST, name))) zips[name] = fs.statSync(path.join(DIST, name)).size;
+    else console.warn('source zip skipped: git is not available');
+  }
+  return { ...result, zips, changed, ms: Date.now() - started };
+}
+
+/** A full build: dist/ (or the chosen browser's part of it) is made again from nothing. */
+async function build(opts) {
+  if (opts.target) {
+    fs.rmSync(path.join(DIST, opts.target), { recursive: true, force: true });
+  } else {
+    fs.rmSync(DIST, { recursive: true, force: true });
+  }
+  const bundler = await createBundler();
+  try {
+    const r = await buildOnce(bundler, opts);
+    console.log(`build ${r.build} in ${r.ms} ms: ${opts.targets.map((t) => `dist/${t}/`).join(', ')}`);
+    printSizes(r);
+  } finally {
+    await bundler.dispose();
+  }
+}
+
+/** Watch mode: a first build, then a rebuild after each change, until stopped (Ctrl+C, or the browser closing). */
+async function watch(opts) {
+  const bundler = await createBundler();
+  const first = await buildOnce(bundler, opts);
+  console.log(`build ${first.build} in ${first.ms} ms: ${opts.targets.map((t) => `dist/${t}/`).join(', ')}`);
+  printSizes(first);
+  console.log('watching src/, assets/icons/ and manifest.json (Ctrl+C to stop)');
+  const stop = watchFiles(async () => {
+    try {
+      const r = await buildOnce(bundler, opts);
+      const changed = [...new Set(Object.values(r.changed).flat())];
+      const what = changed.length
+        ? changed.slice(0, 6).join(', ') + (changed.length > 6 ? ', …' : '')
+        : 'nothing changed';
+      console.log(`${new Date().toLocaleTimeString()}  rebuilt in ${r.ms} ms: ${what}`);
+    } catch (e) {
+      console.error(`${new Date().toLocaleTimeString()}  build failed: ${e.message}`);
+    }
+  });
+  /** Stops watching and ends the build. */
+  const end = async () => {
+    stop();
+    await bundler.dispose();
+    process.exit(0);
+  };
+  process.on('SIGINT', end);
+  if (opts.start) startBrowser(opts.target, end);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  main().catch((e) => {
+  (async () => {
+    const opts = options();
+    if (opts.help) return console.log(HELP);
+    await (opts.watch ? watch(opts) : build(opts));
+  })().catch((e) => {
     console.error(e.message);
     process.exit(1);
   });

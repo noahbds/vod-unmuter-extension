@@ -1,7 +1,7 @@
-// Settings for Mozilla's web-ext tool (npm run lint / start:firefox /
-// start:chrome). It works on the built extension in dist/, so run
-// `npm run build` first (the npm scripts do). web-ext reloads the extension
-// when dist/ changes: run `npm run build` again after editing src/.
+// Settings for Mozilla's web-ext tool (npm run lint, npm run dev). It works
+// on the built extension in dist/. npm run dev starts it on the build's
+// watch mode (tools/build/watch.mjs), which rebuilds dist/ after each edit:
+// web-ext then reloads the extension.
 export default {
   sourceDir: 'dist/firefox',
   artifactsDir: 'dist/web-ext-artifacts',
