@@ -3,7 +3,7 @@
 // What the page offers the backup page (ui/full-pages/backup-page.js) and the popup's
 // requests (page-bridge.js): saved audio, kept by the storage worker
 // (src/store-worker/). Backup files are made and read there too.
-import { scope } from '../base/global-scope.js';
+import { scope } from '../../common/global-scope.js';
 import { IS_PAGE, post } from '../base/hook-state.js';
 import { callStore } from '../saved-audio/store-client.js';
 import { clearGone } from '../saved-audio/deleted-files.js';

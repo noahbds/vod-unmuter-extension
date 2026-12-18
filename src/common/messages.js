@@ -5,7 +5,7 @@
 //
 // 1. Extension messages (runtime.sendMessage / tabs.sendMessage), field `vu`:
 //    popup → background   MENU { open, request: { action, … } }: saved audio
-//                         (menu-relay.js asks a Twitch tab: STORAGE)
+//                         (menu-requests.js asks a Twitch tab: STORAGE)
 //    popup, bridge → bg   AUTO_CHECK_NOW: run auto-save now
 //    bridge → background  VOD_NEWS { deleted | wanted | played: [from, to], vodId }:
 //                         what auto-save should leave alone (leave-alone.js)

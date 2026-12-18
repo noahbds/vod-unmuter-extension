@@ -1,7 +1,7 @@
 // Popup: the Help tab. Self-check and diagnostic report: the page part comes
 // from an open Twitch tab (the player, saved audio), the auto-save
 // part from here.
-import { $, api, ask } from '../page-parts/background-request.js';
+import { $, api, askBackground } from '../page-parts/background-request.js';
 
 async function autoSaveReport() {
   const { autoChannels: own, autoFollowed } = await api.storage.sync.get({ autoChannels: [], autoFollowed: false });
@@ -42,7 +42,7 @@ function namesOf(set) {
 }
 
 async function selfCheck() {
-  const [page, auto] = await Promise.all([ask('diag', null, false), autoSaveReport()]);
+  const [page, auto] = await Promise.all([askBackground('diag', null, false), autoSaveReport()]);
   const problems = [...(page && page.noAccess ? ['the extension isn\'t allowed on twitch.tv (click Allow at the top)'] : []), ...((page && page.problems) || []), ...auto.problems];
   let text = page && page.text ? page.text : `### VOD Unmuter diagnostic report\n- ${page && page.noAccess ? 'No access to twitch.tv (host permission not granted)' : page && page.noTab ? 'No Twitch tab open' : 'Couldn\'t reach the Twitch page'}`;
   text = text.replace('\n\n```', '\n' + auto.lines.join('\n') + '\n\n```');

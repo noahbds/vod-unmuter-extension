@@ -2,21 +2,21 @@
 //
 // Auto-save: saves a VOD's muted parts without playing it, when the
 // background asks (background/background.js). The channels you follow are read
-// by follows.js.
+// by follows-reader.js.
 
-import { scope } from '../base/global-scope.js';
+import { scope } from '../../common/global-scope.js';
 import { devHooks, devSink, IS_PAGE } from '../base/hook-state.js';
 import { readBody, timedFetch } from '../base/timed-fetch.js';
 import { headersOf, log, msSince, trace } from '../base/hook-log.js';
-import { gql } from '../../common/twitch-names.js';
+import { askPlaybackToken, usherPlaylistUrl } from '../../common/twitch-vod-access.js';
 import { twitchLogin } from './twitch-login.js';
 import { readFollows } from './follows-reader.js';
 import { evictVodState } from '../recovery/recovery-state.js';
 import { maybeSaveAll } from '../recovery/save-parts.js';
 import { compressPending, markToCompress, storageTight } from '../recovery/compress-requests.js';
 import { readMaster, rewritePlaylist } from '../player/playlists.js';
-import { setGentle } from '../recovery/sound-sources.js';
 import { WORK_EVENT } from '../../common/messages.js';
+import { setGentle } from '../recovery/request-limits.js';
 
 // page-bridge.js answers the extension's auto-save and follows requests with these.
 if (IS_PAGE) scope.__vodUnmuterAuto = { save: (vodId, meta) => autoSave(vodId, meta), compress: (onProgress) => compressPending({ onProgress }), follows: () => readFollows() };
@@ -132,20 +132,17 @@ async function autoSave(vodId, meta) {
     // Subscriber-only VODs need the viewer's Twitch login, exactly like the
     // player sends it. It only ever goes to Twitch.
     const login = twitchLogin();
-    const reply = await step('access token', 'https://gql.twitch.tv/gql', () => gql('query($id: ID!) { videoPlaybackAccessToken(id: $id, params: {platform: "web", playerBackend: "mediaplayer", playerType: "site"}) { value signature } }', {
-      variables: { id: String(vodId) }, token: login, fetchImpl: timedFetch,
-    }).then((r) => r.json()));
+    const reply = await step('access token', 'https://gql.twitch.tv/gql', () => askPlaybackToken(vodId, 'web', { token: login, fetchImpl: timedFetch }).then((r) => r.json()));
     const tok = reply && reply.data && reply.data.videoPlaybackAccessToken;
     note('GQL videoPlaybackAccessToken', { loggedIn: !!login, gotToken: !!tok, errors: reply && reply.errors ? reply.errors.map((e) => e.message) : undefined, tokenFields: tok ? (() => { try { const v = JSON.parse(tok.value); return { vod_id: v.vod_id, expires: v.expires, chansub: v.chansub ? { restricted_bitrates: v.chansub.restricted_bitrates } : undefined, privileged: v.privileged, https_required: v.https_required }; } catch (e) { return 'unparsed'; } })() : undefined });
     let masterUrl, mr, viaTns = false;
     if (tok) {
-      const qs = `?sig=${tok.signature}&token=${encodeURIComponent(tok.value)}&allow_source=true&allow_audio_only=true&player_backend=mediaplayer`;
-      masterUrl = `https://usher.ttvnw.net/vod/v2/${vodId}.m3u8${qs}&supported_codecs=av1,h265,h264`;
+      masterUrl = usherPlaylistUrl(vodId, tok);
       let tm = Date.now();
       mr = await step('VOD playlist', masterUrl, () => timedFetch(masterUrl));
       note('usher master playlist (v2, av1/h265/h264)', { url: masterUrl, status: mr.status, ms: msSince(tm), headers: headersOf(mr) });
       if (!mr.ok && mr.status !== 403) {
-        masterUrl = `https://usher.ttvnw.net/vod/${vodId}.m3u8${qs}`;
+        masterUrl = usherPlaylistUrl(vodId, tok, false);
         tm = Date.now();
         mr = await step('VOD playlist', masterUrl, () => timedFetch(masterUrl));
         note('usher master playlist (v1 fallback)', { url: masterUrl, status: mr.status, ms: msSince(tm), headers: headersOf(mr) });
@@ -157,7 +154,7 @@ async function autoSave(vodId, meta) {
       // can still build the VOD's playlist.
       const patchUrl = twitchNoSubPatch();
       if (patchUrl) {
-        masterUrl = `https://usher.ttvnw.net/vod/v2/${vodId}.m3u8`;
+        masterUrl = usherPlaylistUrl(vodId, null);
         const tn = Date.now();
         const r = await fetchWithTwitchNoSub(patchUrl, masterUrl);
         note('TwitchNoSub worker', { patch: patchUrl, status: r ? r.status : null, error: r ? r.error : 'no answer (60 s)', ms: msSince(tn), isMaster: !!(r && r.text && r.text.includes('#EXT-X-STREAM-INF')) });
@@ -264,7 +261,7 @@ async function autoSave(vodId, meta) {
   } catch (e) {
     out.error = (e && e.message) || String(e);
     // Subscriber-only, without access: expected (not a fault), and the next
-    // runs wait 3 hours before trying it again (results.js). A warning here
+    // runs wait 3 hours before trying it again (run-results.js). A warning here
     // would be listed by Chrome as one of the extension's errors.
     log(/subscriber-only/i.test(out.error) ? 'info' : 'warn', '@auto-save', `VOD ${vodId}:`, out.error);
     note('error', { error: e, stack: e && e.stack });

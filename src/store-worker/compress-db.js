@@ -38,7 +38,7 @@ export async function framesOf(rec) {
   return splitAdts(rec.fmt === 'adts' && rec.packed ? await inflate(rec.data) : rec.data);
 }
 
-// A VOD's parts: num -> its `parts` entry (db.js), in order.
+// A VOD's parts: num -> its `parts` entry (database.js), in order.
 async function savedParts(vod) {
   const got = (await idb('parts', 'readonly', (parts, out) => {
     const k = parts.getAllKeys(audioRange(vod));

@@ -1,5 +1,5 @@
 // Twitch's video servers fail (503) for 15 s: the extension sends fewer
-// requests while they do (see probe-resolver.js makeLimiter), never counts a
+// requests while they do (see request-limits.js makeLimiter), never counts a
 // part as "deleted" because of an error, and ends with the same result as
 // without errors, soon after the servers are back.
 module.exports = {

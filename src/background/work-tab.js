@@ -7,6 +7,7 @@
 import { api, log, session } from './background-state.js';
 import { hasTwitchAccess } from '../common/host-access.js';
 import { BUILD } from '../common/build-id.js';
+import { sleep } from '../common/timing.js';
 import { ACTION_BUILD, VU_AUTO_PING, VU_STORAGE } from '../common/messages.js';
 
 // "#vod-unmuter-work": the extension shows its own page there instead of
@@ -14,7 +15,6 @@ import { ACTION_BUILD, VU_AUTO_PING, VU_STORAGE } from '../common/messages.js';
 const WORK_URL = 'https://www.twitch.tv/robots.txt#vod-unmuter-work';
 export const TWITCH_TABS = ['https://www.twitch.tv/*'];
 const CLOSE_ALARM = 'vu-own-tab-close';
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const isWorkTab = (tab) => !!(tab && typeof tab.url === 'string' && tab.url.startsWith(WORK_URL));
 
 async function waitForLoad(tabId) {
@@ -115,7 +115,7 @@ async function closeStrayNow() {
 // Dev version (dev/collect/background/background-watch.js): told of each message and its reply.
 export const sendHooks = { sent: null };
 // Sends a bridge.js message to a tab, waiting for its scripts to load.
-export async function send(tabId, message) {
+export async function sendToTab(tabId, message) {
   const at = Date.now();
   const reply = await sendPatient(tabId, message);
   if (sendHooks.sent) sendHooks.sent(tabId, message, reply, Date.now() - at);
@@ -132,7 +132,7 @@ async function sendPatient(tabId, message) {
   return null;
 }
 
-export const sendTo = (picked, message) => (picked && picked.tab ? send(picked.tab.id, message) : Promise.resolve(null));
+export const sendTo = (picked, message) => (picked && picked.tab ? sendToTab(picked.tab.id, message) : Promise.resolve(null));
 
 // Our own tab: closed `delaySeconds` from now (the menu: a minute, in case
 // another request follows; auto-save: a moment, so its page says "All done"),

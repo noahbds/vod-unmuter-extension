@@ -1,0 +1,235 @@
+// Background: one auto-save run. Which VODs to save, which Twitch tab saves
+// them, and the run's end (the tab reports back: background.js passes its
+// messages here).
+import { autoSaveOn, DEFAULTS } from '../common/settings-defaults.js';
+import { VU_AUTOSAVE } from '../common/messages.js';
+import { api, devLastRuns, devRun, devRunUpdate, devTrace, isDevMode, log, session, updateState, VERSION } from './background-state.js';
+import { findWork } from './channel-vods.js';
+import { closeOwnTabAfter, closeOwnTabIfIdle, closeOwnTabLater, isTabStillBusy, noteCompressing, pickTab, sendTo } from './work-tab.js';
+import { watchedVods } from './leave-alone.js';
+import { autoList, followedIsStale, followedNeedsTab, getFollowed, refreshFollowed } from './followed-channels.js';
+import { EVERY_MINUTES } from './auto-save-schedule.js';
+
+const BUSY_MINUTES = 45;      // safety: forget a run that never reported back
+// Dev version: each run is recorded (src/pages/dev/dev.html shows them), and a run
+// that comes much later than the alarm's period says so: the computer was
+// asleep or off, or the browser closed, and Twitch may have deleted
+// originals meanwhile.
+const GAP_MINUTES = EVERY_MINUTES * 2.5;
+
+// One run at a time. Several "check now" in a row (each channel added to
+// the auto-save list asks for one) ran at once: two of them picked the
+// same VOD and sent it twice to the same tab, which refused the second
+// ("still busy"). Now an alarm during a run is covered by that run, and a
+// "check now" during a run makes one more run right after it (however
+// many were asked meanwhile). A run for new muting (stream-end-watch.js) waits
+// for the current one too, since that one may have started before it.
+let running = null;
+let queued = null;
+// `force`: false, true ("check now": a channel was added), or 'all' (the
+// menu's "Check now" button: every older VOD too, channel-vods.js).
+const rank = (x) => (x === 'all' ? 3 : x === true ? 2 : x === 'end-watch' ? 1 : 0);
+const stronger = (a, b) => (rank(a) >= rank(b) ? a : b);
+let queuedForce = false, queuedKind = 'asked'; // the queued run: forced if any of its askers was
+export function check(force, kind = force ? 'asked' : 'alarm') {
+  if (!running) {
+    running = checkLogged(force, kind).finally(() => { running = null; });
+    return running;
+  }
+  if (!force && kind !== 'end-watch') return running;
+  if (force && !queuedForce) queuedKind = kind;
+  if (force) queuedForce = stronger(queuedForce, force);
+  if (!queuedForce) queuedKind = kind;
+  if (!queued) {
+    queued = running.catch(() => {}).then(() => {
+      const f = queuedForce, k = queuedKind;
+      queued = null; queuedForce = false;
+      return check(f, k);
+    });
+  }
+  return queued;
+}
+
+async function checkLogged(force, kind) {
+  if (!isDevMode()) return checkRun(force, kind);
+  const at = Date.now();
+  // (Since the last run of any kind was over, not only started.)
+  const before = (await devLastRuns()).filter((r) => ['alarm', 'asked', 'end-watch'].includes(r.kind)).map((r) => Math.max(r.at, r.finishedAt || 0, r.compressedAt || 0));
+  const last = before.length ? Math.max(...before) : null;
+  const gap = last === null ? null : Math.max(0, at - last);
+  if (gap !== null && gap > GAP_MINUTES * 6e4) {
+    log('info', `dev: no auto-save run for ${(gap / 36e5).toFixed(1)} h (since ${new Date(last).toLocaleString()}): the computer was asleep or off, or the browser closed`);
+  }
+  // The run, noted when it starts; what became of it is added as it's known:
+  // `ms` (choosing and sending), `vods`, finishedAt (all saved), compressedAt.
+  const id = 'r' + at.toString(36);
+  await devRun({ id, at, kind, gap, ver: VERSION });
+  let result = null, error = '';
+  try { result = await checkRun(force, kind, id); } catch (e) { error = (e && e.message) || String(e); throw e; } finally {
+    await devRunUpdate(id, (r) => Object.assign(r, { ms: Date.now() - at, result: describeRun(result, error) }));
+  }
+  return result;
+}
+function describeRun(r, error) {
+  if (error) return 'error: ' + error;
+  if (!r) return 'no result';
+  if (r.busy) return 'skipped: the previous run is still going';
+  if (r.noAccess) return 'waiting: no access to twitch.tv';
+  if (r.noTab) return 'waiting: no Twitch tab';
+  if (r.work) return `saving ${r.work} VOD(s)`;
+  return r.ok ? 'nothing to save' : 'could not reach the Twitch tab';
+}
+
+async function checkRun(force, kind, runId) {
+  const settings = await api.storage.sync.get(DEFAULTS);
+  // (The channels: how many, not which.)
+  devRunUpdate(runId, (r) => { r.settings = Object.assign({}, settings, { autoChannels: (settings.autoChannels || []).length }); });
+  if (!autoSaveOn(settings)) {
+    if (force) log('info', `auto-save: nothing to do: ${!settings.saveAudio ? 'saving is off in the menu' : 'no channel in the auto-save list'}`);
+    await closeOwnTabIfIdle();
+    return { ok: true, work: 0 };
+  }
+
+  const { autoBusyUntil } = await session.get({ autoBusyUntil: 0 });
+  if (autoBusyUntil > Date.now()) {
+    if (await isTabStillBusy()) {
+      const wantQueue = force || (kind === 'end-watch' ? 'end-watch' : false);
+      if (wantQueue) await session.set({ autoQueued: stronger((await session.get({ autoQueued: false })).autoQueued, wantQueue) });
+      log('info', `auto-save: skipped, the previous run is still going (given up at ${new Date(autoBusyUntil).toLocaleTimeString()} if it never reports back)${wantQueue ? '; queued a follow-up check right after it finishes' : ''}`);
+      return { ok: false, busy: true, queued: !!wantQueue };
+    }
+    log('info', 'auto-save: clearing stale busy lock (no Twitch tab is running an auto-save)');
+    await session.set({ autoBusyUntil: 0 });
+    await updateState((s) => { for (const v of Object.values(s.vods || {})) v.running = false; });
+  }
+  await session.set({ autoQueued: false });
+
+  // The channels the viewer follows: read again every few hours, in a Twitch
+  // page that is there anyway (followed-channels.js followedNeedsTab).
+  let picked = null;
+  let followed = settings.autoFollowed ? await getFollowed() : null;
+  let followedLater = false;
+  if (followed && followedIsStale(followed, force)) {
+    picked = await pickTab({ open: settings.autoOpenTab && followedNeedsTab(followed, force), current: true });
+    if (picked && picked.oldPage) picked = null; // (as if none were open)
+    if (picked && !picked.noAccess) followed = await refreshFollowed(picked);
+    else if (!picked && !followedNeedsTab(followed, force)) {
+      followedLater = true;
+      log('info', 'channels you follow: due for a re-read, done next time a Twitch tab is open (a tab is opened for it only after 24 h)');
+    }
+    else log('info', `auto-save: the channels you follow can't be read now: ${picked ? 'the extension isn\'t allowed on twitch.tv' : 'no Twitch page available'}`);
+  }
+  const channels = autoList(settings, followed);
+  // Every way out below that doesn't hand a run to our tab closes it (a
+  // tab left from earlier, e.g. a run that never reported back, used to
+  // stay open until a run had work for it).
+  if (!channels.length) {
+    await closeOwnTabIfIdle();
+    log('info', 'auto-save: nothing to do: no channel in the auto-save list' + (followed ? ' and no followed channel known' : ''));
+    return { ok: true, work: 0 };
+  }
+  log('info', `auto-save run (${force ? 'asked now' : kind === 'end-watch' ? 'a stream just ended: new muting' : `every ${EVERY_MINUTES} min`}): looking at ${channels.length} channel(s)` +
+    (followed ? ` (${settings.autoChannels.length} added by hand, ${(followed.logins || []).length} followed)` : '') +
+    `: ${channels.length > 30 ? channels.slice(0, 30).join(', ') + ', …' : channels.join(', ')}`);
+
+  // What's already saved (the extension's copy of the saved list).
+  const { savedCache } = await api.storage.local.get({ savedCache: null });
+  const saved = new Map(((savedCache && savedCache.vods) || []).filter((v) => v.vodId).map((v) => [String(v.vodId), v]));
+  const watched = await watchedVods();
+  let work = [];
+  const titles = {};
+  const meta = {};
+  await updateState(async (state) => {
+    work = await findWork(channels, state, force, saved, runId, null, watched);
+    for (const id of work) {
+      const rec = state.vods[id];
+      if (!rec) continue;
+      if (rec.title) titles[id] = rec.title;
+      meta[id] = { title: rec.title || '', channel: rec.channel || '', streamedAt: rec.createdAt ? new Date(rec.createdAt).getTime() : null };
+      if (runId) meta[id].run = runId;
+    }
+    state.lastRun = Date.now();
+    state.note = '';
+  });
+  if (!work.length) {
+    await closeOwnTabIfIdle();
+    log('info', 'auto-save: nothing to save now');
+    return { ok: true, work: 0 };
+  }
+
+  if (!picked) picked = await pickTab({ open: settings.autoOpenTab, current: true });
+  if (picked && picked.noAccess) {
+    log('warn', `auto-save: ${work.length} VOD(s) to save, waiting: the extension isn't allowed on twitch.tv (Firefox: open the menu and click Allow)`);
+    await updateState((state) => { state.note = 'The extension isn\'t allowed on twitch.tv: click Allow at the top of this menu'; });
+    return { ok: false, noAccess: true };
+  }
+  if (picked && picked.oldPage) {
+    log('info', `auto-save: ${work.length} VOD(s) to save, waiting: the open Twitch tabs need a reload, and "Open a Twitch tab if needed" is off in the menu`);
+    await updateState((state) => { state.note = 'Reload your Twitch tab: it was open before the extension was updated'; });
+    return { ok: false, noTab: true };
+  }
+  if (!picked) {
+    log('info', `auto-save: ${work.length} VOD(s) to save, waiting: no www.twitch.tv tab is open and "Open a Twitch tab if needed" is off in the menu`);
+    await updateState((state) => { state.note = 'Waiting for a Twitch tab to be open'; });
+    return { ok: false, noTab: true };
+  }
+  const where = `tab ${picked.tab.id}`;
+  devTrace('auto-save', `sending ${work.length} VOD(s) to tab ${picked.tab.id}`, { run: runId, work, meta, tab: { id: picked.tab.id, opened: !!picked.opened, active: !!picked.tab.active, url: String(picked.tab.url || '').split('?')[0] }, busyMinutes: BUSY_MINUTES });
+  log('info', `auto-save: saving ${work.length} VOD(s) (${work.join(', ')}) in ` + (picked.opened
+    ? `our background tab (${where}, twitch.tv/robots.txt, closed when done)`
+    : `an open Twitch tab (${where}, ${picked.tab.active ? 'the one you are looking at' : 'not the one you are looking at'})`));
+  await updateState((state) => { for (const id of work) if (state.vods[id]) state.vods[id].running = true; });
+  await session.set({ autoBusyUntil: Date.now() + BUSY_MINUTES * 6e4, autoTab: picked.tab.id });
+  const reply = await sendTo(picked, { vu: VU_AUTOSAVE, vodIds: work, titles, meta, run: runId });
+  if (!reply || !reply.accepted) {
+    log('warn', `auto-save: ${where} ${reply && reply.busy ? 'is still busy with an earlier run' : 'did not answer for 10 s (its page may not have loaded)'}: tried again next run`);
+    await session.set({ autoBusyUntil: 0, autoTab: null });
+    await updateState((s) => {
+      for (const id of work) if (s.vods[id]) s.vods[id].running = false;
+      s.note = reply && reply.busy ? '' : 'Could not reach the Twitch tab';
+    });
+    await closeOwnTabIfIdle();
+    return { ok: false };
+  }
+  await devRunUpdate(runId, (r) => { r.work = work; r.tab = { id: picked.tab.id, own: !!picked.opened }; });
+  // The followed list is only used from the next run: refresh it after
+  // dispatching urgent VOD saving so it never delays saving.
+  if (followedLater) refreshFollowed(picked).catch(() => {});
+  if (picked.opened) closeOwnTabAfter(BUSY_MINUTES + 1); // closed even if the run never reports back
+  return { ok: true, work: work.length };
+}
+
+export const isRunning = () => !!running;
+
+// A VOD is done: the run isn't stuck (a long one, with many older VODs, can
+// take more than BUSY_MINUTES in all).
+export async function stillBusy() {
+  const { autoBusyUntil } = await session.get({ autoBusyUntil: 0 });
+  if (autoBusyUntil > Date.now()) await session.set({ autoBusyUntil: Date.now() + BUSY_MINUTES * 6e4 });
+}
+
+export async function finished(sender, compressing) {
+  if (compressing && sender && sender.tab) await noteCompressing(sender.tab.id, BUSY_MINUTES);
+  const { autoQueued } = await session.get({ autoQueued: false });
+  await session.set({ autoBusyUntil: 0, autoQueued: false, autoTab: null });
+  if (autoQueued) {
+    log('info', 'auto-save run finished; running the queued follow-up check now');
+    const res = await check(autoQueued === 'end-watch' ? false : autoQueued, autoQueued === 'end-watch' ? 'end-watch' : 'asked');
+    if (res && res.work > 0) return;
+  }
+  const { ownTab } = await session.get({ ownTab: null });
+  const ours = !!(sender && sender.tab && sender.tab.id === ownTab);
+  log('info', `auto-save run finished${compressing ? ': what it saved is made smaller now' : ours ? '; closing the background tab' : ''}`);
+  if (compressing) return; // compressed() closes our tab
+  if (ours) closeOwnTabLater(3); // its page says "All done" for a moment
+  else await closeOwnTabIfIdle();
+}
+
+// What the last run saved is as small as it gets: our tab can close (unless
+// a new run is going in it: closeOwnTab looks).
+export async function compressed(sender) {
+  await noteCompressing(null);
+  const { ownTab } = await session.get({ ownTab: null });
+  if (sender && sender.tab && sender.tab.id === ownTab) closeOwnTabLater(3); // its page says "All done" for a moment
+  else await closeOwnTabIfIdle();
+}

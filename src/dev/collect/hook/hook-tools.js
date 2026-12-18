@@ -12,7 +12,7 @@
 //   Playback: the parts that aren't muted, and what the video did with them
 //     (jumps, waits, pauses), for the VOD's page (dev/analysis/playback.js).
 //   Live status: what this copy of the hook is doing, when the Dev page asks.
-import { scope } from '../../../hook/base/global-scope.js';
+import { scope } from '../../../common/global-scope.js';
 import { BUILD } from '../../../common/build-id.js';
 import { channel, devHooks, devSink, INSTANCE, IS_PAGE, known, post, realFetch, segments, settings, vodIdsByBase, WHERE } from '../../../hook/base/hook-state.js';
 import { headersOf, logLines, msSince, trace } from '../../../hook/base/hook-log.js';
@@ -22,12 +22,18 @@ import { clearStorageFull } from '../../../hook/saved-audio/saved-parts.js';
 import { jobs, isCurrent } from '../../../hook/recovery/recovery-state.js';
 import { requestStats } from './request-stats.js';
 import { sendResult } from '../../../hook/recovery/ui-updates.js';
-import { aboutUrl, saveBytes, saveLimited, checkLimiterState } from '../../../hook/recovery/sound-sources.js';
+import { aboutUrl, saveBytes, saveLimited, checkLimiterState } from '../../../hook/recovery/request-limits.js';
+import { CHANGES, LONG } from '../../../common/storage-requests.js';
 import { WORK_EVENT } from '../../../common/messages.js';
 import { fileOf } from '../../analysis/signals.js';
 import { crashOf } from '../../analysis/crash.js';
 import { jobParts } from './hook-watch.js';
 import { answerId, answerKind, answerTitle, readAnswer } from '../../analysis/answers.js';
+
+// The Dev page's storage requests: no time limit (they read or test all of
+// it), and noteVodCheck changes the saved list (common/storage-requests.js).
+for (const fn of ['devSoundCheck', 'devBenchmark', 'devHealth', 'devStats', 'devLogQuery']) LONG.add(fn);
+CHANGES.add('noteVodCheck');
 
 scope.__vuDevMark = 'vod-unmuter dev tools';
 

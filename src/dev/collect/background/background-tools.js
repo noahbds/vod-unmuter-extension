@@ -16,7 +16,7 @@ import { badgeHooks, refreshBadge } from '../../../background/run-results.js';
 import { askTwitchTab, relayHooks } from '../../../background/menu-requests.js';
 import { noteWanted, waitLeaveAloneIdle, watchedVods } from '../../../background/leave-alone.js';
 import { waitMuteWatchIdle } from './mute-watch.js';
-import { pickTab, runsThisBuild, send, TWITCH_TABS } from '../../../background/work-tab.js';
+import { pickTab, runsThisBuild, sendToTab, TWITCH_TABS } from '../../../background/work-tab.js';
 import { ACTION_DEV, ACTION_DEVLOG, ACTION_DEVLOG_CLEAR, ACTION_DEVTRACE, VU_STORAGE } from '../../../common/messages.js';
 import { cancelWatchSoon, noteAwake } from './background-watch.js';
 import { cancelAutoExport } from './background-export.js';
@@ -58,7 +58,7 @@ async function isCurrent(tab) {
   if (!(await runsThisBuild(tab))) return false;
   const hello = { vu: VU_STORAGE, action: ACTION_DEV, dev: { act: 'hello' } };
   for (let i = 0; i < 2; i++) {
-    const asked = tab.status === 'loading' ? send(tab.id, hello) : api.tabs.sendMessage(tab.id, hello, { frameId: 0 }).catch(() => null);
+    const asked = tab.status === 'loading' ? sendToTab(tab.id, hello) : api.tabs.sendMessage(tab.id, hello, { frameId: 0 }).catch(() => null);
     const r = await Promise.race([asked, new Promise((ok) => setTimeout(() => ok(null), tab.status === 'loading' ? 4 * HELLO_MS : HELLO_MS))]);
     if (r && r.ok) { current.add(tab.id); return true; }
     if (!r || r.error !== 'unavailable') return false;

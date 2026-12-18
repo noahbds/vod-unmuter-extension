@@ -1,18 +1,27 @@
 // Hook module (page and player worker): see src/hook/hook-core.js.
 
-import { fmtTime, jobName, MAX_PARALLEL, partName, SAMPLE_SIZE, SKIP_REST_AFTER_H, stretches } from '../base/constants.js';
 import { IS_PAGE, saveMode, settings } from '../base/hook-state.js';
 import { log, logGroup, trace, tracing } from '../base/hook-log.js';
 import { ranges } from '../../dev/collect/hook/trace-info.js';
 import { vodInfo } from '../../common/saved-format.js';
 import { flushGone, loadGone } from '../saved-audio/deleted-files.js';
 import { listSaved, loadSavedNums, noteVodCheck, updateVodInfo } from '../saved-audio/saved-parts.js';
-import { allDirs, describeChecks, donorDirs, resolveSegment, saveDirs, setResult, tryAudioFirst } from './sound-sources.js';
+import { describeChecks, resolveSegment, setResult, tryAudioFirst } from './sound-sources.js';
+import { allDirs, donorDirs, saveDirs } from './quality-order.js';
 import { isCurrent, jobs } from './recovery-state.js';
-import { describe, sendResult, sendState, throttledProgress } from './ui-updates.js';
+import { soundSourceOf, sendResult, sendState, throttledProgress } from './ui-updates.js';
 import { dropBehind, maybeSaveAll } from './save-parts.js';
 import { scheduleCompress } from './compress-requests.js';
 import { describeRequests, requestSnapshot } from '../../dev/collect/hook/request-stats.js';
+import { jobName, partName, partStretches } from '../base/log-names.js';
+import { MAX_PARALLEL } from './request-limits.js';
+import { clock } from '../../common/format.js';
+
+const SAMPLE_SIZE = 24;
+// Past this, with nothing found in the sample, the rest isn't checked one
+// by one: past that age, a VOD has all of its sound left or none of it (28 of
+// 28 in the 2026-12-12 log). A part that is played is still checked then.
+const SKIP_REST_AFTER_H = 36;
 
 // Once a VOD is checked, its saved record learns how much of it was muted
 // and could be restored (plus its Twitch id and title when known), so the menu
@@ -138,7 +147,7 @@ export async function recheckSaved(job, segs) {
   await checkSegments(job, list, null, report);
   const restored = list.filter((s) => s.source).length;
   logChecks(job, `${list.length} part(s) lost their saved copy: ${restored} can still be unmuted from Twitch` +
-    (restored < list.length ? ` · not: ${stretches(list.filter((s) => !s.source))}` : '') + ` · checked in ${seconds(started)}`, report);
+    (restored < list.length ? ` · not: ${partStretches(list.filter((s) => !s.source))}` : '') + ` · checked in ${seconds(started)}`, report);
   if (job.finished) { sendResult(job); noteVodTotals(job, true); }
 }
 
@@ -150,7 +159,7 @@ export async function checkMore(job, segs) {
   await checkSegments(job, segs, null, report);
   const restored = segs.filter((s) => s.source).length;
   logChecks(job, `${segs.length} newly muted part(s) (the VOD is still recording): ${restored} can be unmuted` +
-    (restored < segs.length ? ` · not yet: ${stretches(segs.filter((s) => !s.source))}` : '') + ` · checked in ${seconds(started)}`, report);
+    (restored < segs.length ? ` · not yet: ${partStretches(segs.filter((s) => !s.source))}` : '') + ` · checked in ${seconds(started)}`, report);
   sendResult(job);
   noteVodTotals(job, true);
   // Save the new ones too (or right after a save that is running now).
@@ -177,7 +186,7 @@ export async function checkAll(job) {
   if (job.behind && saveMode() === 'unplayed' && !job.auto) await dropBehind(job, []);
   // Parts saved on this computer can be unmuted whatever Twitch still has:
   // count them at once and don't ask Twitch about them. (Playing one still
-  // tries Twitch's original file first, see segment-handler.js.)
+  // tries Twitch's original file first, see segments.js.)
   const savedSegs = job.segs.filter((s) => job.saved.has(s.num));
   for (const s of savedSegs) setResult(s, 'saved');
   job.done += savedSegs.length;
@@ -196,7 +205,7 @@ export async function checkAll(job) {
   for (let i = 0; i < Math.min(SAMPLE_SIZE, n); i++) sample.add(toCheck[Math.floor(((i + 0.5) * n) / Math.min(SAMPLE_SIZE, n))]);
   const order = [...sample].concat(toCheck.filter((s) => !sample.has(s)));
   job.sample = { size: sample.size, done: 0, found: 0 };
-  log('info', `${jobName(job)}: checking ${n} muted parts (${fmtTime(job.segs.reduce((t, s) => t + s.duration, 0))} of a ${fmtTime(job.total)} VOD)` +
+  log('info', `${jobName(job)}: checking ${n} muted parts (${clock(job.segs.reduce((t, s) => t + s.duration, 0))} of a ${clock(job.total)} VOD)` +
     ` · ${savedSegs.length} more saved on this computer (not checked: their saved copy is enough) · ${job.cachedGone} files already known as deleted` +
     ` · first a sample of ${sample.size} spread over the VOD, then the rest in playback order` +
     (job.mp4 ? ' · MP4 VOD (HEVC/AV1)' : '') +
@@ -250,14 +259,14 @@ export async function checkAll(job) {
 export function checkSummary(job, restored, gone, unknown) {
   const muted = job.segs.reduce((n, s) => n + s.duration, 0);
   const from = {};
-  for (const s of job.segs) if (s.source) { const k = describe(s).kind; from[k] = (from[k] || 0) + 1; }
+  for (const s of job.segs) if (s.source) { const k = soundSourceOf(s).kind; from[k] = (from[k] || 0) + 1; }
   const NAMES = { original: 'original files', backup: '"-unmuted" backups', other: 'other qualities', 'other-backup': 'other qualities\' backups', saved: 'saved copies' };
   const sources = Object.entries(from).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${n} from ${NAMES[k]}`).join(', ');
   return `${restored}/${job.segs.length} muted parts can be unmuted` + (sources ? ` (${sources})` : '') +
-    ` · ${fmtTime(muted)} muted in a ${fmtTime(job.total)} VOD` +
-    (gone ? ` · ${gone} stay muted, deleted by Twitch in every quality: ${stretches(job.segs.filter((s) => !s.source && !s.unknown))}` +
+    ` · ${clock(muted)} muted in a ${clock(job.total)} VOD` +
+    (gone ? ` · ${gone} stay muted, deleted by Twitch in every quality: ${partStretches(job.segs.filter((s) => !s.source && !s.unknown))}` +
       (job.skipped ? ` (${job.skipped} of them not checked one by one: nothing left in a sample of ${job.sample.size})` : '') : '') +
-    (unknown ? ` · ${unknown} not checked yet (network or server errors), retried in 30 s: ${stretches(job.segs.filter((s) => !s.source && s.unknown))}` : '') +
+    (unknown ? ` · ${unknown} not checked yet (network or server errors), retried in 30 s: ${partStretches(job.segs.filter((s) => !s.source && s.unknown))}` : '') +
     (job.cachedGone ? ` · ${job.cachedGone} files already known as deleted (no request)` : '');
 }
 
@@ -284,7 +293,7 @@ export function retryUnknown(job, attempt) {
     if (!jobs.includes(job)) return;
     const segs = todo();
     if (!segs.length) return;
-    log('info', `${jobName(job)}: retrying ${segs.length} muted part(s) that couldn't be checked (network or server errors), try ${attempt} of 3: ${stretches(segs)}`);
+    log('info', `${jobName(job)}: retrying ${segs.length} muted part(s) that couldn't be checked (network or server errors), try ${attempt} of 3: ${partStretches(segs)}`);
     const started = Date.now();
     const report = [];
     await checkSegments(job, segs, null, report);

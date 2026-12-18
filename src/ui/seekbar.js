@@ -2,12 +2,15 @@
 // Seek bar recoloring, watched fill and hover details (auto-skipping still-muted
 // stretches: skip-muted.js).
 
-import { cleanVodTitle, clock, currentVodId, findPlayer, h, span, UI_CSS } from './ui-dom.js';
 import { dismissSkipToast, maybeSkipMuted } from './skip-muted.js';
 import { applyUiSettings, settings, ui, UNREACHABLE_AFTER_MS } from './ui-state.js';
 import { explainSource, reasonText, savedCopyLine } from './explanations.js';
 import { highlightCurrentRange, placeBadge, renderBadge, setPanelPinned } from './counter-panel.js';
 import { CHANNEL } from '../common/messages.js';
+import { clock, span } from '../common/format.js';
+import { h } from '../common/dom.js';
+import { UI_CSS } from './ui-styles.js';
+import { cleanVodTitle, currentVodId, findPlayer } from './twitch-page.js';
 
 function renderBars() {
   const state = ui.state;
@@ -129,7 +132,7 @@ export function startUiLoop() {
   const style = h('style', { id: 'vod-unmuter-style' }, UI_CSS);
   (document.head || document.documentElement).append(style);
   ui.badge = h('div', { class: 'vu-ctrl' });
-  // A closed panel isn't kept up to date (panel.js): bring it up to date as it opens.
+  // A closed panel isn't kept up to date (counter-panel.js): bring it up to date as it opens.
   const openPanel = () => { if (ui.panelStale) renderBadge(); };
   ui.badge.addEventListener('mouseenter', openPanel);
   ui.badge.addEventListener('focusin', openPanel);

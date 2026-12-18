@@ -3,11 +3,15 @@
 // What the UI is told about a VOD (counter, seek bar, panel), over the
 // BroadcastChannel.
 
-import { ALL_GONE_AFTER_H, parseVodKey, PLAYING_MS, prettyQuality } from '../base/constants.js';
 import { INSTANCE, post, settings } from '../base/hook-state.js';
 import { aacSupported } from '../base/aac-support.js';
-import { checkedDirs } from './sound-sources.js';
-import { isCurrent } from './recovery-state.js';
+import { isCurrent, PLAYING_MS } from './recovery-state.js';
+import { parseVodKey, prettyQuality } from '../../common/twitch-files.js';
+import { checkedDirs } from './quality-order.js';
+
+// Past this, the sound is often gone (it depends on the channel: README,
+// "How long Twitch keeps the original audio"): a hint for the early verdict.
+const ALL_GONE_AFTER_H = 32;
 
 // Where a segment's audio comes from, for the UI:
 //   kind: 'original'     the original file of the quality being watched
@@ -15,7 +19,7 @@ import { isCurrent } from './recovery-state.js';
 //         'saved'        a copy saved on this computer earlier
 //         'other'        the original file of another quality (audio only)
 //         'other-backup' the "-unmuted" file of another quality (audio only)
-export function describe(seg) {
+export function soundSourceOf(seg) {
   if (seg.source === 'saved') return { kind: 'saved', quality: '' };
   const slash = seg.source.indexOf('/');
   const file = slash < 0 ? seg.source : seg.source.slice(slash + 1);
@@ -63,7 +67,7 @@ export function buildRanges(segs) {
     if (s.removedAfterWatch === 'behind') cur.removedBehind = (cur.removedBehind || 0) + 1;
     else if (s.removedAfterWatch) cur.removedWatched++;
     if (s.source) {
-      const d = describe(s);
+      const d = soundSourceOf(s);
       const k = d.kind + '|' + d.quality;
       if (!cur.sources.has(k)) cur.sources.set(k, Object.assign(d, { segments: 0 }));
       cur.sources.get(k).segments++;

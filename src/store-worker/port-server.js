@@ -2,7 +2,8 @@
 //   request: { id, fn, args }
 //   answer:  { id, result } or { id, error, name }, and for long tasks
 //            { id, progress: [done, total] } meanwhile.
-import { storeApi, WITH_PROGRESS } from './store-requests.js';
+import { storeApi } from './store-requests.js';
+import { WITH_PROGRESS } from '../common/storage-requests.js';
 
 export function serve(port, api = storeApi) {
   port.onmessage = async (ev) => {

@@ -8,7 +8,7 @@
 // Only for what the extension downloads in the background: the player's own
 // requests keep the player's own limits.
 
-import { scope } from './global-scope.js';
+import { scope } from '../../common/global-scope.js';
 import { devHooks, realFetch } from './hook-state.js';
 
 export const stall = { ms: 30000 }; // (an object: the tests shorten it)

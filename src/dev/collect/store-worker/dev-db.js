@@ -21,7 +21,7 @@
 //          cleaned (dev/analysis/answers.js). Apart, so reading lines stays light: a
 //          line of stage 'answer' has the id in data.answer
 
-import { scope } from '../../../hook/base/global-scope.js';
+import { scope } from '../../../common/global-scope.js';
 import { addDays, AGG, emptyStat, fold, foldAll, statKey } from '../../analysis/aggregate.js';
 import { withoutSleep } from '../../analysis/awake.js';
 import { matcher } from '../../analysis/signals.js';

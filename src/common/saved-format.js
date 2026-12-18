@@ -7,8 +7,7 @@
 //   { fmt: 'deflate', type, pts, data, packed }  MPEG-TS audio packets, lossless:
 //                                                only audio that isn't AAC (never
 //                                                seen on Twitch, see hook/recovery/part-packing.js)
-import { parseVodKey } from '../hook/base/constants.js';
-
+import { parseVodKey } from './twitch-files.js';
 export const FORMATS = new Set(['adts', 'aac', 'deflate']);
 export const recBytes = (rec) => rec.data.byteLength;
 // A part's entry in the `parts` store (store-worker/database.js): what compression needs

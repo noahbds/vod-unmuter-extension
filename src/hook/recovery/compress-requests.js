@@ -5,8 +5,7 @@
 // Twitch's player worker: this asks for it, follows its progress for the
 // panel, and logs the result.
 
-import { jobName } from '../base/constants.js';
-import { scope } from '../base/global-scope.js';
+import { scope } from '../../common/global-scope.js';
 import { IS_PAGE, savingOn, settings } from '../base/hook-state.js';
 import { log, trace } from '../base/hook-log.js';
 import { KBPS } from '../../common/aac-config.js';
@@ -16,6 +15,7 @@ import { listSaved, noteStorageFull, updateVodInfo } from '../saved-audio/saved-
 import { jobs } from './recovery-state.js';
 import { scheduleResult } from './ui-updates.js';
 import { maybeSaveAll, noteSaved, storageFullFor } from './save-parts.js';
+import { jobName } from '../base/log-names.js';
 
 export function scheduleCompress(job) {
   clearTimeout(job.compressTimer);
@@ -33,7 +33,7 @@ const targetKbps = () => (aacSupported === false ? 0 : KBPS[settings.saveQuality
 const encoders = () => (IS_PAGE && scope.location.pathname === '/robots.txt' && navigator.hardwareConcurrency >= 4 ? 2 : 1);
 
 // One compression run at a time per VOD. A run is only worth it when parts
-// were saved since the last one (job.savedAdds, save-jobs.js), or the target
+// were saved since the last one (job.savedAdds, save-parts.js), or the target
 // changed (another saved quality): each run reads every saved part of the
 // VOD. Before, every request ran: saving's end and auto-save both asked,
 // so each VOD was read twice, for nothing on "Original".

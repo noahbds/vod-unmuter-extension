@@ -1,6 +1,5 @@
 // Hook module (page and player worker): see src/hook/hook-core.js.
 
-import { AHEAD_MIN_PLAY, jobName } from '../base/constants.js';
 import { channel, devSink, IS_PAGE, mp4Dirs, ORIGIN, post, renditions, RESTRICTED, saveMode, settings, TAB, updateSettings, vodIdsByBase, WHERE } from '../base/hook-state.js';
 import { log, logLines } from '../base/hook-log.js';
 import { aacSupported } from '../base/aac-support.js';
@@ -12,6 +11,8 @@ import { countReasons, scheduleResult, sendResult, sendState } from '../recovery
 import { noteVodTotals, recheckSaved } from '../recovery/check-order.js';
 import { dropBehind, maybeSaveAll } from '../recovery/save-parts.js';
 import { compressJob } from '../recovery/compress-requests.js';
+import { AHEAD_MIN_PLAY } from '../recovery/player-position.js';
+import { jobName } from '../base/log-names.js';
 
 // ------------------------------------------------------------ messages
 let settingsLoaded = false; // the first 'settings' message has arrived

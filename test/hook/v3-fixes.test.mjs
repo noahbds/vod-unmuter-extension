@@ -3,7 +3,8 @@
 // storage worker BroadcastChannel serving.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { donorSources, noteSmallerAnswer, noteSmallerSkip, saveDirs, saveOrder, smallerFirst, smallerOdds, smallerPromising } from '../../src/hook/recovery/sound-sources.js';
+import { donorSources } from '../../src/hook/recovery/sound-sources.js';
+import { noteSmallerAnswer, noteSmallerSkip, saveDirs, saveOrder, smallerFirst, smallerOdds, smallerPromising } from '../../src/hook/recovery/quality-order.js';
 import { channel } from '../../src/hook/base/hook-state.js';
 import { importSaved, readBackupHeader } from '../../src/store-worker/backup-db.js';
 import { serveChannel } from '../../src/store-worker/port-server.js';

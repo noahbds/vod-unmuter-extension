@@ -1,26 +1,31 @@
 // Hook module (page and player worker): see src/hook/hook-core.js.
 //
 // Saving step 1: download the sound of every muted part that can still be
-// unmuted, and store it (compress-jobs.js then makes it smaller).
+// unmuted, and store it (compress-requests.js then makes it smaller).
 
-import { fileLabel, fmtTime, isBehind, isMiss, jobName, notAhead, partName, POSITION_WAIT_MS, prettyQuality, SAVE_PARALLEL, stretches } from '../base/constants.js';
 import { handOff, known, saveMode, savingOn, settings } from '../base/hook-state.js';
 import { log, msSince, trace, tracing } from '../base/hook-log.js';
 import { readBody } from '../base/timed-fetch.js';
 import { describeFrames, describeTsAudio, ranges } from '../../dev/collect/hook/trace-info.js';
 import { extractAudio } from '../../media/transport-stream.js';
-import { concat, packetsToAdts, splitAdts } from '../../media/adts-muxer.js';
 import { KBPS } from '../../common/aac-config.js';
 import { aacSupported } from '../base/aac-support.js';
 import { markMissing } from '../saved-audio/deleted-files.js';
 import { deleteSavedSegments, saveRecord } from '../saved-audio/saved-parts.js';
-import { backupFirst, downloadPatient, expectedBytes, noteFileBytes, noteSmallerAnswer, noteSmallerSkip, renditionExt, saveDirs, saveLimited, saveOrder, SMALLER_TRIES, smallerFirst, smallerOdds, takeRoom, traceBody, urlFor } from './sound-sources.js';
+import { renditionExt, urlFor } from './sound-sources.js';
 import { isCurrent, jobOf, jobs } from './recovery-state.js';
 import { scheduleResult, sendResult } from './ui-updates.js';
 import { noteVodTotals, recheckSaved } from './check-order.js';
 import { mp4Frames, packAdts, packLossless } from './part-packing.js';
+import { endsStretch, fetchNeighbor, startsStretch } from './neighbour-frames.js';
 import { compressJob } from './compress-requests.js';
 import { describeRequests } from '../../dev/collect/hook/request-stats.js';
+import { fileLabel, jobName, partName, partStretches } from '../base/log-names.js';
+import { isBehind, notAhead, POSITION_WAIT_MS } from './player-position.js';
+import { isMiss, prettyQuality } from '../../common/twitch-files.js';
+import { downloadPatient, expectedBytes, noteFileBytes, SAVE_PARALLEL, saveLimited, takeRoom, traceBody } from './request-limits.js';
+import { clock } from '../../common/format.js';
+import { backupFirst, noteSmallerAnswer, noteSmallerSkip, saveDirs, saveOrder, SMALLER_TRIES, smallerFirst, smallerOdds } from './quality-order.js';
 
 // A job's muted part number `num` (or undefined).
 const segOf = (job, num) => (job.byNum && job.byNum.get(num)) || job.segs.find((s) => s.num === num);
@@ -45,7 +50,7 @@ export async function dropBehind(job, watched) {
   // of their saved copy: ask Twitch about them now.
   for (const j of jobs) if (j.vodKey === job.vodKey) recheckSaved(j, drop.map((s) => segOf(j, s.num)).filter(Boolean));
   trace('save', job, `removed ${drop.length} saved cop(ies): watched or behind the furthest position`, { parts: ranges(drop.map((x) => x.num)), behindSec: job.behind || 0 });
-  log('info', `${jobName(job)}: removed the saved copies of ${drop.length} part(s) you watched or skipped (furthest position ${fmtTime(job.behind || 0)}; "Parts ahead of me")`);
+  log('info', `${jobName(job)}: removed the saved copies of ${drop.length} part(s) you watched or skipped (furthest position ${clock(job.behind || 0)}; "Parts ahead of me")`);
   scheduleResult(job);
 }
 
@@ -78,53 +83,6 @@ const serially = (task) => {
 export function storageFullFor(vod) {
   for (const j of jobs) if (j.vodKey === vod) { j.limitReached = true; j.storageFull = true; scheduleResult(j); }
 }
-
-// The parts around a muted stretch play normally (they aren't muted), so
-// they are still on Twitch. Saved with the stretch, so that compressing it
-// later (in the storage worker, without network) joins seamlessly:
-// - lead: the end (last 8 AAC frames, a few KB) of part num-1, with the
-//   stretch's first part (the encoder's priming);
-// - trail: the start (first 3 AAC frames) of part num+1, with the
-//   stretch's last part (AAC frames overlap: the last frame carries the
-//   start of the next part; encoded without it, the part after the stretch
-//   starts with a ~10 ms dropout).
-// null when no quality has it.
-const NEIGHBOR = {
-  lead: { delta: -1, take: (f) => f.slice(-8), what: 'last 8 AAC frames', why: 'the encoder needs the frames before a muted stretch to join it seamlessly when compressing (AAC priming)' },
-  trail: { delta: 1, take: (f) => f.slice(0, 3), what: 'first 3 AAC frames', why: 'the encoder needs the start of the part after a muted stretch to end it seamlessly when compressing (AAC frames overlap)' },
-};
-async function fetchNeighbor(job, num, side, query = '') {
-  const { delta, take, what, why } = NEIGHBOR[side];
-  const other = num + delta;
-  if (other < 0) return null; // the VOD's first part: nothing plays before it
-  if (job.files && other >= job.files) return null; // the VOD's last part (or, still recording, the newest)
-  for (const dir of saveDirs(job)) {
-    try {
-      const ext = await renditionExt(job, dir);
-      const { bytes } = await downloadPatient(saveLimited, job.vodBase + dir + '/' + other + ext + query, undefined, side);
-      if (!bytes) continue;
-      let frames = null;
-      if (ext === '.mp4') {
-        const got = await mp4Frames(job, bytes, dir);
-        frames = got && got.frames;
-      } else {
-        const audio = extractAudio(bytes);
-        frames = audio && splitAdts(packetsToAdts(audio.packets));
-      }
-      if (frames && frames.length) {
-        trace('save', { job, num }, `${side} for part ${num}: ${what} of part ${other} from ${dir}`, { from: dir, part: other, frames: describeFrames(take(frames)), why });
-        return concat(take(frames));
-      }
-      trace('save', { job, num }, `${side} for part ${num}: ${dir} answered but had no AAC frames`, { from: dir, bytes: bytes.length });
-    } catch (e) { trace('save', { job, num }, `${side} for part ${num}: ${dir} failed`, { from: dir, error: e }); /* try the next quality */ }
-  }
-  trace('save', { job, num }, `${side} for part ${num}: no quality had part ${other}, saved without a ${side}`, null);
-  return null;
-}
-// Muted parts next to it (the part before / after isn't muted: it plays from Twitch).
-const mutedPart = (job, num) => (job.byNum && job.byNum.has(num)) || job.segs.some((s) => s.num === num);
-const startsStretch = (job, num) => !mutedPart(job, num - 1);
-const endsStretch = (job, num) => !mutedPart(job, num + 1);
 
 // For the trace: did Twitch still have this part's small audio_only file when
 // a bigger one was downloaded? (What is known: nothing is asked for this.)
@@ -178,7 +136,7 @@ export async function saveFromBytes(seg, bytes, dir, isMp4, timing) {
   });
   if (ev) trace('save', seg, info ? `part ${seg.num} saved: ${ev.storedBytes} B in ${msSince(t0)} ms` : `part ${seg.num} not saved${ev.limitReached ? ': storage limit' : ': already saved or limit reached'}`, Object.assign(ev, { ms: msSince(t0) }));
   if (!info) return;
-  for (const j of jobs) if (j.vodKey === job.vodKey) { j.saved.add(seg.num); j.savedAdds = (j.savedAdds || 0) + 1; } // (savedAdds: compress-jobs.js)
+  for (const j of jobs) if (j.vodKey === job.vodKey) { j.saved.add(seg.num); j.savedAdds = (j.savedAdds || 0) + 1; } // (savedAdds: compress-requests.js)
   noteSaved(job, info);
 }
 
@@ -285,7 +243,7 @@ export async function maybeSaveAll(job) {
   const quiet = job.limitReached;
   if (tracing()) trace('save', job, `saving pass: ${todo.length} part(s)`, { parts: ranges(todo.map((x) => x.num)), mode: ahead ? 'parts ahead of the player' : 'every muted part', positionSec: job.position, qualityOrder: dirs, parallel: saveLimited.limit(), alreadySaved: job.saved.size, savedBytes: job.savedBytes || 0, limitMB: settings.maxStorageMB, quiet });
   if (!quiet) log('info', `${jobName(job)}: saving the sound of ${todo.length} muted part(s)` +
-    (ahead ? ` ahead of you ("Parts ahead of me"${job.position !== undefined ? `, from ${fmtTime(job.position)}` : ''})` : ' ("Every muted part")') +
+    (ahead ? ` ahead of you ("Parts ahead of me"${job.position !== undefined ? `, from ${clock(job.position)}` : ''})` : ' ("Every muted part")') +
     ` · downloading each part from the smallest quality that still has it: smaller ones than the check found are tried while they pay off on this VOD, ${SAVE_PARALLEL} at a time`);
   const saveOne = (seg) => saveLimited(async () => {
     const queueMs = saveLimited.waited;
@@ -348,7 +306,7 @@ export async function maybeSaveAll(job) {
     (Object.keys(smallerHits).length || smallerMisses ? ` · smaller qualities than the check found: ${Object.entries(smallerHits).map(([q, n]) => `${n} from ${q}`).join(', ') || 'none had it'}${smallerMisses ? ` (${smallerMisses} asked and deleted)` : ''}` : '') +
     (passed ? ` · ${passed} skipped: you played past them meanwhile` : '') +
     (job.limitReached ? ` · stopped: ${job.storageFull ? 'no room left in the browser (see the warning)' : `the storage limit (${settings.maxStorageMB} MB) is reached`}` : '') +
-    (failed.length && !job.limitReached ? ` · not saved (no quality could be downloaded): ${stretches(failed)}` : '') +
+    (failed.length && !job.limitReached ? ` · not saved (no quality could be downloaded): ${partStretches(failed)}` : '') +
     (job.saved.size && KBPS[settings.saveQuality] && aacSupported !== false ? ' · compressing comes next' : ''));
   if (settings.dev && !quiet) log('info', `${jobName(job)}: dev: Twitch requests for this VOD so far: ${describeRequests(job.vodBase)}`);
   trace('save', job, `saving pass done: ${added}/${todo.length} in ${((Date.now() - started) / 1000).toFixed(1)} s`, { added, of: todo.length, ms: Date.now() - started, from, downloadedBytes: downloaded, smallerHits, smallerMisses, smallerOdds: smallerOdds.get(job.vodBase), failed: ranges(failed.map((x) => x.num)), passed, limitReached: !!job.limitReached, storageFull: !!job.storageFull, savedParts: job.saved.size, savedBytes: job.savedBytes || 0 });

@@ -9,11 +9,12 @@
 // WATCH_EVERY_MINUTES how much of the VOD is muted (one small request for
 // all of them, no Twitch tab), and new muting starts an auto-save run at once.
 //
-// Kept in each VOD's record (state.js autoState.vods): `live`, `endedAt` and
+// Kept in each VOD's record (background-state.js autoState.vods): `live`, `endedAt` and
 // `mutedSeconds` from the last look, and `watchAskedFor`, the muted seconds
 // a run was started for (so the same muting starts only one).
 import { autoSaveOn, DEFAULTS } from '../common/settings-defaults.js';
-import { GQL_MAX_FIELDS, gql as twitchGql } from '../common/twitch-names.js';
+import { minutes } from '../common/format.js';
+import { GQL_MAX_FIELDS, gqlJson } from '../common/twitch-names.js';
 import { api, log, updateState } from './background-state.js';
 import { coveredSeconds, isLagging, mutedSecondsOf } from './channel-vods.js';
 
@@ -33,7 +34,6 @@ const emit = (e) => { for (const fn of watchListeners) try { fn(e); } catch (err
 // (Not those auto-save leaves alone: leave-alone.js.)
 const watched = (rec, now) => !rec.skip && ((rec.live && !rec.done) || (rec.endedAt && now - rec.endedAt < WATCH_HOURS * 36e5));
 const name = (rec, id) => `${rec.channel || 'a channel'}'s VOD ${id}`;
-const minutes = (ms) => `${Math.max(0, Math.round(ms / 6e4))} min`;
 
 let ticking = null;
 // One look. `requestCheck()` starts an auto-save run (background.js check)
@@ -50,7 +50,7 @@ async function tick(requestCheck) {
   const { autoState } = await api.storage.local.get({ autoState: null });
   const ids = Object.entries((autoState && autoState.vods) || {}).filter(([, rec]) => watched(rec, now)).map(([id]) => id);
   if (!ids.length) return;
-  const answers = await ask(ids);
+  const answers = await askTwitchAboutVods(ids);
   if (!answers.size) return;
 
   const wanted = [];
@@ -91,7 +91,7 @@ async function tick(requestCheck) {
       for (const w of wanted) {
         const rec = state.vods[w.vodId];
         if (!rec) continue;
-        const taken = w.mutedSec === null || rec.runMutedSeconds >= w.mutedSec; // twitch-vods.js
+        const taken = w.mutedSec === null || rec.runMutedSeconds >= w.mutedSec; // channel-vods.js
         rec.watchLeftOut = taken ? 0 : (rec.watchLeftOut || 0) + 1;
         if (!taken && rec.watchLeftOut < MAX_LEFT_OUT) continue;
         rec.watchLeftOut = 0;
@@ -103,18 +103,13 @@ async function tick(requestCheck) {
 }
 
 // Twitch's API, for these VODs: Map id -> video (null: not found).
-async function ask(ids) {
+async function askTwitchAboutVods(ids) {
   const out = new Map();
   for (let start = 0; start < ids.length; start += GQL_MAX_FIELDS) {
     const batch = ids.slice(start, start + GQL_MAX_FIELDS);
     const fields = batch.map((id, i) => `v${i}: video(id: ${JSON.stringify(String(id))}) { id status createdAt lengthSeconds muteInfo { mutedSegmentConnection { nodes { duration } } } }`).join('\n');
     try {
-      const res = await twitchGql(`query {\n${fields}\n}`);
-      if (!res.ok) {
-        const why = await res.json().then((j) => (j && (j.message || (j.errors && j.errors[0] && j.errors[0].message))) || '', () => '');
-        throw new Error('Twitch answered ' + res.status + (why ? ` (${why})` : ''));
-      }
-      const data = (await res.json()).data || {};
+      const data = (await gqlJson(`query {\n${fields}\n}`)).data || {};
       batch.forEach((id, i) => out.set(id, data['v' + i] || null));
     } catch (e) {
       log('info', `auto-save: couldn't ask Twitch about ${batch.length} recent VOD(s): ${(e && e.message) || e} (asked again in ${WATCH_EVERY_MINUTES} min)`);

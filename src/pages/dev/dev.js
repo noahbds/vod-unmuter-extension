@@ -14,7 +14,7 @@
 //   dev-channel.js / dev-rundiff.js / dev-vod-more.js / dev-space.js   one channel, two runs, the rest of a VOD's page and of Storage
 //   dev-export.js / dev-import.js   everything as a ZIP, and back
 // What counts as a problem: src/dev/analysis/findings.js, the same on both.
-import { $, api, ask } from '../page-parts/background-request.js';
+import { $, api, askBackground as askMenu } from '../page-parts/background-request.js';
 import { askBackground, devAsk, fromParts, loadLive, readPage, setStats } from './data/data.js';
 import { allTraces } from './data/gather.js';
 import { exportBox, exportFacts, timeInput, timeOf } from './data/exportbox.js';
@@ -302,7 +302,7 @@ $('refresh').addEventListener('click', () => load());
 $('clear').addEventListener('click', async () => {
   if (!await confirmBox({ title: 'Clear the logs?', text: 'This empties the log, the traces, Twitch\'s answers, the auto-save run history, the mute watch\'s timelines and what the tools found. Saved audio, the VODs\' check history, and what the graphs over weeks are made of stay.', button: 'Clear logs' })) return;
   await api.storage.local.set({ devBgLog: [], devAnswers: [], devRuns: [], devMuteWatch: {}, devSelections: [], devAlerts: {}, devLife: null, devSnapshots: [], devLastExport: null, devKnown: {}, devRecord: 0 });
-  const r = await ask(ACTION_DEVLOG_CLEAR, null, true);
+  const r = await askMenu(ACTION_DEVLOG_CLEAR, null, true);
   await load();
   if (!r || r.error) { $('pageError').hidden = false; $('pageError').textContent = 'Only the background\'s part was emptied: the Twitch tab didn\'t answer.'; }
 });

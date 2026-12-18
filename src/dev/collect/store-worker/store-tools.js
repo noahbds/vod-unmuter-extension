@@ -1,9 +1,10 @@
 // Storage worker, dev version only: the release build replaces it with an
 // empty one (build.mjs), so nothing may import a name from here. Adds the
 // dev log (dev/collect/store-worker/dev-db.js) and the Dev page's tools to what the page can ask.
-import { scope } from '../../../hook/base/global-scope.js';
+import { scope } from '../../../common/global-scope.js';
 import { CHANNEL } from '../../../common/messages.js';
-import { storeApi, WITH_PROGRESS } from '../../../store-worker/store-requests.js';
+import { storeApi } from '../../../store-worker/store-requests.js';
+import { WITH_PROGRESS } from '../../../common/storage-requests.js';
 import * as devDb from './dev-db.js';
 import { audioRange, idb } from '../../../store-worker/database.js';
 import { invalidateSavedTotal, listSaved, loadRecord, loadSavedNums, savedChanged } from '../../../store-worker/saved-db.js';

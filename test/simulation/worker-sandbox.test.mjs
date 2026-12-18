@@ -9,8 +9,9 @@ import { sandboxCheck } from '../../tools/verify-bundles.mjs';
 import { createFakeIndexedDB, FakeKeyRange } from '../helpers/fake-idb.mjs';
 import { segment } from '../helpers/ts.mjs';
 import { extractAudio, spliceAudio } from '../../src/media/transport-stream.js';
-import { extractMp4Audio, spliceMp4Audio } from '../../src/media/fragmented-mp4.js';
 import { bytes, initFile, join as joinMp4, pair } from '../helpers/mp4.mjs';
+import { extractMp4Audio } from '../../src/media/mp4-read.js';
+import { spliceMp4Audio } from '../../src/media/mp4-write.js';
 
 const VOD = 'https://d1m7jfoe9zdc1j.cloudfront.net/abc123_some_chan_555_1700000000/';
 const MASTER = 'https://usher.ttvnw.net/vod/555.m3u8?sig=x&token=y';
@@ -70,7 +71,7 @@ const { page, worker, workerCode } = run;
 test('the built file is a plain script, with every module in it', () => {
   assert.doesNotThrow(() => new vm.Script(code));
   assert.ok(!/^\s*(import|export)\b/m.test(code), 'no import/export left');
-  for (const m of ['hook/base/constants.js', 'media/transport-stream.js', 'hook/page-only/backup-relay.js', 'hook/page-only/worker-injection.js', 'hook/page-only/page-bridge.js']) {
+  for (const m of ['hook/base/log-names.js', 'media/transport-stream.js', 'hook/page-only/backup-relay.js', 'hook/page-only/worker-injection.js', 'hook/page-only/page-bridge.js']) {
     assert.ok(inputs.page.includes(`src/${m}`), m);
   }
   assert.ok(!inputs.worker.some((f) => f.startsWith('src/hook/page-only/') || f.startsWith('src/ui/')), 'the worker bundle has no page-only module');

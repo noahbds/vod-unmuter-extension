@@ -34,7 +34,7 @@ import { startPageBridge } from './page-only/page-bridge.js';
 import { startStoreRelay } from './page-only/store-relay.js';
 import '../dev/collect/page/page-tools.js'; // dev version only: empty in the release build (build.mjs)
 
-// The player worker's copy (worker-entry.js, built by build.mjs), with this
+// The player worker's copy (hook-worker.js, built by build.mjs), with this
 // tab's id in front.
 hookPlayerWorkers('self.__vodUnmuterTab = ' + JSON.stringify(globalThis.__vodUnmuterTab) + ';\n' + __VU_WORKER_HOOK__);
 startStoreRelay();

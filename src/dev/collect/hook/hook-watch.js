@@ -6,12 +6,12 @@
 //   stuck jobs   a check or a save that stopped moving
 //   messages     requests to the storage worker: no answer, late, an error
 //   conflicts    another extension that also replaces `fetch` or `Worker`
-import { scope } from '../../../hook/base/global-scope.js';
+import { scope } from '../../../common/global-scope.js';
 import { IS_PAGE, realFetch, settings, WHERE } from '../../../hook/base/hook-state.js';
 import { trace } from '../../../hook/base/hook-log.js';
 import { storeWatch } from '../../../hook/saved-audio/store-client.js';
 import { isCurrent, jobs } from '../../../hook/recovery/recovery-state.js';
-import { checkLimiterState, saveBytes, saveLimited } from '../../../hook/recovery/sound-sources.js';
+import { checkLimiterState, saveBytes, saveLimited } from '../../../hook/recovery/request-limits.js';
 import { STALL_MS } from '../../analysis/stall.js';
 
 const on = () => settings.dev;

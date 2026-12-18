@@ -1,6 +1,6 @@
 // Background: which VODs of the auto-save channels may still have originals
 // to save (Twitch's API).
-import { GQL_MAX_FIELDS, gql as twitchGql } from '../common/twitch-names.js';
+import { GQL_MAX_FIELDS, gqlJson } from '../common/twitch-names.js';
 import { leaveAlone } from './leave-alone.js';
 import { devSelection, devTrace, hoursAgo, log } from './background-state.js';
 
@@ -8,19 +8,19 @@ import { devSelection, devTrace, hoursAgo, log } from './background-state.js';
 // so, but on some channels keeps their "-unmuted" backups for weeks (README,
 // "How long Twitch keeps the original audio"). So VODs up to a week
 // old are checked once (a VOD with nothing left costs a sample of 24 parts:
-// scan-scheduler.js), at most LATE_PER_RUN of them per run (the others wait
+// check-order.js), at most LATE_PER_RUN of them per run (the others wait
 // for later runs), so a first run doesn't check dozens at once. The menu's
 // "Check now" button (`force` 'all') takes them all.
 const WINDOW_HOURS = 7 * 24;
 const LATE_AFTER_HOURS = 36;
 const LATE_PER_RUN = 2;
 const RETRY_MINUTES = 15;     // don't redo a VOD more often than this
-// A stream still live: Twitch mutes it only after it ends (end-watch.js
+// A stream still live: Twitch mutes it only after it ends (stream-end-watch.js
 // then starts a run within minutes), so every 2 hours is enough. Checking
 // every run would open the Twitch tab every 20 minutes whenever one of the
 // channels is live, which with "Channels I follow" is nearly always.
 const LIVE_EVERY_MINUTES = 120;
-export const MUTE_LATE_HOURS = 12; // Twitch can still mute parts this long after a stream (results.js too)
+export const MUTE_LATE_HOURS = 12; // Twitch can still mute parts this long after a stream (run-results.js too)
 // Twitch's API can say parts are muted before the VOD's playlist shows them
 // (all of them, or the latest ones). Such a VOD is checked again at each look of the end
 // watch, this many times, then every hour. `rec.lagChecks` counts them.
@@ -82,12 +82,6 @@ function saveFirst(a, b) {
   return (RECENT_FIRST[a.lasting] ?? 1) - (RECENT_FIRST[b.lasting] ?? 1) || b.endedAt - a.endedAt;
 }
 
-async function gql(query) {
-  const r = await twitchGql(query);
-  if (!r.ok) throw new Error('Twitch answered ' + r.status);
-  return r.json();
-}
-
 
 // VODs of the auto-save channels that may still have originals to save.
 // `saved` (vodId -> { segments, restorable, checkedAt }, from the extension's
@@ -114,7 +108,7 @@ export async function findWork(channels, state, force, saved = new Map(), runId 
         `c${idx}: user(login: ${JSON.stringify(login)}) { displayName videos(first: 5, type: ARCHIVE, sort: TIME) { edges { node { id title createdAt lengthSeconds status muteInfo { mutedSegmentConnection { nodes { duration } } } } } } }`
       ).join('\n');
       const tg = Date.now();
-      const r = await gql(`query {\n${fields}\n}`);
+      const r = await gqlJson(`query {\n${fields}\n}`);
       data = r && r.data;
       devTrace('auto-save', `GQL: last 5 archives of ${batch.length} channel(s) in ${Date.now() - tg} ms`, { channels: batch, ms: Date.now() - tg, errors: r && r.errors ? r.errors.map((e) => e.message) : undefined });
     } catch (e) {
@@ -192,7 +186,7 @@ export async function findWork(channels, state, force, saved = new Map(), runId 
     if (c.late && force !== 'all' && lateTaken >= LATE_PER_RUN) { c.note(`${c.what}: older than ${LATE_AFTER_HOURS} h, checked in a later run (${LATE_PER_RUN} such VODs per run)`); continue; }
     if (c.late) lateTaken++;
     c.note(`${c.what}: to save${c.late ? ' (older VOD: Twitch may have kept "-unmuted" backups)' : c.lasting === 'short' || c.lasting === 'none' ? ' (first: this channel\'s sound goes fast)' : ''}`);
-    c.rec.runMutedSeconds = c.mutedSeconds; // what this run is sent for (results.js)
+    c.rec.runMutedSeconds = c.mutedSeconds; // what this run is sent for (run-results.js)
     work.push(c.id);
   }
   for (const { ch, notes } of looked) {

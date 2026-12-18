@@ -9,7 +9,7 @@
 //     snapshots (the State tab at a serious problem), lastExport (the problems it had),
 //     answerTexts(ids) -> { id: text },
 //     query(filter) -> { lines (newest first), more, error } }
-import { api, ask as askMenu } from '../../page-parts/background-request.js';
+import { api, askBackground as askMenu } from '../../page-parts/background-request.js';
 import { matcher } from '../../../dev/analysis/signals.js';
 import { markSleep } from '../../../dev/analysis/awake.js';
 import { sleepsOf } from '../../../dev/analysis/findings.js';

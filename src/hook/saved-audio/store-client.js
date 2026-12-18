@@ -10,10 +10,10 @@
 // `undefined` and callers fall back as if nothing were saved.
 import { IS_PAGE, TAB, INSTANCE } from '../base/hook-state.js';
 import { log } from '../base/hook-log.js';
+import { CHANGES, LONG } from '../../common/storage-requests.js';
 
 const WAIT_MS = 6000;        // longest wait for the host to be connected
 const TIMEOUT_MS = 20000;    // a request nobody answered (frame removed, page gone)
-const LONG = new Set(['exportSaved', 'importSaved', 'readBackupHeader', 'compressVod', 'compressVods', 'devSoundCheck', 'devBenchmark', 'devHealth', 'devStats', 'devLogQuery']); // big files, compression: no time limit
 
 export const STORE_CHANNEL = 'vod-unmuter-store:' + TAB;
 
@@ -103,11 +103,8 @@ function dispatch(q) {
   send({ id, fn: q.fn, args: q.args });
 }
 
-// Page: calls that change saved audio (the page's own, and the player
-// workers' that hook/page-only/store-relay.js passes on), so the extension's copy of
-// the saved list (the menu's) can be refreshed.
-const CHANGES = new Set(['putRecord', 'deleteSavedSegments', 'deleteSavedVods', 'updateVodInfo', 'noteVodCheck', 'expireSaved', 'makeRoom', 'saveRecord',
-  'addRecords', 'importSaved', 'compressVod', 'compressVods']);
+// Page: told of the calls that change saved audio (the page's own, and the
+// player workers' that hook/page-only/store-relay.js passes on).
 let onChange = null;
 export function onSavedChange(fn) { onChange = fn; }
 

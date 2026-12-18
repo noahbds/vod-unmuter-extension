@@ -5,7 +5,7 @@
 //
 // Long ones answer at once with an id; their progress and result are kept in
 // the dev log's database (`tools`), which any Twitch tab can read.
-import { scope } from '../../../hook/base/global-scope.js';
+import { scope } from '../../../common/global-scope.js';
 import { channel, settings } from '../../../hook/base/hook-state.js';
 import { timedFetch, readBody } from '../../../hook/base/timed-fetch.js';
 import { log, trace } from '../../../hook/base/hook-log.js';

@@ -8,7 +8,7 @@
 // safety net for that.) Being a worker, compression to AAC (compress-db.js)
 // never slows the page or Twitch's video player down.
 //
-// The page hands it one end of a MessageChannel; serve.js answers on it.
+// The page hands it one end of a MessageChannel; port-server.js answers on it.
 import { serve, serveChannel } from './port-server.js';
 import '../dev/collect/store-worker/store-tools.js'; // dev version only: empty in the release build (build.mjs)
 

@@ -18,7 +18,7 @@ import {
 const api = globalThis.browser || globalThis.chrome;
 
 let isDev = false, autoSaves = false;
-async function send() {
+async function sendSettings() {
   let settings = DEFAULTS;
   try { settings = await api.storage.sync.get(DEFAULTS); } catch (e) { /* use defaults */ }
   autoSaves = autoSaveOn(settings);
@@ -98,14 +98,14 @@ window.addEventListener('message', (ev) => {
   const d = ev.data;
   if (d.type === PAGE_WATCHED && autoSaves) vodNews({ vodId: d.vodId, played: [Number(d.from), Number(d.to)] });
   if (d.type === PAGE_DELETED) vodNews(d.undo ? { vodId: d.vodId, wanted: true } : { vodId: d.vodId, deleted: true });
-  if (d.type === PAGE_GET_SETTINGS) send();
+  if (d.type === PAGE_GET_SETTINGS) sendSettings();
   if (d.type === PAGE_ADD_AUTO_CHANNEL && typeof d.login === 'string') addAutoChannel(d.login.toLowerCase());
   if (d.type === PAGE_APPLY_BACKUP_SETTINGS && window === window.top) applyBackupSettings(d.settings, d.autoChannels);
   if (d.type === PAGE_DEV_ALERT && window === window.top) noteDevAlerts(d.alerts);
   if (d.type === PAGE_SAVED_LIST && window === window.top) cacheSavedList(d);
 });
-api.storage.onChanged.addListener((changes, area) => { if (area === 'sync' || changes.followedChannels || changes.devInstall || changes.devFaults) send(); });
-send();
+api.storage.onChanged.addListener((changes, area) => { if (area === 'sync' || changes.followedChannels || changes.devInstall || changes.devFaults) sendSettings(); });
+sendSettings();
 
 // Ask the page (MAIN world) something and wait for its answer.
 function askPage(request, timeoutMs) {
@@ -176,7 +176,7 @@ function onExtensionMessage(msg, sender, sendResponse) {
       await Promise.all(Array.from({ length: Math.min(AUTOSAVE_AT_ONCE, ids.length) }, worker));
       // Everything is saved: the next run may start now, while this one's
       // parts are made smaller (that has no deadline, saving does). Our own
-      // tab stays open until it's done (tabs.js).
+      // tab stays open until it's done (background/work-tab.js).
       autoBusy = false;
       compressing++; // (before the message: an earlier run's end must not close the tab)
       try { await api.runtime.sendMessage({ vu: VU_AUTOSAVE_FINISHED, compressing: true, run: msg.run }); } catch (e) { /* ignore */ }

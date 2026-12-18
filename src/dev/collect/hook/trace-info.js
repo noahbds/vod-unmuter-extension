@@ -6,7 +6,7 @@
 
 import { adtsInfo, packetsToAdts, splitAdts } from '../../../media/adts-muxer.js';
 import { scanTs } from '../../../media/transport-stream.js';
-import { readMp4Init } from '../../../media/fragmented-mp4.js';
+import { readMp4Init } from '../../../media/mp4-read.js';
 
 const STREAM_TYPES = { 0x0f: 'AAC in ADTS (0x0f)', 0x11: 'AAC in LATM (0x11)' };
 const AOT = { 1: 'AAC Main', 2: 'AAC-LC', 3: 'AAC SSR', 4: 'AAC LTP' };

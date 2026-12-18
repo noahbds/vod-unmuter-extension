@@ -12,7 +12,7 @@
 // token: the latest headers Twitch's own requests carried are kept (in
 // memory, never stored) and reused then.
 
-import { scope } from '../base/global-scope.js';
+import { scope } from '../../common/global-scope.js';
 import { devHooks, IS_PAGE, realFetch } from '../base/hook-state.js';
 import { log } from '../base/hook-log.js';
 import { CLIENT_ID } from '../../common/twitch-names.js';

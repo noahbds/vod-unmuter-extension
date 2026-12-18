@@ -11,10 +11,13 @@ setupHookEnv({
   fetch: async (url) => { requests.push(url); return new Response('', { status: answers.get(url) || 404 }); },
 });
 const rs = { ...await import(src('hook/recovery/recovery-state.js')), ...await import(src('hook/recovery/ui-updates.js')) };
-const probe = await import(src('hook/recovery/sound-sources.js'));
+const probe = { ...(await import(src('hook/recovery/request-limits.js'))), ...(await import(src('hook/recovery/quality-order.js'))), ...(await import(src('hook/recovery/sound-sources.js'))) };
 const gone = await import(src('hook/saved-audio/deleted-files.js'));
 const { shortUrl, describeArg, logLines, log, logGroup } = await import(src('hook/base/hook-log.js'));
-const { jobName, prettyQuality, isBehind, notAhead, fmtTime, partName, fileLabel, stretches } = await import(src('hook/base/constants.js'));
+const { jobName, partName, fileLabel, partStretches } = await import(src('hook/base/log-names.js'));
+const { isBehind, notAhead } = await import(src('hook/recovery/player-position.js'));
+const { prettyQuality } = await import(src('common/twitch-files.js'));
+const { clock } = await import(src('common/format.js'));
 const scan = await import(src('hook/recovery/check-order.js'));
 const state = await import(src('hook/base/hook-state.js'));
 
@@ -35,9 +38,9 @@ test('the player worker copy knows where it runs', () => {
   assert.equal(state.TAB, 'testtab1');
 });
 
-test('describe says where a segment\'s sound comes from', () => {
+test('soundSourceOf says where a segment\'s sound comes from', () => {
   const job = makeJob('chunked');
-  const d = (source) => rs.describe({ job, source });
+  const d = (source) => rs.soundSourceOf({ job, source });
   assert.deepEqual(d('.ts'), { kind: 'original', quality: 'Source' });
   assert.deepEqual(d('-unmuted.ts'), { kind: 'backup', quality: 'Source' });
   assert.deepEqual(d('saved'), { kind: 'saved', quality: '' });
@@ -388,9 +391,9 @@ test('updateSettings merges and returns the previous settings', () => {
 });
 
 test('log names: times, parts and files', () => {
-  assert.equal(fmtTime(0), '0:00');
-  assert.equal(fmtTime(2420), '40:20');
-  assert.equal(fmtTime(29600), '8:13:20');
+  assert.equal(clock(0), '0:00');
+  assert.equal(clock(2420), '40:20');
+  assert.equal(clock(29600), '8:13:20');
   const job = makeJob('chunked');
   const s = seg(job, 242, { start: 2420, duration: 10 });
   assert.equal(partName(s), 'part 242 (40:20–40:30)');
@@ -453,11 +456,11 @@ test('per-part lines: neighbours with the same answers share a line, in VOD orde
   ]);
 });
 
-test('stretches lists where parts are in the VOD', () => {
+test('partStretches lists where parts are in the VOD', () => {
   const job = makeJob();
   const parts = [0, 1, 2, 5, 9].map((n) => seg(job, n, { start: n * 10, duration: 10 }));
-  assert.equal(stretches(parts), '0:00–0:30 (3 parts), 0:50–1:00 (1 part), 1:30–1:40 (1 part)');
-  assert.equal(stretches(parts, 1), '0:00–0:30 (3 parts) and 2 more stretches');
+  assert.equal(partStretches(parts), '0:00–0:30 (3 parts), 0:50–1:00 (1 part), 1:30–1:40 (1 part)');
+  assert.equal(partStretches(parts, 1), '0:00–0:30 (3 parts) and 2 more stretches');
 });
 
 test('the console gets a styled badge, the text as %s (a "%" stays), and objects as they are', () => {

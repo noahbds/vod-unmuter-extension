@@ -12,7 +12,7 @@ const { addDays, foldAll, segsOf } = await import(src('dev/analysis/aggregate.js
 const { stallsIn, STALL_MS } = await import(src('dev/analysis/stall.js'));
 const { raceOf, survival, median } = await import(src('dev/analysis/race.js'));
 const P = await import(src('dev/analysis/perf.js'));
-const { makeLimiter } = await import(src('hook/recovery/sound-sources.js'));
+const { makeLimiter } = await import(src('hook/recovery/request-limits.js'));
 const { compressAt } = await import(src('store-worker/compress-db.js'));
 
 const M = 6e4, H = 36e5, T0 = Date.UTC(2026, 11, 13, 19);

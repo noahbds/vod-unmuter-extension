@@ -1,16 +1,15 @@
 // Hook module (page and player worker): see src/hook/hook-core.js.
 
-import { scope } from '../base/global-scope.js';
-import { fileLabel, isMiss, jobName, notAhead, partName, prettyQuality, requestFor, SUFFIXES } from '../base/constants.js';
+import { scope } from '../../common/global-scope.js';
 import { known, realFetch, saveMode, savingOn, segments } from '../base/hook-state.js';
 import { describeArg, headersOf, log, trace, tracing } from '../base/hook-log.js';
 import { describeInit, describeMp4Audio, describeTs, describeTsAudio } from '../../dev/collect/hook/trace-info.js';
 import { extractAudio, spliceAudio } from '../../media/transport-stream.js';
 import { adtsInfo, muxAdts, packetsToAdts, splitAdts } from '../../media/adts-muxer.js';
-import { adtsToMp4Audio, extractMp4Audio, spliceMp4Audio } from '../../media/fragmented-mp4.js';
 import { markMissing } from '../saved-audio/deleted-files.js';
 import { loadRecord, loadSaved, recordToFrames } from '../saved-audio/saved-parts.js';
-import { aboutUrl, donorSources, donorUrlFor, loadInit, probe } from '../recovery/sound-sources.js';
+import { donorSources, donorUrlFor, loadInit } from '../recovery/sound-sources.js';
+import { aboutUrl, probe } from '../recovery/request-limits.js';
 import { jobOf, jobs, noteActivity } from '../recovery/recovery-state.js';
 import { scheduleResult } from '../recovery/ui-updates.js';
 import { retryUnknown } from '../recovery/check-order.js';
@@ -18,6 +17,15 @@ import { bodySize, countRequest } from '../../dev/collect/hook/request-stats.js'
 import { saveFromBytes } from '../recovery/save-parts.js';
 import { mp4Frames } from '../recovery/part-packing.js';
 import { handleOther } from './playlists.js';
+import { fileLabel, jobName, partName } from '../base/log-names.js';
+import { notAhead } from '../recovery/player-position.js';
+import { isMiss, prettyQuality, SUFFIXES } from '../../common/twitch-files.js';
+import { extractMp4Audio } from '../../media/mp4-read.js';
+import { spliceMp4Audio } from '../../media/mp4-write.js';
+import { adtsToMp4Audio } from '../../media/mp4-adts.js';
+
+const requestFor = (url, input) =>
+  (typeof input === 'string' || input instanceof URL || !input) ? url : new Request(url, input);
 
 // ------------------------------------------------------------ segments
 const segmentResponse = (body, type = 'video/mp2t') =>

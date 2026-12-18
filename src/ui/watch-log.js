@@ -3,8 +3,7 @@
 // (background/leave-alone.js): auto-save leaves alone a VOD watched whole.
 // For every VOD, with muted parts or not: Twitch often mutes it later.
 import { PAGE_WATCHED, postToBridge } from '../common/messages.js';
-import { currentVodId } from './ui-dom.js';
-
+import { currentVodId } from './twitch-page.js';
 const EVERY_MS = 1000, TELL_SECONDS = 30; // (a stretch is told at least this often)
 let vodId = null, from = null, to = null, lookedAt = 0;
 

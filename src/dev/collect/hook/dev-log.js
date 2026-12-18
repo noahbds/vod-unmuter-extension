@@ -7,7 +7,7 @@
 // dropped and nothing more is held. No timer runs while waiting.
 
 import { BUILD } from '../../../common/build-id.js';
-import { scope } from '../../../hook/base/global-scope.js';
+import { scope } from '../../../common/global-scope.js';
 import { devSink, settings } from '../../../hook/base/hook-state.js';
 import { callStore } from '../../../hook/saved-audio/store-client.js';
 

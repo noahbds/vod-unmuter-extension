@@ -1,11 +1,11 @@
 // Hook module (page and player worker): see src/hook/hook-core.js.
 
-import { scope } from './global-scope.js';
-import { CHANNEL } from './constants.js';
+import { scope } from '../../common/global-scope.js';
 import { defaultSettings } from '../../common/settings-defaults.js';
+import { CHANNEL } from '../../common/messages.js';
 
 // State shared by every part of the hook, one copy per hook instance (the
-// page, and each player worker). `scope` (hook/base/global-scope.js) is
+// page, and each player worker). `scope` (common/global-scope.js) is
 // `self` in the player worker, `window` in the page.
 
 export const IS_PAGE = typeof scope.document !== 'undefined'; // vs. the player worker
@@ -48,7 +48,7 @@ export const post = (msg) => { try { channel && channel.postMessage(Object.assig
 
 export const known = new Map();       // file URL -> true (exists) / false (gone)
 // Saving can take a file the check found, download included (set by
-// save-jobs.js, used by probeOnce in probe-resolver.js; kept here because
+// save-parts.js, used by probeOnce in request-limits.js; kept here because
 // those two modules import each other).
 export const handOff = { take: null };
 // Dev version: every log line also goes to the persistent log (set by

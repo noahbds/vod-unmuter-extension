@@ -1,10 +1,10 @@
 // Background: the popup's requests about saved audio (list, delete, pin,
 // compress, diagnostic report). Saved audio lives in twitch.tv's storage, so
-// they go to a Twitch tab (tabs.js): an open one, or (`open`) our own, closed
+// they go to a Twitch tab (work-tab.js): an open one, or (`open`) our own, closed
 // a minute after the last request. (Just looking needs none: the popup shows
 // the extension's copy of the list first, see src/pages/menu/saved-audio-tab.js.)
 import { noteDeleted } from './leave-alone.js';
-import { menuUsedOwnTab, pickTab, send } from './work-tab.js';
+import { menuUsedOwnTab, pickTab, sendToTab } from './work-tab.js';
 import { ACTION_DELETE, ACTION_LIST, VU_STORAGE } from '../common/messages.js';
 
 // Dev version (src/dev/collect/background/background-tools.js): the Dev page's requests need a
@@ -22,10 +22,10 @@ export async function askTwitchTab(request, open) {
   // (leave-alone.js). Their Twitch ids come from the list.
   let deletedIds = [];
   if (request.action === ACTION_DELETE && Array.isArray(request.vodKeys) && request.vodKeys.length) {
-    const before = await send(tabId, { vu: VU_STORAGE, action: ACTION_LIST });
+    const before = await sendToTab(tabId, { vu: VU_STORAGE, action: ACTION_LIST });
     deletedIds = ((before && before.vods) || []).filter((v) => request.vodKeys.includes(v.vod) && v.vodId).map((v) => String(v.vodId));
   }
-  const reply = await send(tabId, Object.assign({ vu: VU_STORAGE }, request));
+  const reply = await sendToTab(tabId, Object.assign({ vu: VU_STORAGE }, request));
   if (deletedIds.length && reply && !reply.error) await noteDeleted(deletedIds);
   if (picked.opened && !request.quiet) await menuUsedOwnTab(); // (quiet: the Dev page's live view doesn't keep our tab open)
   return reply || { error: 'the Twitch tab did not answer' };

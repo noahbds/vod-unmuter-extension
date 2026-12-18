@@ -1,4 +1,4 @@
-// Shared by the page UI (src/ui/) and the popup. DOM and number formatting.
+// Library: the page UI (src/ui/) and the extension's pages. Building DOM elements.
 
 // h('a', { href, class, onclick }, ...children): an element. Attributes that
 // are null, undefined or false are left out; so are such children.
@@ -17,5 +17,3 @@ export function h(tag, attrs, ...children) {
   }
   return el;
 }
-
-export const mb = (bytes) => `${(bytes / 1e6).toFixed(bytes < 1e7 ? 1 : 0)} MB`;

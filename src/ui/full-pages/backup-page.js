@@ -1,9 +1,11 @@
 // UI module (page MAIN world): see src/ui/ui.js.
 // Full-page backup & restore UI at https://www.twitch.tv/robots.txt#vod-unmuter-backup.
 
-import { h, isOwnPage, mb } from '../ui-dom.js';
 import { settings } from '../ui-state.js';
 import { PAGE_APPLY_BACKUP_SETTINGS, postToBridge } from '../../common/messages.js';
+import { mb } from '../../common/format.js';
+import { h } from '../../common/dom.js';
+import { isOwnPage } from './own-page.js';
 
 export const isBackupPage = (loc) => isOwnPage('#vod-unmuter-backup', loc);
 
