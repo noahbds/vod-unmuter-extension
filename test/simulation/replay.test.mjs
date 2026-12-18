@@ -1,5 +1,5 @@
 // Real VODs played again: each file of test/fixtures/vods/ was made by the
-// Dev page ("Make a test file" on a VOD's page, src/dev/vod-test.js): which
+// Dev page ("Make a test file" on a VOD's page, src/dev/analysis/vod-test.js): which
 // parts were muted, and which files Twitch had. The built hook checks and
 // saves them here against the same answers.
 // A file nobody asked Twitch about then is unknown: the test says so (and

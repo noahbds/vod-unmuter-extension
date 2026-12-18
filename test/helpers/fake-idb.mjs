@@ -99,7 +99,7 @@ export function createFakeIndexedDB({ quotaBytes = Infinity } = {}) {
           store.rows.set(k, structuredClone(value));
           return k;
         }),
-        // Auto-increment stores (store/dev-db.js): a new key each time.
+        // Auto-increment stores (dev/collect/store-worker/dev-db.js): a new key each time.
         add: (value, key) => request(() => {
           write();
           const k = key !== undefined ? key : store.autoIncrement ? store.next++ : value[store.keyPath];
