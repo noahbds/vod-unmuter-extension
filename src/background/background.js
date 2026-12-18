@@ -47,24 +47,28 @@ api.alarms.onAlarm.addListener((alarm) => {
 });
 api.alarms.onAlarm.addListener(onCloseAlarm);
 
-// - A channel was removed from auto-save (or unfollowed): forget its VODs and
-//   their errors.
-// - Its VODs are forgotten too, except finished ones (small, dropped after 61
-//   days): re-adding the channel, or turning "Channels I follow" off and on,
-//   then doesn't check them all again.
-// - "Channels I follow" turned on: read the list and save now.
+/**
+ * A channel was removed from auto-save (or unfollowed): its errors are
+ * forgotten, and its VODs too, except finished ones (small, dropped after 61
+ * days): re-adding the channel, or turning "Channels I follow" off and on,
+ * then doesn't check them all again.
+ */
+async function forgetRemovedChannels() {
+  const list = await currentAutoList();
+  updateState((state) => {
+    const gone = Object.keys(state.channels).filter((c) => !list.includes(c));
+    if (gone.length) log('info', `removed from auto-save: ${gone.join(', ')} (their errors are forgotten; saved audio stays)`);
+    for (const c of Object.keys(state.channels)) if (!list.includes(c)) delete state.channels[c];
+    for (const [id, v] of Object.entries(state.vods)) if (v.channel && !list.includes(v.channel) && !v.done) delete state.vods[id];
+    if (!list.length) state.note = '';
+  }).then(refreshBadge);
+}
+
+// The auto-save list changed: forget the channels removed from it. "Channels
+// I follow" turned on: read the list and save now.
 api.storage.onChanged.addListener(async (changes, area) => {
   if (changes.autoState) refreshBadge();
-  if ((area === 'sync' && (changes.autoChannels || changes.autoFollowed)) || (area === 'local' && changes.followedChannels)) {
-    const list = await currentAutoList();
-    updateState((state) => {
-      const gone = Object.keys(state.channels).filter((c) => !list.includes(c));
-      if (gone.length) log('info', `removed from auto-save: ${gone.join(', ')} (their errors are forgotten; saved audio stays)`);
-      for (const c of Object.keys(state.channels)) if (!list.includes(c)) delete state.channels[c];
-      for (const [id, v] of Object.entries(state.vods)) if (v.channel && !list.includes(v.channel) && !v.done) delete state.vods[id];
-      if (!list.length) state.note = '';
-    }).then(refreshBadge);
-  }
+  if ((area === 'sync' && (changes.autoChannels || changes.autoFollowed)) || (area === 'local' && changes.followedChannels)) await forgetRemovedChannels();
   if (area === 'sync' && changes.autoFollowed && changes.autoFollowed.newValue) check(true);
 });
 api.runtime.onStartup.addListener(refreshBadge);
