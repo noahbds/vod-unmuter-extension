@@ -25,7 +25,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",
-    "@mediabunny/aac-encoder": "1.66.6",
+    "@mediabunny/aac-encoder": "1.66.7",
     "esbuild": "^0.28.2",
     "eslint": "^9.39.5",
     "globals": "^17.15.0",
