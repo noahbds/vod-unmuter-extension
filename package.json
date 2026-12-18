@@ -11,7 +11,7 @@
   },
   "scripts": {
     "build": "node tools/build.mjs",
-    "test": "node --test --test-timeout=60000 \"test/unit/*.test.mjs\"",
+    "test": "node --test --test-timeout=60000 \"test/**/*.test.mjs\"",
     "lint": "node tools/build.mjs && web-ext lint && eslint .",
     "lint:code": "eslint .",
     "format": "prettier --write .",
