@@ -87,6 +87,8 @@ npm run start:firefox   # build, then open Firefox with the extension loaded
 npm run start:chrome    # same in Chrome
 npm run lint            # build, then Mozilla's add-on linter on dist/firefox, then ESLint
 npm test                # the unit tests, if you have test/ (it is not in the repository)
+npm run lint:comments   # the comment rules (tools/check-comments.mjs, two ESLint rules)
+npm run check           # lint, the comment rules and the tests: run before a commit
 ```
 
 The browser reloads the extension whenever `dist/` changes: after editing

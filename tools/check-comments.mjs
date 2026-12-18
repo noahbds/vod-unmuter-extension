@@ -1,5 +1,6 @@
 // Checks the comment rules (docs/REORGANISATION-PLAN.md §5.1) on src/ and
-// tools/, and exits with 1 when one is broken: `npm run lint` runs it. Usage:
+// tools/, and exits with 1 when one is broken: `npm run lint:comments` runs
+// it (locally only, not in the GitHub checks). Usage:
 // node tools/check-comments.mjs [--list] [files…]. `--list` prints every
 // problem, not only the count per file. What it checks: see checkSource.
 import fs from 'node:fs';
