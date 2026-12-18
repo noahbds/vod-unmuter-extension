@@ -683,7 +683,8 @@ The code is unchanged; only the comments moved.
 - **`tools/check-comments.mjs`** fails the build on:
   - a comment line inside a function body;
   - a named function without a comment above.
-- **Both run in the GitHub checks** and in `npm run lint`.
+- **Both run in `npm run lint:comments`** (and `npm run check`), on this
+  computer only: not in the GitHub checks, like the tests.
 
 ### 5.5 Size of the work
 

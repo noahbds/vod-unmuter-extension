@@ -14,6 +14,8 @@
     "test": "node --test --test-timeout=60000 \"test/**/*.test.mjs\"",
     "lint": "node tools/build.mjs && web-ext lint && eslint .",
     "lint:code": "eslint .",
+    "lint:comments": "node tools/check-comments.mjs && eslint src tools --rule \"{\\\"line-comment-position\\\": [\\\"error\\\", {\\\"position\\\": \\\"above\\\"}], \\\"no-inline-comments\\\": \\\"error\\\"}\"",
+    "check": "npm run lint && npm run lint:comments && npm test",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "start:firefox": "node tools/build.mjs && web-ext run",

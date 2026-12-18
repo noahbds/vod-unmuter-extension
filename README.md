@@ -95,14 +95,16 @@ tool, then:
 npm run start:firefox   # build, then open Firefox with the extension loaded
 npm run start:chrome    # same in Chrome
 npm run lint            # build, then Mozilla's add-on linter on dist/firefox, then ESLint
-npm test                # the unit tests: no browser, no network
+npm test                # the unit tests (test/: on dev-debugging only, not on main)
+npm run lint:comments   # the comment rules (tools/check-comments.mjs, two ESLint rules)
+npm run check           # lint, the comment rules and the tests: run before a commit
 ```
 
 The browser reloads the extension whenever `dist/` changes: after editing
 `src/`, run `npm run build`. Settings for web-ext are in `web-ext-config.mjs`.
-GitHub Actions builds, lints and tests every push and pull request
-(`.github/workflows/build.yml`) and keeps the zips as a download. The
-browser tests, on live Twitch VODs, are described in `test/README.md`.
+GitHub Actions builds and lints every push and pull request
+(`.github/workflows/build.yml`) and keeps the zips as a download. Tests
+run locally only: `test/` is tracked on dev-debugging, not on main.
 
 ### Releasing
 
@@ -638,13 +640,14 @@ tools/                 build.mjs: builds dist/ for Chrome and Firefox (folders
                        and player worker (used by the build);
                        check-version.mjs (npm run check-version);
                        read-export.mjs: reads a Dev page export
-test/                  Unit tests (npm test), one folder per src/ folder, and
-                       browser tests (test/README.md)
+test/                  Local tests (npm test; on this branch only, not on main),
+                       one folder per src/ folder, and browser tests
+                       (test/README.md)
 manifest.json          Extension manifest (Manifest V3, Chrome + Firefox)
 package.json           npm scripts (build, test, lint, format, start:*)
 eslint.config.mjs      ESLint (npm run lint:code); .prettierrc.json: Prettier
 web-ext-config.mjs     web-ext settings (lint, run)
-.github/workflows/     CI: build, lint and test on every push and pull request
+.github/workflows/     CI: build and lint on every push and pull request
 src/background/        The extension's background (built as background.js):
                        auto-save timer, finds recent VODs, picks a Twitch tab
 src/bridge/            Content script (bridge.js): passes settings, menu and
