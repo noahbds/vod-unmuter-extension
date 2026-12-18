@@ -4,9 +4,10 @@
 // storage worker re-encodes it to AAC later, see store-worker/compress-db.js).
 
 import { concat, packetsToAdts, splitAdts } from '../../media/adts-muxer.js';
-import { extractMp4Audio, mp4AudioToAdts } from '../../media/fragmented-mp4.js';
 import { deflate } from '../../media/deflate.js';
 import { loadInit } from './sound-sources.js';
+import { extractMp4Audio } from '../../media/mp4-read.js';
+import { mp4AudioToAdts } from '../../media/mp4-adts.js';
 
 // Strips MPEG-TS and PES packet headers/stuffing when the audio is ADTS AAC
 // (type 0x0f), then deflates it. Bit-exact lossless and ~10-15% smaller.

@@ -5,7 +5,6 @@ import { known, realFetch, saveMode, savingOn, segments } from '../base/hook-sta
 import { describeArg, log } from '../base/hook-log.js';
 import { extractAudio, spliceAudio } from '../../media/transport-stream.js';
 import { adtsInfo, muxAdts, packetsToAdts, splitAdts } from '../../media/adts-muxer.js';
-import { adtsToMp4Audio, extractMp4Audio, spliceMp4Audio } from '../../media/fragmented-mp4.js';
 import { markMissing } from '../saved-audio/deleted-files.js';
 import { loadRecord, loadSaved, recordToFrames } from '../saved-audio/saved-parts.js';
 import { donorSources, donorUrlFor, loadInit } from '../recovery/sound-sources.js';
@@ -19,6 +18,9 @@ import { fileLabel, jobName, partName } from '../base/log-names.js';
 import { notAhead } from '../recovery/player-position.js';
 import { isMiss, prettyQuality, SUFFIXES } from '../../common/twitch-files.js';
 import { probe } from '../recovery/request-limits.js';
+import { extractMp4Audio } from '../../media/mp4-read.js';
+import { spliceMp4Audio } from '../../media/mp4-write.js';
+import { adtsToMp4Audio } from '../../media/mp4-adts.js';
 
 const requestFor = (url, input) =>
   (typeof input === 'string' || input instanceof URL || !input) ? url : new Request(url, input);

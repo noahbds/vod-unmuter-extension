@@ -1,6 +1,6 @@
 // Tiny fragmented-MP4 files for the tests: an init file (track list) and
 // media files (moof + mdat pairs), written independently of
-// src/media/fragmented-mp4.js.
+// src/media/mp4-read.js, mp4-write.js and mp4-adts.js.
 
 const u32 = (n) => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
 const u64 = (n) => [...u32(Math.floor(n / 2 ** 32)), ...u32(n % 2 ** 32)];

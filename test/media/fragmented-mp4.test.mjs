@@ -1,9 +1,11 @@
-// src/media/fragmented-mp4.js: reading MP4 VOD files (HEVC/AV1 streams),
+// src/media/mp4-read.js, mp4-write.js, mp4-adts.js: reading MP4 VOD files (HEVC/AV1 streams),
 // taking the sound of one quality and putting it into another.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { adtsConfig, adtsToMp4Audio, extractMp4Audio, mp4AudioToAdts, mp4Boxes, readMp4Fragment, readMp4Init, spliceMp4Audio } from '../../src/media/fragmented-mp4.js';
 import { bytes, initFile, join, pair, sidx, styp } from '../helpers/mp4.mjs';
+import { extractMp4Audio, mp4Boxes, readMp4Fragment, readMp4Init } from '../../src/media/mp4-read.js';
+import { spliceMp4Audio } from '../../src/media/mp4-write.js';
+import { adtsConfig, adtsToMp4Audio, mp4AudioToAdts } from '../../src/media/mp4-adts.js';
 
 const AAC = 1024; // samples per AAC frame (48 kHz clock)
 // Source: video track 1, audio track 2. 720p60: the other way round.
