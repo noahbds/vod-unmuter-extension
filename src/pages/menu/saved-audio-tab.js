@@ -1,9 +1,8 @@
-// Popup: the Saved audio tab. Saved audio lives in twitch.tv's own storage,
-// which only a Twitch page can read. So the list shown first is the
-// extension's copy of it ("savedCache", details only: kept up to date by
-// every www.twitch.tv page, see hook/page-only/store-relay.js and bridge.js), then a
-// fresher one from an already open Twitch tab, if any. Viewing never opens a
-// tab; deleting, pinning and compressing do when none is open (askBackground in page-parts/background-request.js).
+// Popup: the Saved audio tab. Saved audio lives in twitch.tv's storage, which
+// only a Twitch page can read: the list shown first is the extension's copy
+// ("savedCache", kept up to date by every www.twitch.tv page: bridge.js), then
+// a fresher one from an open Twitch tab, if any. Viewing never opens a tab;
+// deleting, pinning and compressing do when none is open (askBackground).
 import { gqlJson } from '../../common/twitch-names.js';
 import { h as el } from '../../common/dom.js';
 import { $, api, askBackground, BACKUP_URL } from '../page-parts/background-request.js';
@@ -14,6 +13,7 @@ const sessionStore = api.storage.session || api.storage.local;
 let lastReply = null;
 let deletedVodIds = new Set();
 
+/** - offline: skip */
 async function checkDeletedVods(vods) {
   const ids = [...new Set((vods || []).map((v) => v.vodId).filter(Boolean).map(String))];
   if (!ids.length) return;
@@ -36,12 +36,16 @@ async function checkDeletedVods(vods) {
     }
     deletedVodIds = new Set(missing);
     await sessionStore.set({ deletedVodCache: null, deletedVodCacheV2: { at: Date.now(), checked: ids, missing } });
-  } catch (e) { /* offline: skip */ }
+  } catch (e) {}
 }
 
-// One line per VOD: "18 nov. · 94 / 108 parts · 19 MB", plus why the rest
-// isn't saved when that's known.
+/**
+ * One line per VOD: "18 nov. · 94 / 108 parts · 19 MB", plus why the rest
+ * isn't saved when that's known.
+ */
+/** "Dec 12". */
 const shortDay = (t) => new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+/** A VOD's lines in the list: when, how many parts, how big, and why not all. */
 function vodLines(v) {
   const parts = v.muted ? `${v.segments} / ${v.muted} parts` : `${v.segments} parts`;
   const main = `${v.streamedAt ? shortDay(v.streamedAt) : '?'} · ${parts} · ${mb(v.bytes)}`;
@@ -57,6 +61,11 @@ function vodLines(v) {
   return { main, why: why.join(' · '), title: v.title || '', url };
 }
 
+/**
+ * Draws the list: one collapsible group per channel, biggest first; the first
+ * one open. With no copy yet (first run, before any Twitch page was opened),
+ * a button reads it once, on request.
+ */
 function render(reply) {
   lastReply = reply;
   const box = $('saved');
@@ -69,7 +78,6 @@ function render(reply) {
   $('deleteAll').hidden = true;
   $('savedCount').textContent = '';
   if (reply.never) {
-    // No copy yet (first run, before any Twitch page was opened): read it once, on request.
     $('savedFilter').hidden = true;
     box.append(el('p', { class: 'muted' }, 'Saved audio is kept in twitch.tv\'s storage. Open any Twitch page once and it shows up here.'),
       el('button', { type: 'button', onclick: async (e) => { e.target.disabled = true; e.target.textContent = 'Reading…'; render(await askBackground('list')); } }, 'Read it now'));
@@ -139,7 +147,6 @@ function render(reply) {
     return;
   }
 
-  // One collapsible group per channel, biggest first; the first one open.
   const groups = new Map();
   for (const v of vods) {
     const k = v.channel || 'Unknown channel';
@@ -201,25 +208,28 @@ function render(reply) {
 
 $('savedFilter').addEventListener('input', () => { if (lastReply) render(lastReply); });
 
-// The saved VODs and the storage quota, as render() wants them.
+/** The saved VODs and the storage quota, as render() wants them. */
 const readList = () => askBackground('list');
+/** The extension's copy of the list, marked `cached`, or null. */
 const readCopy = async () => {
   const { savedCache } = await api.storage.local.get({ savedCache: null });
   return savedCache ? Object.assign({ cached: true }, savedCache) : null;
 };
 
-// Deletes or pins saved VODs (open Twitch tabs are told by the page that
-// does it), and gives the new list.
+/**
+ * Deletes or pins saved VODs (open Twitch tabs are told by the page that
+ * does it), and gives the new list.
+ */
 const change = (what, vodKeys, pinned) => (vodKeys.length ? askBackground(what, { vodKeys, pinned: !!pinned }) : readList());
 
-// "3 VODs, 27 MB."
+/** "3 VODs, 27 MB." */
 const amount = (vods) => `${vods.length} VOD${vods.length === 1 ? '' : 's'}, ${mb(vods.reduce((n, v) => n + v.bytes, 0))}.`;
 const GONE_FOR_GOOD = 'If Twitch has already deleted the original sound, those VODs will be muted again.';
 
+/** - A fresher list from a Twitch tab that's already open (never opens one). */
 export async function loadSavedList() {
   const copy = await readCopy();
   if (copy) render(copy);
-  // A fresher list from a Twitch tab that's already open (never opens one).
   const live = await askBackground('list', null, false);
   const reply = live && Array.isArray(live.vods) ? live : copy || (live && live.noAccess ? live : { never: true });
   if (reply !== copy) render(reply);
@@ -249,10 +259,10 @@ api.storage.onChanged.addListener((changes, area) => {
   readCopy().then((copy) => { if (copy) render(copy); });
 });
 
-// Saved audio is read when its tab is shown.
+/** Saved audio is read when its tab is shown. */
 let loaded = false;
 document.addEventListener('vu-tab', (e) => { if (e.detail === 'saved' && !loaded) { loaded = true; loadSavedList(); } });
 // (tab-bar.js ran first: the Saved tab may already be the one shown.)
 if ($('panel-saved') && !$('panel-saved').hidden) { loaded = true; loadSavedList(); }
-// After a settings change: only if it's already loaded.
+/** After a settings change: only if it's already loaded. */
 export const reloadSaved = () => (loaded ? loadSavedList() : Promise.resolve());

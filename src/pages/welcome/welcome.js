@@ -4,9 +4,12 @@ import { bindChannelForm } from '../page-parts/channel-input.js';
 import { canEncodeAac } from '../../common/aac-config.js';
 import { askTwitchAccess, hasTwitchAccess } from '../../common/host-access.js';
 
+/** The extension API (browser in Firefox, chrome in Chrome). */
 const api = globalThis.browser || globalThis.chrome;
+/** The element with this id. */
 const $ = (id) => document.getElementById(id);
 
+/** Shows the auto-save channels. */
 async function showChannels() {
   const { autoChannels } = await api.storage.sync.get({ autoChannels: [] });
   $('channels').textContent = autoChannels.length ? `Auto-saving: ${autoChannels.join(', ')}` : 'No channels yet.';
