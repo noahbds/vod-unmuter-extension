@@ -641,9 +641,11 @@ src/bridge/            Content script (bridge.js): passes settings, menu and
 src/hook/              hook.js, which runs in Twitch's page and, copied, in
                        the player's worker: hook-core.js (both),
                        hook-worker.js (the worker's copy), hook-page.js
-  base/                shared state, logging, scope (window/self), constants
-  player/              playlist and segment requests, worker messages, SSAI
-  recovery/            checking muted parts, saving them, what the UI is told
+  base/                shared state, logging and the names in log lines
+  player/              playlist and segment requests, worker messages, the
+                       SSAI swap
+  recovery/            checking muted parts (which file, which quality, how
+                       many requests at once), saving them, what the UI is told
   saved-audio/         the hook's side of saved audio and the deleted-files
                        cache (asks src/store-worker/)
   page-only/           never in the worker: backups, auto-save, getting the
@@ -657,10 +659,11 @@ src/ui/                ui.js: counter, panel, seek bar colors, hover details;
                        full-pages/: the Back up and work pages
 src/pages/             The extension's own pages: menu/ (the toolbar menu),
                        welcome/ (first run), page-parts/ (used by both)
-src/common/            Used by every part: settings defaults, Twitch API,
-                       messages, DOM helpers, log style, saved-audio format
-src/media/             MPEG-TS (find, extract, splice audio), fragmented MP4,
-                       ADTS, deflate
+src/common/            Used by every part: settings defaults, Twitch API and
+                       file names, messages, DOM helpers, number and time
+                       formats, log style, saved-audio format
+src/media/             MPEG-TS (find, extract, splice audio), fragmented MP4
+                       (mp4-read, mp4-write, mp4-adts), ADTS, deflate
 assets/icons/          Extension icons (16, 32, 48, 128 px)
 assets/art/            Logo sources (SVG), 512 px logo, store images and
                        screenshots; original-*: alternative logo without
