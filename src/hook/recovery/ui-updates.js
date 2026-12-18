@@ -1,5 +1,3 @@
-// Hook module (page and player worker): see src/hook/hook-core.js.
-//
 // What the UI is told about a VOD (counter, seek bar, panel), over the
 // BroadcastChannel.
 
@@ -9,16 +7,20 @@ import { isCurrent, PLAYING_MS } from './recovery-state.js';
 import { parseVodKey, prettyQuality } from '../../common/twitch-files.js';
 import { checkedDirs } from './quality-order.js';
 
-// Past this, the sound is often gone (it depends on the channel: README,
-// "How long Twitch keeps the original audio"): a hint for the early verdict.
+/**
+ * Past this, the sound is often gone (it depends on the channel: README,
+ * "How long Twitch keeps the original audio"): a hint for the early verdict.
+ */
 const ALL_GONE_AFTER_H = 32;
 
-// Where a segment's audio comes from, for the UI:
-//   kind: 'original'     the original file of the quality being watched
-//         'backup'       Twitch's "-unmuted" file of that quality
-//         'saved'        a copy saved on this computer earlier
-//         'other'        the original file of another quality (audio only)
-//         'other-backup' the "-unmuted" file of another quality (audio only)
+/**
+ * Where a segment's audio comes from, for the UI:
+ *   kind: 'original'     the original file of the quality being watched
+ *         'backup'       Twitch's "-unmuted" file of that quality
+ *         'saved'        a copy saved on this computer earlier
+ *         'other'        the original file of another quality (audio only)
+ *         'other-backup' the "-unmuted" file of another quality (audio only)
+ */
 export function soundSourceOf(seg) {
   if (seg.source === 'saved') return { kind: 'saved', quality: '' };
   const slash = seg.source.indexOf('/');
@@ -28,14 +30,16 @@ export function soundSourceOf(seg) {
   return { kind: backup ? 'other-backup' : 'other', quality: prettyQuality(seg.source.slice(0, slash)) };
 }
 
-// Why a muted segment is (still) muted, for the UI and the logs:
-//   'restored'  it isn't: its sound was found
-//   'checking'  not checked yet
-//   'network'   couldn't be checked (timeouts, server errors): retried
-//   'skipped'   not checked one by one: old VOD, nothing left in a sample
-//   'splice'    sound found but it didn't fit (timing): kept muted
-//   'damaged'   the saved copy couldn't be used
-//   'gone'      Twitch deleted the original in every quality
+/**
+ * Why a muted segment is (still) muted, for the UI and the logs:
+ *   'restored'  it isn't: its sound was found
+ *   'checking'  not checked yet
+ *   'network'   couldn't be checked (timeouts, server errors): retried
+ *   'skipped'   not checked one by one: old VOD, nothing left in a sample
+ *   'splice'    sound found but it didn't fit (timing): kept muted
+ *   'damaged'   the saved copy couldn't be used
+ *   'gone'      Twitch deleted the original in every quality
+ */
 export function reasonOf(seg) {
   if (seg.source) return 'restored';
   if (seg.reason) return seg.reason;
@@ -44,16 +48,16 @@ export function reasonOf(seg) {
   if (seg.source === undefined) return 'checking';
   return 'gone';
 }
-// How many parts are muted for each reason: { restored: 12, gone: 3, … }.
+/** How many parts are muted for each reason: { restored: 12, gone: 3, … }. */
 export const countReasons = (segs) => segs.reduce((m, x) => { const r = reasonOf(x); m[r] = (m[r] || 0) + 1; return m; }, {});
 
+/** - Ranges split where the color changes: restored / waiting / muted. */
 export function buildRanges(segs) {
   const ranges = [];
   let cur = null;
   for (const s of segs) {
     const restored = !!s.source;
     const reason = reasonOf(s);
-    // Ranges split where the color changes: restored / waiting / muted.
     const kind = restored ? 'ok' : reason === 'checking' ? 'pending' : reason === 'network' ? 'wait' : 'no';
     const contiguous = cur && Math.abs(cur.end - s.start) < 0.5 && cur.kind === kind;
     if (!contiguous) {
@@ -80,8 +84,10 @@ export function buildRanges(segs) {
   }));
 }
 
-// `checking`: sent while the check runs, with what is known so far (the
-// seek bar and the panel fill in live).
+/**
+ * `checking`: sent while the check runs, with what is known so far (the
+ * seek bar and the panel fill in live).
+ */
 export function sendResult(job, checking) {
   let restored = 0, fromOther = 0, fromSaved = 0, mutedSeconds = 0, restoredSeconds = 0, saved = 0, unknown = 0;
   for (const s of job.segs) {
@@ -119,17 +125,21 @@ export function sendResult(job, checking) {
   return restored;
 }
 
+/** Tells the UI where the job is (a result once it is finished). */
 export function sendState(job) {
   sendResult(job, !job.finished);
 }
 
+/** sendState, at most every 250 ms. */
 export function throttledProgress(job) {
   if (job.progressTimer) return;
   job.progressTimer = setTimeout(() => { job.progressTimer = null; if (!job.finished) sendState(job); }, 250);
 }
 
-// At most one every 400 ms, with what is true when it's sent. (Not pushed
-// back by each call: parts saved faster than that would hold it until the end.)
+/**
+ * At most one every 400 ms, with what is true when it's sent. (Not pushed
+ * back by each call: parts saved faster than that would hold it until the end.)
+ */
 export function scheduleResult(job) {
   if (job.resultTimer) return;
   job.resultTimer = setTimeout(() => { job.resultTimer = null; sendResult(job); }, 400);

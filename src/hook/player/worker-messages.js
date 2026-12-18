@@ -1,4 +1,5 @@
-// Hook module (page and player worker): see src/hook/hook-core.js.
+// What the hook instances, the UI and the other tabs tell each other over the
+// BroadcastChannel (common/messages.js, section 4).
 
 import { channel, IS_PAGE, mp4Dirs, ORIGIN, post, renditions, RESTRICTED, saveMode, settings, TAB, updateSettings, vodIdsByBase, WHERE } from '../base/hook-state.js';
 import { log, logLines } from '../base/hook-log.js';
@@ -14,8 +15,25 @@ import { compressJob } from '../recovery/compress-requests.js';
 import { AHEAD_MIN_PLAY } from '../recovery/player-position.js';
 import { jobName } from '../base/log-names.js';
 
-// ------------------------------------------------------------ messages
-let settingsLoaded = false; // the first 'settings' message has arrived
+/** The first 'settings' message has arrived. */
+let settingsLoaded = false;
+// The messages, by `type`:
+// - settings: the first one loads the saved settings over the defaults: that
+//   is no change by the user, so it is logged as what was loaded.
+// - deleteSaved: every instance forgets that VOD's saved sound (and doesn't
+//   save it again right away this session); the page instance deletes it from
+//   disk. Parts unmuted from the saved copy are checked again: Twitch may
+//   still have them.
+// - position: where the player is (sent every second, even paused). The
+//   first position known, or a rewind: parts ahead may need saving.
+// - played: the player went from m.from to m.to (seconds of the VOD). A part
+//   watched (almost) entirely counts as played. "Ahead of me": after 20 s of
+//   continuous playback, everything before the position (minus those 20 s) is
+//   behind you, watched or skipped.
+// - diag-request: the diagnostic report (ui.js) asks for this instance's log
+//   and self-check.
+// - savedChanged: audio was imported from a backup: used for parts still
+//   muted.
 if (channel) {
   channel.addEventListener('message', async (ev) => {
     const m = ev.data;
@@ -40,8 +58,6 @@ if (channel) {
     if (m.type === 'settings' && m.settings) {
       const before = updateSettings(m.settings);
       const changed = Object.keys(settings).filter((k) => k in before && JSON.stringify(settings[k]) !== JSON.stringify(before[k]));
-      // The first message loads the saved settings over the defaults: that
-      // is no change by the user, so it is logged as what was loaded.
       const show = JSON.stringify;
       if (changed.length) {
         log('debug', settingsLoaded
@@ -61,10 +77,9 @@ if (channel) {
       }
     } else if (m.type === 'deleteSaved' && m.vodKey) {
       invalidateSavedTotal();
-      // Every instance forgets it; the page instance deletes it from disk.
       for (const job of jobs) {
         if (job.vodKey !== m.vodKey) continue;
-        job.noSave = true; // don't save it again right away this session
+        job.noSave = true;
         job.forceSave = false;
         job.pinned = false;
         job.saved.clear();
@@ -75,11 +90,9 @@ if (channel) {
         log('info', `deleting the saved sound of VOD ${m.vodKey} (asked from the menu)`);
         try { await deleteSavedVod(m.vodKey); } catch (e) { log('warn', `could not delete the saved sound of VOD ${m.vodKey}`, e); }
       }
-      // Parts unmuted from the saved copy: Twitch may still have them.
       for (const job of jobs) if (job.vodKey === m.vodKey) recheckSaved(job, job.segs);
       for (const job of jobs) if (job.vodKey === m.vodKey && job.finished) sendResult(job);
     } else if (m.type === 'position' && m.tab === TAB && typeof m.t === 'number') {
-      // Where the player is (sent every second, even paused).
       const job = currentJob;
       if (!job || job.auto) return;
       let metaChanged = false;
@@ -92,16 +105,13 @@ if (channel) {
       const prev = job.position;
       job.position = m.t;
       clearTimeout(job.positionTimer);
-      // First position known, or rewound: parts ahead may need saving.
       if (saveMode() === 'unplayed' && (prev === undefined || m.t < prev - 15)) {
         job.savedAll = false;
         maybeSaveAll(job);
       }
     } else if (m.type === 'played' && m.tab === TAB && typeof m.from === 'number' && typeof m.to === 'number') {
-      // The player went from m.from to m.to (seconds of the VOD).
       const job = currentJob;
       if (!job || job.auto) return;
-      // A part watched (almost) entirely counts as played.
       const done = [];
       for (const s of job.segs) {
         const overlap = Math.min(m.to, s.start + s.duration) - Math.max(m.from, s.start);
@@ -111,8 +121,6 @@ if (channel) {
         s.played = true;
         done.push(s);
       }
-      // "Ahead of me": after 20 s of continuous playback, everything before
-      // the position (minus those 20 s) is behind you, watched or skipped.
       const run = job.run && Math.abs(m.from - job.run.end) <= 1.5 ? job.run : (job.run = { start: m.from, end: m.from });
       run.end = m.to;
       if (run.end - run.start >= AHEAD_MIN_PLAY) {
@@ -124,7 +132,6 @@ if (channel) {
       }
       if (saveMode() === 'unplayed') await dropBehind(job, done);
     } else if (m.type === 'diag-request' && m.id) {
-      // Diagnostic report (ui.js): this instance's log and self-check.
       let idbOk = null;
       try { idbOk = !!(await callStore('available')); } catch (e) { idbOk = false; }
       post({
@@ -140,7 +147,6 @@ if (channel) {
       });
     } else if (m.type === 'savedChanged' && m.vodKey) {
       invalidateSavedTotal();
-      // Audio was imported from a backup: use it for segments still muted.
       for (const job of jobs) {
         if (job.vodKey !== m.vodKey) continue;
         job.saved = await loadSavedNums(job.vodKey);

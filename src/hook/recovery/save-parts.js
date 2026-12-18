@@ -1,5 +1,3 @@
-// Hook module (page and player worker): see src/hook/hook-core.js.
-//
 // Saving step 1: download the sound of every muted part that can still be
 // unmuted, and store it (compress-requests.js then makes it smaller).
 
@@ -25,11 +23,15 @@ import { downloadPatient, expectedBytes, noteFileBytes, SAVE_PARALLEL, saveBytes
 import { clock } from '../../common/format.js';
 import { backupFirst, noteSmallerAnswer, noteSmallerSkip, saveDirs, saveOrder, SMALLER_TRIES, smallerFirst } from './quality-order.js';
 
-// A job's muted part number `num` (or undefined).
+/** A job's muted part number `num` (or undefined). */
 const segOf = (job, num) => (job.byNum && job.byNum.get(num)) || job.segs.find((s) => s.num === num);
 
-// "Parts ahead of me" mode: removes the saved copies of the parts behind
-// the furthest position reached in this VOD, and of `watched` parts.
+/**
+ * "Parts ahead of me" mode: removes the saved copies of the parts behind
+ * the furthest position reached in this VOD, and of `watched` parts.
+ * - Parts skipped over (not played) may have counted as unmuted only because of
+ *   their saved copy: ask Twitch about them now.
+ */
 export async function dropBehind(job, watched) {
   if (job.forceSave) return;
   const drop = job.segs.filter((s) => job.saved.has(s.num) && (isBehind(job, s) || (watched || []).includes(s)));
@@ -44,45 +46,54 @@ export async function dropBehind(job, watched) {
       if (x) x.removedAfterWatch = reason;
     }
   }
-  // Parts skipped over (not played) may have counted as unmuted only because
-  // of their saved copy: ask Twitch about them now.
   for (const j of jobs) if (j.vodKey === job.vodKey) recheckSaved(j, drop.map((s) => segOf(j, s.num)).filter(Boolean));
   log('info', `${jobName(job)}: removed the saved copies of ${drop.length} part(s) you watched or skipped (furthest position ${clock(job.behind || 0)}; "Parts ahead of me")`);
   scheduleResult(job);
 }
 
+/**
+ * - Keep every quality of this VOD in sync.
+ * - The VOD's record was just created by this save, after its check had
+ *   finished (when nothing was saved yet, the check had no record to put its
+ *   totals in): add them now, so the menu says "182 / 204 parts".
+ */
 export function noteSaved(job, info) {
   if (!info) return;
-  // Keep every quality of this VOD in sync.
   for (const j of jobs) {
     if (j.vodKey !== job.vodKey) continue;
     j.savedBytes = info.bytes;
     j.savedAt = info.savedAt;
   }
-  // The VOD's record was just created by this save, after its check had
-  // finished (when nothing was saved yet, the check had no record to put
-  // its totals in): add them now, so the menu says "182 / 204 parts".
   if (job.finished && info.muted === undefined) noteVodTotals(job);
   if (job.finished) scheduleResult(job);
 }
 
-// Saves run one at a time, so the storage limit is checked against
-// what's really on disk.
+/**
+ * Saves run one at a time, so the storage limit is checked against
+ * what's really on disk.
+ */
+/** The last save written: the next one waits for it. */
 let saveQueue = Promise.resolve();
+/** Runs `task` after the previous one: writing to storage one part at a time. */
 const serially = (task) => {
   const run = saveQueue.then(task, task);
   saveQueue = run.catch(() => {});
   return run;
 };
 
-// The browser's storage for twitch.tv is full (see putRecord): every
-// quality of this VOD stops saving, and its panel says why.
+/**
+ * The browser's storage for twitch.tv is full (see putRecord): every
+ * quality of this VOD stops saving, and its panel says why.
+ */
 export function storageFullFor(vod) {
   for (const j of jobs) if (j.vodKey === vod) { j.limitReached = true; j.storageFull = true; scheduleResult(j); }
 }
 
-// `dir`: the quality `bytes` were downloaded from (MP4 files need its init
-// file to find the sound).
+/**
+ * `dir`: the quality `bytes` were downloaded from (MP4 files need its init
+ * file to find the sound). Counts the save in `savedAdds`, for
+ * compress-requests.js.
+ */
 export async function saveFromBytes(seg, bytes, dir, isMp4) {
   const job = seg.job;
   if (!savingOn(job) || job.limitReached || job.saved.has(seg.num)) return;
@@ -115,18 +126,22 @@ export async function saveFromBytes(seg, bytes, dir, isMp4) {
     return saved.record;
   });
   if (!info) return;
-  for (const j of jobs) if (j.vodKey === job.vodKey) { j.saved.add(seg.num); j.savedAdds = (j.savedAdds || 0) + 1; } // (savedAdds: compress-requests.js)
+  for (const j of jobs) if (j.vodKey === job.vodKey) { j.saved.add(seg.num); j.savedAdds = (j.savedAdds || 0) + 1; }
   noteSaved(job, info);
 }
 
-// The check just found a muted part's file on Twitch (see probeOnce). If
-// saving will want that part and a save slot is free right now, the check's
-// download is used as it is, instead of being cancelled and asked again
-// later by maybeSaveAll: one request per part instead of two. At most two
-// rounds of save slots are taken (SAVE_PARALLEL running, as many waiting,
-// so at worst twice the downloads saving holds at once); beyond that the
-// check cancels as usual. The check never waits for saving. Returns true
-// if taken.
+/**
+ * The check just found a muted part's file on Twitch (see probeOnce). If
+ * saving will want that part and a save slot is free right now, the check's
+ * download is used as it is, instead of being cancelled and asked again
+ * later by maybeSaveAll: one request per part instead of two. At most two
+ * rounds of save slots are taken (SAVE_PARALLEL running, as many waiting,
+ * so at worst twice the downloads saving holds at once); beyond that the
+ * check cancels as usual. The check never waits for saving. Returns true
+ * if taken.
+ * - Don't grab large video files (720p/1080p/chunked) during check while
+ *   smaller qualities (audio_only, 480p) are still untried or proven available.
+ */
 function takeFromCheck(url, response) {
   const path = url.split('?')[0];
   const job = jobs.find((j) => path.startsWith(j.vodBase) && (j.auto || isCurrent(j)));
@@ -139,8 +154,6 @@ function takeFromCheck(url, response) {
   if (!seg || job.saved.has(num) || handing.has(num)) return false;
   const ahead = saveMode() === 'unplayed' && !job.forceSave;
   if (ahead && ((!job.auto && job.position === undefined) || seg.played || notAhead(job, seg))) return false;
-  // Don't grab large video files (720p/1080p/chunked) during check while
-  // smaller qualities (audio_only, 480p) are still untried or proven available.
   const sfx = m[3] ? '-unmuted.ts' : '.ts';
   const needProven = expectedBytes(job, m[1]) < 5e6;
   const smaller = smallerFirst(seg, m[1], undefined, (d) => urlFor(seg, d + '/' + sfx), needProven, sfx);
@@ -168,14 +181,29 @@ function takeFromCheck(url, response) {
 }
 handOff.take = takeFromCheck;
 
-// Save every muted part that can still be unmuted, in the background
-// ("unplayed" mode: except the parts already watched).
+/**
+ * Save every muted part that can still be unmuted, in the background
+ * ("unplayed" mode: except the parts already watched).
+ * - "Ahead of me" in the player: wait for its position first, so nothing behind
+ *   it is ever downloaded (auto-save has no player: no wait).
+ * - Parts being saved from the check's own download: wait for them, so they
+ *   aren't downloaded a second time.
+ * - Nearest first, from where the player is.
+ * - The pass's log line counts, per quality, the parts saved from it and those
+ *   saved from a smaller quality than the check found; the smaller qualities
+ *   asked and found deleted; and the bytes downloaded.
+ * - Saving already stopped (storage full or limit): this pass changes nothing,
+ *   so it isn't logged.
+ * - Warm up smaller-quality odds with the first SMALLER_TRIES parts before
+ *   launching all SAVE_PARALLEL workers, so workers 4..8 don't speculatively
+ *   download chunked while trials 1..3 are still in flight.
+ * - What was saved is compressed after (auto-save: after the run,
+ *   compressPending).
+ */
 export async function maybeSaveAll(job) {
   if (!savingOn(job)) return;
   if (!job.finished || job.saving || job.savedAll) return;
   const ahead = saveMode() === 'unplayed' && !job.forceSave;
-  // "Ahead of me" in the player: wait for its position first, so nothing
-  // behind it is ever downloaded (auto-save has no player: no wait).
   if (ahead && !job.auto && job.position === undefined && !job.positionTimedOut) {
     if (!job.positionTimer) {
       log('debug', `${jobName(job)}: saving waits up to ${POSITION_WAIT_MS / 1000} s for the player's position ("Parts ahead of me": nothing behind you is downloaded)`);
@@ -183,8 +211,6 @@ export async function maybeSaveAll(job) {
     }
     return;
   }
-  // Parts being saved from the check's own download: wait for them, so
-  // they aren't downloaded a second time.
   if (job.handing && job.handing.size) {
     job.saving = true;
     while (job.handing.size) await Promise.all([...job.handing.values()]);
@@ -197,7 +223,6 @@ export async function maybeSaveAll(job) {
   }
   const skip = (s) => ahead && (s.played || notAhead(job, s));
   const todo = job.segs.filter((s) => s.source && s.source !== 'saved' && !job.saved.has(s.num) && !skip(s));
-  // Nearest first, from where the player is.
   if (ahead && job.position !== undefined) todo.sort((a, b) => a.start - b.start);
   if (!todo.length) { job.savedAll = true; if (!job.auto) compressJob(job); return; }
   job.saving = true;
@@ -205,23 +230,25 @@ export async function maybeSaveAll(job) {
   const dirs = saveDirs(job);
   const started = Date.now();
   const before = { parts: job.saved.size, bytes: job.savedBytes || 0 };
-  const from = {}; // quality -> parts saved from it
-  const smallerHits = {}; // quality -> parts saved from a smaller quality than the check found
-  let smallerMisses = 0;  // smaller qualities asked and found deleted
-  let downloaded = 0;     // bytes
+  const from = {};
+  const smallerHits = {};
+  let smallerMisses = 0;
+  let downloaded = 0;
   const failed = [];
   let passed = 0;
-  // Saving already stopped (storage full or limit): this pass changes nothing, so it isn't logged.
   const quiet = job.limitReached;
   if (!quiet) log('info', `${jobName(job)}: saving the sound of ${todo.length} muted part(s)` +
     (ahead ? ` ahead of you ("Parts ahead of me"${job.position !== undefined ? `, from ${clock(job.position)}` : ''})` : ' ("Every muted part")') +
     ` · downloading each part from the smallest quality that still has it: smaller ones than the check found are tried while they pay off on this VOD, ${SAVE_PARALLEL} at a time`);
+  /**
+   * Saves one part, unless the player moved past it meanwhile.
+   * - Track every reserved smaller-quality trial so early returns or errors
+   *   always release untried candidates instead of poisoning smallerOdds.
+   */
   const saveOne = (seg) => saveLimited(async () => {
     if (!savingOn(job) || job.limitReached || job.saved.has(seg.num)) return;
-    if (skip(seg)) { passed++; return; } // the player moved past it meanwhile
+    if (skip(seg)) { passed++; return; }
     const order = saveOrder(seg, dirs, true);
-    // Track every reserved smaller-quality trial so early returns or errors
-    // always release untried candidates instead of poisoning smallerOdds.
     const reserved = new Set(order.filter(([, , smaller]) => smaller).map(([d, s]) => d + '/' + s));
     try {
       for (const [dir, sfx, smaller] of order) {
@@ -259,9 +286,6 @@ export async function maybeSaveAll(job) {
     }
     if (!job.saved.has(seg.num)) failed.push(seg);
   });
-  // Warm up smaller-quality odds with the first SMALLER_TRIES parts before
-  // launching all SAVE_PARALLEL workers, so workers 4..8 don't speculatively
-  // download chunked while trials 1..3 are still in flight.
   const warmup = todo.slice(0, SMALLER_TRIES);
   const rest = todo.slice(SMALLER_TRIES);
   await Promise.all(warmup.map(saveOne));
@@ -282,5 +306,5 @@ export async function maybeSaveAll(job) {
     job.savedAll = false;
     return maybeSaveAll(job);
   }
-  if (!job.auto) compressJob(job); // (auto-save: after the run, compressPending)
+  if (!job.auto) compressJob(job);
 }

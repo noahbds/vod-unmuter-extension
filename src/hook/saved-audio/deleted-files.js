@@ -1,15 +1,19 @@
-// Hook module (page and player worker): see src/hook/hook-core.js.
+// The files Twitch deleted ("not found"), remembered so they aren't asked for
+// again: in memory, and in the storage worker (store-worker/deleted-db.js).
 
 import { known } from '../base/hook-state.js';
 import { log } from '../base/hook-log.js';
 import { callStore } from './store-client.js';
 
 const GONE_RE = /^([^/?]+)\/(\d+)(\.ts|-unmuted\.ts|\.mp4|-unmuted\.mp4)(?:\?.*)?$/;
-const goneQueue = new Map(); // vod folder -> { "<quality>/<suffix>" -> Set(numbers) }
+/** Vod folder -> { "<quality>/<suffix>" -> Set(numbers) } */
+const goneQueue = new Map();
 let goneTimer = null;
 
-// A file answered "not found": remember it (in memory and on disk). `job`
-// is the job of the VOD the file is in (jobOf(url)), if there is one.
+/**
+ * A file answered "not found": remember it (in memory and on disk). `job`
+ * is the job of the VOD the file is in (jobOf(url)), if there is one.
+ */
 export function markMissing(url, job) {
   known.set(url, false);
   if (!job || job.live) return;
@@ -23,18 +27,21 @@ export function markMissing(url, job) {
   if (!goneTimer) goneTimer = setTimeout(flushGone, 3000);
 }
 
+/**
+ * Writes the queued deleted files to disk, as [[vod, [["<quality>/<suffix>",
+ * [numbers]], ...]], ...] (see store-worker/deleted-db.js).
+ */
 export async function flushGone() {
   clearTimeout(goneTimer);
   goneTimer = null;
   const batch = [...goneQueue];
   goneQueue.clear();
   if (!batch.length) return;
-  // [[vod, [["<quality>/<suffix>", [numbers]], ...]], ...] (see store-worker/deleted-db.js)
   await callStore('goneAdd', [batch.map(([vod, files]) => [vod, [...files].map(([k, nums]) => [k, [...nums]])])])
     .catch((e) => log('debug', 'could not remember deleted files (only a speed-up)', e));
 }
 
-// Marks this job's known-deleted files before checking starts.
+/** Marks this job's known-deleted files before checking starts. */
 export async function loadGone(job) {
   const rec = await callStore('goneGet', [job.vodKey]).catch(() => null);
   if (!rec || !rec.files) return 0;
@@ -52,4 +59,5 @@ export async function loadGone(job) {
   return count;
 }
 
+/** Forgets a VOD's deleted files (every VOD's without one), on disk. */
 export const clearGone = (vod) => callStore('clearGone', [vod]).catch(() => {});

@@ -1,32 +1,42 @@
-// Hook module (page and player worker): see src/hook/hook-core.js.
-//
-// Saved audio lives in twitch.tv's own storage, behind the storage worker
-// (src/store-worker/, a worker the page starts: hook/page-only/store-relay.js). This asks it:
-//   - the page: through the port it opened to it (connectStore);
-//   - a player worker: through the page, on a BroadcastChannel of its own tab
-//     ("vod-unmuter-store:<tab>"), which hook/page-only/store-relay.js answers.
-// When it can't be reached (the worker didn't start, a worker with no page)
-// storage counts as unavailable, like a private window: calls answer
-// `undefined` and callers fall back as if nothing were saved.
+// Asks the storage worker (src/store-worker/, started by page-only/store-relay.js),
+// where saved audio lives. When it can't be reached (it didn't start, a worker
+// with no page) storage counts as unavailable, like a private window: calls
+// answer `undefined` and callers fall back as if nothing were saved.
 import { IS_PAGE, TAB, INSTANCE } from '../base/hook-state.js';
 import { log } from '../base/hook-log.js';
 import { CHANGES, LONG } from '../../common/storage-requests.js';
 
-const WAIT_MS = 6000;        // longest wait for the host to be connected
-const TIMEOUT_MS = 20000;    // a request nobody answered (frame removed, page gone)
+/** Longest wait for the host to be connected. */
+const WAIT_MS = 6000;
+/** How long before a request nobody answered (frame removed, page gone) fails. */
+const TIMEOUT_MS = 20000;
 
+/**
+ * How a player worker asks: through the page, on a BroadcastChannel of its own
+ * tab, which page-only/store-relay.js answers. (The page asks through the
+ * port it opened to the storage worker: connectStore.)
+ */
 export const STORE_CHANNEL = 'vod-unmuter-store:' + TAB;
 
-let send = null;             // (message, onAnswer) once connected
+/** Sends (message, onAnswer), once connected. */
+let send = null;
+/** Storage can't be reached here. */
 let unavailable = false;
-let queue = [];              // requests made before the host was connected
+/** Requests made before the host was connected. */
+let queue = [];
+/** The next request's id. */
 let nextId = 1;
-const waiting = new Map();   // id -> { resolve, reject, onProgress, at }
-let slowest = 0;             // longest answer so far, in ms (diagnostic report)
+/** Requests waiting for their answer: id -> { resolve, reject, onProgress, at }. */
+const waiting = new Map();
+/** Longest answer so far, in ms (diagnostic report). */
+let slowest = 0;
 
+/** Called when the storage worker answers player workers directly. */
 let onDirectChannel = null;
+/** Sets what to do when the storage worker answers player workers directly. */
 export function onStoreDirect(fn) { onDirectChannel = fn; }
 
+/** An answer from the storage worker: progress, or the end of a request. */
 function answer(data) {
   if (data && data.directChannel) { if (onDirectChannel) onDirectChannel(); return; }
   const w = data && waiting.get(data.id);
@@ -42,6 +52,7 @@ function answer(data) {
   } else w.resolve(data.result);
 }
 
+/** Storage can't be reached here: every waiting request answers undefined. */
 function giveUp(reason) {
   if (send || unavailable) return;
   unavailable = true;
@@ -50,9 +61,12 @@ function giveUp(reason) {
   queue = [];
 }
 
-// Page: the storage worker's port (hook/page-only/store-relay.js), or null when it
-// couldn't start.
+/** connectStore was called. */
 let connected = false;
+/**
+ * Page: connects to the storage worker's port (page-only/store-relay.js), or
+ * gives up when it couldn't start (`port` null).
+ */
 export function connectStore(port) {
   if (connected) return;
   connected = true;
@@ -68,22 +82,28 @@ export function connectStore(port) {
 if (!IS_PAGE) {
   // Worker: the page relays; it answers with `to` = this instance.
   let ch = null;
-  try { ch = new BroadcastChannel(STORE_CHANNEL); } catch (e) { /* unsupported */ }
+  // unsupported
+  try { ch = new BroadcastChannel(STORE_CHANNEL); } catch (e) {}
   if (ch) {
-    if (typeof ch.unref === 'function') ch.unref(); // Node (tests): don't keep the process alive
+    // Node (tests): don't keep the process alive
+    if (typeof ch.unref === 'function') ch.unref();
     ch.addEventListener('message', (ev) => { if (ev.data && ev.data.to === INSTANCE) answer(ev.data); });
     send = (msg) => ch.postMessage(Object.assign({ from: INSTANCE }, msg));
   } else unavailable = true;
 } else {
   const t = setTimeout(() => giveUp(`the storage worker didn't answer in ${WAIT_MS / 1000} s`), WAIT_MS);
-  if (t && t.unref) t.unref(); // (Node)
+  // (Node)
+  if (t && t.unref) t.unref();
 }
 
+/**
+ * Sends a request and waits for its answer. When nobody answers (a worker
+ * without its page, the frame removed), it doesn't wait forever: it answers
+ * "unavailable" (not for long tasks).
+ */
 function dispatch(q) {
   const id = nextId++;
   const w = { resolve: q.resolve, reject: q.reject, onProgress: q.onProgress, at: q.at };
-  // Nobody answers (a worker without its page, the frame removed): don't
-  // wait forever, answer "unavailable".
   if (!LONG.has(q.fn)) {
     w.timer = setTimeout(() => {
       waiting.delete(id);
@@ -96,16 +116,21 @@ function dispatch(q) {
   send({ id, fn: q.fn, args: q.args });
 }
 
-// Page: told of the calls that change saved audio (the page's own, and the
-// player workers' that hook/page-only/store-relay.js passes on).
+/** See onSavedChange. */
 let onChange = null;
+/**
+ * Page: sets what is told of the calls that change saved audio (the page's
+ * own, and the player workers' that page-only/store-relay.js passes on).
+ */
 export function onSavedChange(fn) { onChange = fn; }
 
-// Asks the host to run `fn(...args)`. Resolves to its result, or undefined
-// when storage is unavailable. `onProgress(done, total)`: for long tasks.
+/**
+ * Asks the host to run `fn(...args)`. Resolves to its result, or undefined
+ * when storage is unavailable. `onProgress(done, total)`: for long tasks.
+ */
 export function callStore(fn, args = [], onProgress) {
   return new Promise((done, reject) => {
-    const resolve = (v) => { done(v); if (onChange && IS_PAGE && CHANGES.has(fn)) { try { onChange(fn); } catch (e) { /* ignore */ } } };
+    const resolve = (v) => { done(v); if (onChange && IS_PAGE && CHANGES.has(fn)) { try { onChange(fn); } catch (e) {} } };
     const q = { fn, args, resolve, reject, onProgress, at: Date.now() };
     if (unavailable) resolve(undefined);
     else if (send) dispatch(q);
@@ -113,5 +138,5 @@ export function callStore(fn, args = [], onProgress) {
   });
 }
 
-// For the diagnostic report: where requests stand.
+/** For the diagnostic report: where requests stand. */
 export const storeStatus = () => ({ connected: !!send && !unavailable, unavailable, queued: queue.length, waiting: waiting.size, slowestMs: slowest });
