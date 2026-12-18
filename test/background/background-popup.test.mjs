@@ -19,6 +19,7 @@ test('parseChannelLogins and checkTwitchChannels handle pasted lists in one batc
     const body = JSON.parse(init.body);
     gqlBodies.push(body.query);
     return {
+      ok: true,
       json: async () => ({
         data: { u0: { login: 'squeezie' }, u1: { login: 'lirik' }, u2: null },
       }),

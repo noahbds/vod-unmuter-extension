@@ -1,7 +1,7 @@
 // Shared by src/pages/menu/menu.js and src/pages/welcome/welcome.js: parses one or more Twitch
 // channel inputs ("name", "@name", twitch.tv links, or comma/newline lists),
 // and checks them in one batched GQL request.
-import { gql, isTwitchLogin } from '../../common/twitch-names.js';
+import { gqlJson, isTwitchLogin } from '../../common/twitch-names.js';
 import { VU_AUTO_CHECK_NOW } from '../../common/messages.js';
 
 // twitch.tv pages whose address starts with a word that isn't a channel
@@ -31,7 +31,7 @@ export async function checkTwitchChannels(logins) {
   if (!logins.length) return { found: [], missing: [] };
   try {
     const query = 'query {\n' + logins.map((l, i) => `u${i}: user(login: ${JSON.stringify(l)}) { login }`).join('\n') + '\n}';
-    const r = await gql(query).then((x) => x.json());
+    const r = await gqlJson(query);
     if (!r || !r.data) return { found: logins, missing: [] };
     const found = [], missing = [];
     logins.forEach((l, i) => (r.data['u' + i] ? found : missing).push(l));

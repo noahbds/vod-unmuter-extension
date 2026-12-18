@@ -14,7 +14,7 @@
 // a run was started for (so the same muting starts only one).
 import { autoSaveOn, DEFAULTS } from '../common/settings-defaults.js';
 import { minutes } from '../common/format.js';
-import { GQL_MAX_FIELDS, gql as twitchGql } from '../common/twitch-names.js';
+import { GQL_MAX_FIELDS, gqlJson } from '../common/twitch-names.js';
 import { api, log, updateState } from './background-state.js';
 import { coveredSeconds, isLagging, mutedSecondsOf } from './channel-vods.js';
 
@@ -109,12 +109,7 @@ async function ask(ids) {
     const batch = ids.slice(start, start + GQL_MAX_FIELDS);
     const fields = batch.map((id, i) => `v${i}: video(id: ${JSON.stringify(String(id))}) { id status createdAt lengthSeconds muteInfo { mutedSegmentConnection { nodes { duration } } } }`).join('\n');
     try {
-      const res = await twitchGql(`query {\n${fields}\n}`);
-      if (!res.ok) {
-        const why = await res.json().then((j) => (j && (j.message || (j.errors && j.errors[0] && j.errors[0].message))) || '', () => '');
-        throw new Error('Twitch answered ' + res.status + (why ? ` (${why})` : ''));
-      }
-      const data = (await res.json()).data || {};
+      const data = (await gqlJson(`query {\n${fields}\n}`)).data || {};
       batch.forEach((id, i) => out.set(id, data['v' + i] || null));
     } catch (e) {
       log('info', `auto-save: couldn't ask Twitch about ${batch.length} recent VOD(s): ${(e && e.message) || e} (asked again in ${WATCH_EVERY_MINUTES} min)`);

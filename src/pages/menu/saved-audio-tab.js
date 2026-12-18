@@ -4,7 +4,7 @@
 // every www.twitch.tv page, see hook/page-only/store-relay.js and bridge.js), then a
 // fresher one from an already open Twitch tab, if any. Viewing never opens a
 // tab; deleting, pinning and compressing do when none is open (shared.js ask).
-import { gql } from '../../common/twitch-names.js';
+import { gqlJson } from '../../common/twitch-names.js';
 import { h as el } from '../../common/dom.js';
 import { $, api, ask, BACKUP_URL } from '../page-parts/background-request.js';
 import { confirmBox } from '../page-parts/confirm-box.js';
@@ -28,9 +28,7 @@ async function checkDeletedVods(vods) {
     for (let i = 0; i < ids.length; i += 25) {
       const chunk = ids.slice(i, i + 25);
       const query = 'query {\n' + chunk.map((id, j) => `v${j}: video(id: ${JSON.stringify(id)}) { id }`).join('\n') + '\n}';
-      const r = await gql(query);
-      if (!r.ok) return;
-      const body = await r.json();
+      const body = await gqlJson(query);
       if (!body || body.errors || !body.data || typeof body.data !== 'object') return;
       chunk.forEach((id, j) => {
         if (('v' + j) in body.data && body.data['v' + j] === null) missing.push(id);

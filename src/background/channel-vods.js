@@ -1,6 +1,6 @@
 // Background: which VODs of the auto-save channels may still have originals
 // to save (Twitch's API).
-import { GQL_MAX_FIELDS, gql as twitchGql } from '../common/twitch-names.js';
+import { GQL_MAX_FIELDS, gqlJson } from '../common/twitch-names.js';
 import { leaveAlone } from './leave-alone.js';
 import { hoursAgo, log } from './background-state.js';
 
@@ -82,12 +82,6 @@ function saveFirst(a, b) {
   return (RECENT_FIRST[a.lasting] ?? 1) - (RECENT_FIRST[b.lasting] ?? 1) || b.endedAt - a.endedAt;
 }
 
-async function gql(query) {
-  const r = await twitchGql(query);
-  if (!r.ok) throw new Error('Twitch answered ' + r.status);
-  return r.json();
-}
-
 
 // VODs of the auto-save channels that may still have originals to save.
 // `saved` (vodId -> { segments, restorable, checkedAt }, from the extension's
@@ -110,7 +104,7 @@ export async function findWork(channels, state, force, saved = new Map(), watche
       const fields = batch.map((login, idx) =>
         `c${idx}: user(login: ${JSON.stringify(login)}) { displayName videos(first: 5, type: ARCHIVE, sort: TIME) { edges { node { id title createdAt lengthSeconds status muteInfo { mutedSegmentConnection { nodes { duration } } } } } } }`
       ).join('\n');
-      const r = await gql(`query {\n${fields}\n}`);
+      const r = await gqlJson(`query {\n${fields}\n}`);
       data = r && r.data;
     } catch (e) {
       batchErr = e.message || String(e);

@@ -17,3 +17,14 @@ export function gql(query, { variables, token, fetchImpl = fetch } = {}) {
   if (token) headers.Authorization = 'OAuth ' + token;
   return fetchImpl('https://gql.twitch.tv/gql', { method: 'POST', headers, body: JSON.stringify(variables ? { query, variables } : { query }) });
 }
+
+// gql(), then its JSON. Throws "Twitch answered <status> (<Twitch's reason>)"
+// when Twitch refuses.
+export async function gqlJson(query, options) {
+  const res = await gql(query, options);
+  if (!res.ok) {
+    const why = await res.json().then((j) => (j && (j.message || (j.errors && j.errors[0] && j.errors[0].message))) || '', () => '');
+    throw new Error('Twitch answered ' + res.status + (why ? ` (${why})` : ''));
+  }
+  return res.json();
+}
