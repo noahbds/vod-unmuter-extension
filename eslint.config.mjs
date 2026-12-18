@@ -4,13 +4,11 @@
 import js from '@eslint/js';
 import globals from 'globals';
 
-// Replaced by the build (tools/build.mjs, esbuild's `define`). (__VU_BUILD__
-// is declared where it is read, src/common/build.js.)
+// Replaced by the build (tools/build.mjs, esbuild's `define`). Others are
+// declared where they are read (/* global */).
 const buildDefines = {
   __VU_WORKER_HOOK__: 'readonly',
   __VU_STORE_WORKER__: 'readonly',
-  __VU_DEV_BUILD__: 'readonly',
-  __VU_CODE_MAP__: 'readonly',
 };
 
 export default [
@@ -27,6 +25,10 @@ export default [
       ...js.configs.recommended.rules,
       'no-unused-vars': ['error', { args: 'none', caughtErrors: 'none', ignoreRestSiblings: true }],
       'no-empty': ['error', { allowEmptyCatch: true }],
+      // Binary formats and log text: control characters in patterns are meant.
+      'no-control-regex': 'off',
+      // `[, x]`: an array whose first item is left out on purpose.
+      'no-sparse-arrays': 'off',
     },
   },
   {
