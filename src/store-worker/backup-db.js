@@ -4,21 +4,30 @@ import { audioRange, idb, withCompressLock } from './database.js';
 import { addRecords, listSaved } from './saved-db.js';
 import { FORMATS } from '../common/saved-format.js';
 
-// ---- backup files ------------------------------------------------------
-// One file holds any number of saved VODs:
-//   "VODUNMUTER-BACKUP\n"  then a 4-byte little-endian header length,
-//   the header (JSON), then the raw audio bytes the header points to.
-// Binary fields of a record are written as { $bin: [offset, length] }.
+/**
+ * The backup file's first bytes. One file holds any number of saved VODs:
+ *   "VODUNMUTER-BACKUP\n"  then a 4-byte little-endian header length,
+ *   the header (JSON), then the raw audio bytes the header points to.
+ * Binary fields of a record are written as { $bin: [offset, length] }.
+ */
 const BACKUP_MAGIC = 'VODUNMUTER-BACKUP\n';
 const BACKUP_FORMAT = 1;
-const MAX_HEADER_BYTES = 64 * 1024 * 1024; // 64 MB cap before reading/parsing JSON
-const BATCH = 40; // parts read or written at a time
+/** 64 MB cap before reading/parsing JSON */
+const MAX_HEADER_BYTES = 64 * 1024 * 1024;
+/** Parts read or written at a time */
+const BATCH = 40;
 const AUDIO_KEY_RE = /^([A-Za-z0-9_-]+)\|(\d+)$/;
 
+/** A backup file (a Blob) of these VODs (all if none given), never while compressing. */
 export function exportSaved(vodKeys, extra) {
   return withCompressLock(() => exportSavedUnlocked(vodKeys, extra));
 }
 
+/**
+ * exportSaved, once compressing is over. A few parts at a time, each batch
+ * its own Blob: the browser can keep those on disk, so a big VOD's sound is
+ * never all in memory. A part deleted meanwhile is left out.
+ */
 async function exportSavedUnlocked(vodKeys, extra) {
   const vods = (await listSaved()).filter((v) => !vodKeys || vodKeys.includes(v.vod));
   const header = { format: BACKUP_FORMAT, app: 'Twitch VOD Unmuter', exported: Date.now(), vods, audio: [] };
@@ -31,8 +40,6 @@ async function exportSavedUnlocked(vodKeys, extra) {
       const k = audio.getAllKeys(audioRange(v.vod));
       k.onsuccess = () => { out.value = k.result; };
     })) || [];
-    // A few parts at a time, each batch its own Blob: the browser can keep
-    // those on disk, so a big VOD's sound is never all in memory.
     for (let i = 0; i < keys.length; i += BATCH) {
       const batch = keys.slice(i, i + BATCH);
       const values = (await idb('audio', 'readonly', (audio, out) => {
@@ -41,7 +48,7 @@ async function exportSavedUnlocked(vodKeys, extra) {
       })) || [];
       const parts = [];
       batch.forEach((key, n) => {
-        if (!values[n]) return; // deleted meanwhile
+        if (!values[n]) return;
         const rec = {};
         for (const [name, value] of Object.entries(values[n])) {
           if (value instanceof Uint8Array || value instanceof ArrayBuffer) {
@@ -64,6 +71,7 @@ async function exportSavedUnlocked(vodKeys, extra) {
   return { blob, vods: vods.length, segments: header.audio.length, bytes: offset };
 }
 
+/** A backup file's header: { head, dataStart }. Throws, with words for the viewer, if it isn't one. */
 export async function readBackupHeader(file) {
   const magicLen = BACKUP_MAGIC.length;
   if (!file || typeof file.size !== 'number' || file.size < magicLen + 4) {
@@ -82,6 +90,7 @@ export async function readBackupHeader(file) {
   return { head, dataStart: magicLen + 4 + headLen };
 }
 
+/** Throws if a record points outside the file. */
 function validateBackupRanges(audio, dataStart, fileSize) {
   for (const entry of audio) {
     if (!entry || !entry.rec || typeof entry.rec !== 'object') continue;
@@ -96,17 +105,21 @@ function validateBackupRanges(audio, dataStart, fileSize) {
   }
 }
 
-// Adds what is in the file. Segments already saved here are kept as they
-// are. Returns { vods, added, skipped, bytes, vodKeys, storageFull? }.
+/**
+ * Adds what is in the file. Segments already saved here are kept as they
+ * are. Returns { vods, added, skipped, bytes, vodKeys, storageFull? }.
+ * Every binary range is checked before any record is written to IndexedDB;
+ * a batch's bytes are read first, since an IndexedDB transaction can't wait
+ * for file reads. Only current formats (common/saved-format.js): 1.x's
+ * uncompressed one isn't read anymore.
+ */
 export async function importSaved(file, onProgress) {
   const { head, dataStart } = await readBackupHeader(file);
-  // Validate every binary range before writing any record to IndexedDB.
   validateBackupRanges(head.audio, dataStart, file.size);
   const vodMeta = new Map(head.vods.filter((v) => v && typeof v.vod === 'string').map((v) => [v.vod, v]));
   const result = { vods: new Set(), added: 0, skipped: 0, bytes: 0 };
   let hitQuota = false;
   for (let i = 0; i < head.audio.length; i += BATCH) {
-    // Read the bytes first: an IndexedDB transaction can't wait for file reads.
     const batch = [];
     let batchBad = 0;
     for (const entry of head.audio.slice(i, i + BATCH)) {
@@ -120,7 +133,6 @@ export async function importSaved(file, onProgress) {
           if (rec[name].byteLength !== len) throw new Error('The backup file is incomplete.');
         } else rec[name] = value;
       }
-      // Only current formats (common/saved-format.js): 1.x's uncompressed one isn't read anymore.
       if (!FORMATS.has(rec.fmt) || !(rec.data instanceof Uint8Array)) { batchBad++; continue; }
       batch.push({ key: entry.key, vod: m[1], rec });
     }

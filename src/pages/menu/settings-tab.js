@@ -17,6 +17,7 @@ const MODE_HELP = {
 
 let settingsReady;
 const settingsLoaded = new Promise((resolve) => { settingsReady = resolve; });
+/** - old saves may be removed */
 export async function loadSettings() {
   const settings = await api.storage.sync.get(DEFAULTS);
   for (const key of SETTING_KEYS) {
@@ -29,7 +30,7 @@ export async function loadSettings() {
       await api.storage.sync.set({ [key]: value });
       if (el.hasAttribute('data-reload')) $('note').hidden = false;
       refreshDependents();
-      if (NUMBERS.includes(key)) setTimeout(reloadSaved, 300); // old saves may be removed
+      if (NUMBERS.includes(key)) setTimeout(reloadSaved, 300);
       if (key === 'saveQuality' && value !== 'original') askBackground('compress', { quality: value }).then(reloadSaved);
     });
   }
@@ -37,14 +38,16 @@ export async function loadSettings() {
   settingsReady();
 }
 
-// No AAC encoder at all (neither WebCodecs nor the WebAssembly one, which
-// needs WebCodecs to decode AAC): High and Small can't be made there.
+/**
+ * No AAC encoder at all (neither WebCodecs nor the WebAssembly one, which
+ * needs WebCodecs to decode AAC): High and Small can't be made there.
+ */
 let aac = true;
+// - High and Small can't be made here: use Original, and say why.
 (async () => {
   aac = await canEncodeAac();
   await settingsLoaded;
   if (!aac) {
-    // High and Small can't be made here: use Original, and say why.
     for (const o of $('saveQuality').options) {
       if (o.value === 'original') continue;
       o.textContent += ' (not in this browser)';
@@ -58,6 +61,7 @@ let aac = true;
   refreshDependents();
 })();
 
+/** Greys out the settings that need "Save audio" when it's off. */
 function refreshDependents() {
   const on = $('saveAudio').checked;
   document.querySelectorAll('[data-needs="saveAudio"]').forEach((row) => {

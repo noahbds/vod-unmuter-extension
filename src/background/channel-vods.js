@@ -4,36 +4,51 @@ import { GQL_MAX_FIELDS, gqlJson } from '../common/twitch-names.js';
 import { leaveAlone } from './leave-alone.js';
 import { devSelection, devTrace, hoursAgo, log } from './background-state.js';
 
-// How far back. Twitch often deletes muted parts' originals within a day or
-// so, but on some channels keeps their "-unmuted" backups for weeks (README,
-// "How long Twitch keeps the original audio"). So VODs up to a week
-// old are checked once (a VOD with nothing left costs a sample of 24 parts:
-// check-order.js), at most LATE_PER_RUN of them per run (the others wait
-// for later runs), so a first run doesn't check dozens at once. The menu's
-// "Check now" button (`force` 'all') takes them all.
+/**
+ * How far back. Twitch often deletes muted parts' originals within a day or
+ * so, but on some channels keeps their "-unmuted" backups for weeks (README,
+ * "How long Twitch keeps the original audio"). So VODs up to a week
+ * old are checked once (a VOD with nothing left costs a sample of 24 parts:
+ * check-order.js), at most LATE_PER_RUN of them per run (the others wait
+ * for later runs), so a first run doesn't check dozens at once. The menu's
+ * "Check now" button (`force` 'all') takes them all.
+ */
 const WINDOW_HOURS = 7 * 24;
+/** Past this, a VOD counts as older (see WINDOW_HOURS). */
 const LATE_AFTER_HOURS = 36;
+/** How many older VODs a run checks (see WINDOW_HOURS). */
 const LATE_PER_RUN = 2;
-const RETRY_MINUTES = 15;     // don't redo a VOD more often than this
-// A stream still live: Twitch mutes it only after it ends (stream-end-watch.js
-// then starts a run within minutes), so every 2 hours is enough. Checking
-// every run would open the Twitch tab every 20 minutes whenever one of the
-// channels is live, which with "Channels I follow" is nearly always.
+/** Don't redo a VOD more often than this. */
+const RETRY_MINUTES = 15;
+/**
+ * A stream still live: Twitch mutes it only after it ends (stream-end-watch.js
+ * then starts a run within minutes), so every 2 hours is enough. Checking
+ * every run would open the Twitch tab every 20 minutes whenever one of the
+ * channels is live, which with "Channels I follow" is nearly always.
+ */
 const LIVE_EVERY_MINUTES = 120;
-export const MUTE_LATE_HOURS = 12; // Twitch can still mute parts this long after a stream (run-results.js too)
-// Twitch's API can say parts are muted before the VOD's playlist shows them
-// (all of them, or the latest ones). Such a VOD is checked again at each look of the end
-// watch, this many times, then every hour. `rec.lagChecks` counts them.
+/** Twitch can still mute parts this long after a stream (run-results.js too). */
+export const MUTE_LATE_HOURS = 12;
+/**
+ * Twitch's API can say parts are muted before the VOD's playlist shows them
+ * (all of them, or the latest ones). Such a VOD is checked again at each look of the end
+ * watch, this many times, then every hour. `rec.lagChecks` counts them.
+ */
 const LAG_CHECKS = 10;
+/** A VOD whose playlist doesn't show yet what Twitch's API says is muted. */
 export const isLagging = (rec) => rec.lagChecks > 0 && rec.lagChecks < LAG_CHECKS;
 
-// The muted seconds a VOD's last check covered. Twitch can mute a VOD in
-// several steps, hours apart (seen: 1440 s, then 6480 s), so a done VOD is
-// looked at again once Twitch's total is past this. `checkedMutedSeconds`
-// when a run noted it; otherwise (done from the saved list, or by a version
-// before 2.1.3) about 10 s per muted part: too low costs one more check.
-export const MUTE_SLACK_SECONDS = 30; // the API's total and the playlist's differ by up to 13 s
+/** The API's total and the playlist's differ by up to 13 s. */
+export const MUTE_SLACK_SECONDS = 30;
+/** About 10 s per muted part, with some slack. */
 const partsSeconds = (parts) => (parts || 0) * 10 + MUTE_SLACK_SECONDS;
+/**
+ * The muted seconds a VOD's last check covered. Twitch can mute a VOD in
+ * several steps, hours apart (seen: 1440 s, then 6480 s), so a done VOD is
+ * looked at again once Twitch's total is past this. `checkedMutedSeconds`
+ * when a run noted it; otherwise (done from the saved list, or by a version
+ * before 2.1.3) about 10 s per muted part: too low costs one more check.
+ */
 export function coveredSeconds(rec) {
   if (!rec.done) return rec.checkedMutedSeconds || 0;
   const byParts = partsSeconds(rec.muted || rec.restorable);
@@ -41,28 +56,34 @@ export function coveredSeconds(rec) {
   return rec.runMutedSeconds != null ? rec.checkedMutedSeconds : Math.min(rec.checkedMutedSeconds, byParts);
 }
 
-// Seconds of the VOD Twitch has muted, or null when Twitch didn't say.
+/** Seconds of the VOD Twitch has muted, or null when Twitch didn't say. */
 export function mutedSecondsOf(v) {
   const conn = v && v.muteInfo ? v.muteInfo.mutedSegmentConnection : undefined;
   if (conn === undefined) return null;
   return ((conn && conn.nodes) || []).reduce((sum, n) => sum + (Number(n && n.duration) || 0), 0);
 }
 
-// How long Twitch keeps a channel's original sound depends on the channel:
-// weeks for some, hours for others, and some have nothing left at the first
-// look (28 VODs of the 2026-12-12 log: all or nothing). It isn't a rule (a
-// channel whose VODs were all gone at 6 h had one whole at 31 h), so it only
-// decides what is saved first, never what is skipped.
-// `ch.lasting`: the last looks, oldest first: [hours after the stream's end,
-// 1 (still there) or 0 (nothing left)].
+/** How many of a channel's looks are kept (noteLasting). */
 const LASTING_KEPT = 8;
+/**
+ * Notes whether a VOD still had original sound. How long Twitch keeps a
+ * channel's original sound depends on the channel:
+ * weeks for some, hours for others, and some have nothing left at the first
+ * look (28 VODs of the 2026-12-12 log: all or nothing). It isn't a rule (a
+ * channel whose VODs were all gone at 6 h had one whole at 31 h), so it only
+ * decides what is saved first, never what is skipped.
+ * `ch.lasting`: the last looks, oldest first: [hours after the stream's end,
+ * 1 (still there) or 0 (nothing left)].
+ */
 export function noteLasting(ch, rec, result) {
   if (!ch || !result.ok || rec.live || !rec.endedAt || !result.asked) return;
   const hours = Math.max(0, Math.round((Date.now() - rec.endedAt) / 36e4) / 10);
   ch.lasting = (ch.lasting || []).concat([[hours, result.onTwitch > 0 ? 1 : 0]]).slice(-LASTING_KEPT);
 }
-// 'long' (still there past LATE_AFTER_HOURS), 'short' (there, then gone),
-// 'none' (never seen there), or null (not known yet).
+/**
+ * 'long' (still there past LATE_AFTER_HOURS), 'short' (there, then gone),
+ * 'none' (never seen there), or null (not known yet).
+ */
 function lastingOf(ch) {
   const looks = (ch && ch.lasting) || [];
   const late = looks.filter(([h]) => h > LATE_AFTER_HOURS).pop();
@@ -70,12 +91,15 @@ function lastingOf(ch) {
   if (!looks.some(([, there]) => !there)) return null;
   return looks.some(([, there]) => there) ? 'short' : 'none';
 }
-// The VODs a run could save, in the order it should: recent ones first,
-// those Twitch may delete soonest before the others, newest first. Then the
-// older ones (LATE_AFTER_HOURS), where what is left has lasted already: the
-// closest to the end of the window first, channels that never had anything
-// left last (they used to take both places of a run).
+/** The order of recent VODs by how long their channel keeps the originals. */
 const RECENT_FIRST = { short: 0, none: 0, long: 2 };
+/**
+ * Sort order of the VODs a run could save: recent ones first,
+ * those Twitch may delete soonest before the others, newest first. Then the
+ * older ones (LATE_AFTER_HOURS), where what is left has lasted already: the
+ * closest to the end of the window first, channels that never had anything
+ * left last (they used to take both places of a run).
+ */
 function saveFirst(a, b) {
   if (a.late !== b.late) return a.late ? 1 : -1;
   if (a.late) return (a.lasting === 'none') - (b.lasting === 'none') || a.endedAt - b.endedAt;
@@ -98,8 +122,8 @@ export async function findWork(channels, state, force, saved = new Map(), runId 
   // Channels with nothing to do get one summary line, not one line each
   // (with "Channels I follow" there can be hundreds).
   const quiet = { none: 0, done: 0, waiting: 0 };
-  const candidates = []; // VODs to save, put in order once every channel is known (saveFirst)
-  const looked = []; // { ch, notes } per channel, logged then
+  const candidates = [];
+  const looked = [];
   for (let start = 0; start < channels.length; start += GQL_MAX_FIELDS) {
     const batch = channels.slice(start, start + GQL_MAX_FIELDS);
     let data = null, batchErr = null;
@@ -136,7 +160,6 @@ export async function findWork(channels, state, force, saved = new Map(), runId 
         if (!live && now - endedAt > WINDOW_HOURS * 36e5) continue;
         const rec = state.vods[v.id] || (state.vods[v.id] = { channel: login, createdAt: v.createdAt });
         Object.assign(rec, { channel: login, createdAt: v.createdAt, title: v.title, live, endedAt: live ? null : endedAt, length: v.lengthSeconds });
-        // Yours to decide, so even for "Check now" and whatever Twitch mutes later.
         rec.skip = leaveAlone(v.id, { deleted: state.deleted, watched, live, length: v.lengthSeconds }) || null;
         if (rec.skip) {
           Object.assign(rec, { done: true, error: null });
@@ -166,8 +189,6 @@ export async function findWork(channels, state, force, saved = new Map(), runId 
           note(`${what}: no new muted part since ${hoursAgo(rec.lastRun)} (all saved)`);
           continue;
         }
-        // Muted since the last run looked at it: no waiting, Twitch may be
-        // deleting the originals already.
         const lastMuted = rec.runMutedSeconds ?? rec.checkedMutedSeconds;
         const newMuting = mutedSeconds !== null && lastMuted != null && mutedSeconds > lastMuted;
         // Without Twitch's mute info: a live stream every 2 hours.
@@ -186,7 +207,7 @@ export async function findWork(channels, state, force, saved = new Map(), runId 
     if (c.late && force !== 'all' && lateTaken >= LATE_PER_RUN) { c.note(`${c.what}: older than ${LATE_AFTER_HOURS} h, checked in a later run (${LATE_PER_RUN} such VODs per run)`); continue; }
     if (c.late) lateTaken++;
     c.note(`${c.what}: to save${c.late ? ' (older VOD: Twitch may have kept "-unmuted" backups)' : c.lasting === 'short' || c.lasting === 'none' ? ' (first: this channel\'s sound goes fast)' : ''}`);
-    c.rec.runMutedSeconds = c.mutedSeconds; // what this run is sent for (run-results.js)
+    c.rec.runMutedSeconds = c.mutedSeconds;
     work.push(c.id);
   }
   for (const { ch, notes } of looked) {

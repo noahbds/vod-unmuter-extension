@@ -1,5 +1,3 @@
-// Hook module (page and player worker): see src/hook/hook-core.js.
-//
 // The VOD's direct playlist instead of Twitch's SSAI one (playlists.js
 // calls these from its fetch hook).
 
@@ -10,12 +8,15 @@ import { askPlaybackToken } from '../../common/twitch-vod-access.js';
 import { bestToken, viewerAuth } from './ssai-token.js';
 import { gqlTokenSummary, sessionData, tokenSummary, usherRequest, variantDiff, variantsOf } from '../../dev/collect/hook/ssai-info.js';
 
-// Twitch's VOD SSAI experiment ("vod_ssai_options.enabled") routes the player
-// through elastic-weaver (/v1/vod/<token>.m3u8) with opaque /v1/segment/*.mp4
-// URLs that hide "-muted" filenames and serve only a 3-segment sliding window.
-// Requesting the token without Device-ID and with platform "_" returns the
-// direct CloudFront VOD playlist instead, preserving login/sub access.
+/**
+ * Twitch's VOD SSAI experiment ("vod_ssai_options.enabled") routes the player
+ * through elastic-weaver (/v1/vod/<token>.m3u8) with opaque /v1/segment/*.mp4
+ * URLs that hide "-muted" filenames and serve only a 3-segment sliding window.
+ * Requesting the token without Device-ID and with platform "_" returns the
+ * direct CloudFront VOD playlist instead, preserving login/sub access.
+ */
 export const GQL_RE = /^https:\/\/gql\.twitch\.tv\/gql(\?|$)/;
+/** A VOD's master playlist address, with its id. */
 const VOD_MASTER_RE = /\/vod\/(?:v\d+\/)?(\d+)\.m3u8/;
 
 function parseVodToken(bodyText) {
@@ -62,6 +63,7 @@ function gqlOpName(rawReqBody) {
   } catch (e) { return null; }
 }
 
+/** A GQL request's body with its VOD token requests asking for platform "_" (no SSAI); unchanged if it has none. */
 function stripSsaiFromGqlBody(rawReqBody) {
   const parsed = JSON.parse(rawReqBody);
   const items = Array.isArray(parsed) ? parsed : [parsed];
@@ -84,6 +86,7 @@ function stripSsaiFromGqlBody(rawReqBody) {
   return touched ? JSON.stringify(parsed) : rawReqBody;
 }
 
+/** - fall back to Twitch's response */
 export async function maybeStripVodSsai(input, init, url, res, rawReqBody) {
   if (!res.ok || !rawReqBody || !/(?:videoPlaybackAccessToken|PlaybackAccessToken)/.test(rawReqBody)) return res;
   let info = null;
@@ -151,6 +154,11 @@ export async function maybeStripVodSsai(input, init, url, res, rawReqBody) {
   return res;
 }
 
+/**
+ * The direct playlist for an SSAI master playlist, or null (then Twitch's
+ * answer is used). The token is asked with the viewer's login when there is
+ * one: anonymous tokens stop at 1080p (ssai-token.js).
+ */
 export async function maybeUnwrapWeaverMaster(playlistUrl, text, init) {
   const idMatch = String(playlistUrl || '').match(VOD_MASTER_RE);
   if (!idMatch || !/\/v\d+\/vod\//.test(text)) return null;
@@ -169,8 +177,6 @@ export async function maybeUnwrapWeaverMaster(playlistUrl, text, init) {
   };
   let step = 'gql', gqlMs = null;
   try {
-    // With the viewer's login when there is one: anonymous tokens stop at
-    // 1080p (ssai-token.js).
     const askToken = async (auth) => {
       const r = await askPlaybackToken(vodId, '_', { token: auth || undefined, fetchImpl: (u, o) => realFetch.call(scope, u, o) });
       if (!r.ok) return { status: r.status, tok: null };

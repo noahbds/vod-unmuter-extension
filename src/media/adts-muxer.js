@@ -1,5 +1,7 @@
-// Hook module (page and player worker): see src/hook/hook-core.js. Pure: no state, no browser APIs.
+// Library (the hook and the storage worker). Pure: no state, no browser APIs.
+// AAC frames with ADTS headers, and MPEG-TS audio packets made from them.
 
+/** The byte arrays `parts`, one after the other in a new array. */
 export const concat = (parts) => {
   const out = new Uint8Array(parts.reduce((n, b) => n + b.length, 0));
   let w = 0;
@@ -7,7 +9,10 @@ export const concat = (parts) => {
   return out;
 };
 
-// AAC frames (ADTS) carried by a segment's audio packets.
+/**
+ * AAC frames (ADTS) carried by a segment's audio packets, from the first
+ * packet that starts a PES unit (its header is skipped).
+ */
 export function packetsToAdts(packets) {
   const parts = [];
   let started = false;
@@ -20,20 +25,23 @@ export function packetsToAdts(packets) {
       if (p + 9 > o + 188) continue;
       p += 9 + packets[p + 8];
       started = true;
-    } // skip the PES header
+    }
     if (started && p < o + 188) parts.push(packets.subarray(p, o + 188));
   }
   return concat(parts);
 }
+/** Whether an ADTS frame header (0xFFF sync word, layer 0) starts at `i`. */
 const isSync = (es, i) => es[i] === 0xff && (es[i + 1] & 0xf6) === 0xf0;
+/**
+ * The ADTS frames in `es`. A real frame ends where the next one starts (or at
+ * the end). Anything else is a stray 0xFFF inside the data: look further
+ * instead of giving up on the rest of the part.
+ */
 export function splitAdts(es) {
   const frames = [];
   for (let i = 0; i + 7 <= es.length;) {
     if (!isSync(es, i)) { i++; continue; }
     const len = ((es[i + 3] & 3) << 11) | (es[i + 4] << 3) | (es[i + 5] >> 5);
-    // A real frame ends where the next one starts (or at the end). Anything
-    // else is a stray 0xFFF inside the data: look further instead of giving
-    // up on the rest of the part.
     const end = i + len;
     if (len < 7 || end > es.length || (end + 1 < es.length && !isSync(es, end))) { i++; continue; }
     frames.push(es.subarray(i, end));
@@ -41,10 +49,12 @@ export function splitAdts(es) {
   }
   return frames;
 }
+/** The sample rates an ADTS header can name, by their index. */
 export const ADTS_RATES = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350];
+/** An ADTS frame's sample rate and channels (48 kHz stereo if unreadable). */
 export const adtsInfo = (f) => ({ sampleRate: ADTS_RATES[(f[2] >> 2) & 0xf] || 48000, channels: (((f[2] & 1) << 2) | (f[3] >> 6)) || 2 });
 
-// Wraps a bare AAC frame with a 7-byte ADTS header (objectType 2 = AAC-LC).
+/** Wraps a bare AAC frame with a 7-byte ADTS header (objectType 2 = AAC-LC). */
 export function wrapAdts(raw, sampleRate, channels, objectType = 2) {
   const rate = ADTS_RATES.indexOf(sampleRate);
   if (rate < 0 || objectType < 1 || objectType > 4 || channels < 1 || channels > 7) return null;
@@ -56,10 +66,14 @@ export function wrapAdts(raw, sampleRate, channels, objectType = 2) {
   return f;
 }
 
-// AAC frames -> MPEG-TS audio packets (PID 0x100; spliceAudio renumbers it).
+/**
+ * AAC frames -> MPEG-TS audio packets (PID 0x100; spliceAudio renumbers it).
+ * Each AAC frame lasts 1024 samples on the 90 kHz clock; a packet's unused
+ * room is filled by an adaptation field (stuffing).
+ */
 export function muxAdts(frames, pts, sampleRate) {
   const PER_PES = 4;
-  const ticks = (1024 * 90000) / sampleRate; // 90 kHz clock per AAC frame
+  const ticks = (1024 * 90000) / sampleRate;
   const packets = [];
   let cc = 0;
   for (let i = 0; i < frames.length; i += PER_PES) {
@@ -80,7 +94,7 @@ export function muxAdts(frames, pts, sampleRate) {
         pkt.set(pes.subarray(o, o + 184), 4);
         o += 184;
       } else {
-        pkt[3] = 0x30 | cc; // adaptation field = stuffing
+        pkt[3] = 0x30 | cc;
         const af = 183 - left;
         pkt[4] = af;
         if (af > 0) { pkt[5] = 0; pkt.fill(0xff, 6, 5 + af); }

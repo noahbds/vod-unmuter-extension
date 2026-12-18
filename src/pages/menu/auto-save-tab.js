@@ -5,6 +5,7 @@ import { bindChannelForm } from '../page-parts/channel-input.js';
 import { VU_AUTO_CHECK_NOW } from '../../common/messages.js';
 import { timeAgo } from '../../common/format.js';
 
+/** A channel's line under its name: its latest VOD's state, or its error. */
 function channelStatus(autoState, login, ch) {
   const vods = Object.entries(autoState.vods || {})
     .filter(([, v]) => v.channel === login)
@@ -27,8 +28,10 @@ function channelStatus(autoState, login, ch) {
   return status;
 }
 
-// "Channels I follow": a summary, and the followed channels that had a VOD
-// lately (the others have nothing to show).
+/**
+ * "Channels I follow": a summary, and the followed channels that had a VOD
+ * lately (the others have nothing to show).
+ */
 function renderFollowed(on, followed, autoChannels, autoState) {
   const box = $('followedBox');
   box.hidden = !on;
@@ -56,6 +59,11 @@ function renderFollowed(on, followed, autoChannels, autoState) {
   return logins;
 }
 
+/**
+ * Draws the auto-save channels, then the channels whose VODs you saved (in
+ * the extension's copy of the list) but that aren't auto-saved: one click to
+ * add.
+ */
 export async function renderChannels() {
   const { autoChannels, autoFollowed } = await api.storage.sync.get({ autoChannels: [], autoFollowed: false });
   const { autoState, followedChannels } = await api.storage.local.get({ autoState: { vods: {}, channels: {} }, followedChannels: null });
@@ -78,8 +86,7 @@ export async function renderChannels() {
         },
       }, '✕')));
   }
-  // Channels whose VODs you saved, but that aren't auto-saved: one click to add.
-  const saved = ((await api.storage.local.get({ savedCache: null })).savedCache || {}).vods || []; // the extension's copy of the list
+  const saved = ((await api.storage.local.get({ savedCache: null })).savedCache || {}).vods || [];
   const counts = new Map();
   for (const v of saved) if (v.channel) counts.set(v.channel, (counts.get(v.channel) || 0) + 1);
   const suggestions = [...counts].filter(([c]) => !autoChannels.includes(c) && !followedLogins.includes(c)).sort((a, b) => b[1] - a[1]).slice(0, 4);
@@ -113,7 +120,7 @@ bindChannelForm({
 $('checkNow').addEventListener('click', async () => {
   $('checkNow').disabled = true;
   $('checkNow').textContent = 'Checking…';
-  try { await api.runtime.sendMessage({ vu: VU_AUTO_CHECK_NOW, all: true }); } catch (e) { /* ignore */ }
+  try { await api.runtime.sendMessage({ vu: VU_AUTO_CHECK_NOW, all: true }); } catch (e) {}
   $('checkNow').disabled = false;
   $('checkNow').textContent = 'Check now';
   renderChannels();

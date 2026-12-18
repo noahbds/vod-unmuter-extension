@@ -2,7 +2,10 @@
 // confirm() is wider than the menu, which cuts off its text and buttons.
 import { h as el } from '../../common/dom.js';
 
-// Resolves to true (the button) or false (Cancel, Escape, a click outside).
+/**
+ * Resolves to true (the button) or false (Cancel, Escape, a click outside).
+ * Cancel has the focus: Enter alone deletes nothing.
+ */
 export function confirmBox({ title, text, button }) {
   return new Promise((resolve) => {
     const cancel = el('button', { type: 'button', onclick: () => box.close() }, 'Cancel');
@@ -13,6 +16,6 @@ export function confirmBox({ title, text, button }) {
     box.addEventListener('close', () => { box.remove(); resolve(box.returnValue === 'ok'); });
     document.body.append(box);
     box.showModal();
-    cancel.focus(); // (Enter alone deletes nothing)
+    cancel.focus();
   });
 }

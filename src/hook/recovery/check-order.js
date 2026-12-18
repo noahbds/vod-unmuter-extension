@@ -1,4 +1,5 @@
-// Hook module (page and player worker): see src/hook/hook-core.js.
+// Checking a VOD's muted parts: which first (a sample, the part being played),
+// how many at once, and what the result means for the rest.
 
 import { IS_PAGE, saveMode, settings } from '../base/hook-state.js';
 import { log, logGroup, trace, tracing } from '../base/hook-log.js';
@@ -18,9 +19,11 @@ import { MAX_PARALLEL } from './request-limits.js';
 import { clock } from '../../common/format.js';
 
 const SAMPLE_SIZE = 24;
-// Past this, with nothing found in the sample, the rest isn't checked one
-// by one: past that age, a VOD has all of its sound left or none of it (28 of
-// 28 in the 2026-12-12 log). A part that is played is still checked then.
+/**
+ * Past this, with nothing found in the sample, the rest isn't checked one
+ * by one: past that age, a VOD has all of its sound left or none of it (28 of
+ * 28 in the 2026-12-12 log). A part that is played is still checked then.
+ */
 const SKIP_REST_AFTER_H = 36;
 
 // Once a VOD is checked, its saved record learns how much of it was muted
@@ -79,17 +82,20 @@ export function pickNextSegment(pool, position) {
   return pool.shift();
 }
 
-// A small pool of workers, each finishing one segment before taking the next.
-// A paused job (a quality the player isn't playing) stops taking segments
-// and waits until it's played again.
-// `report` (optional) collects each part's result for the logs.
+/**
+ * A small pool of workers, each finishing one segment before taking the next.
+ * A paused job (a quality the player isn't playing) stops taking segments
+ * and waits until it's played again.
+ * `report` (optional) collects each part's result for the logs.
+ * - Gate the rest behind the spread sample on non-live VODs so an all-deleted
+ *   VOD (even under 36 h old) short-circuits after the 24-segment spread sample
+ *   instead of sending thousands of 403 requests.
+ * - Several checks of one job can wait at once (the main one, and a re-check).
+ */
 async function checkSegments(job, order, sample, report) {
   const sampleQueue = sample ? order.filter((s) => sample.has(s)) : [];
   const restQueue = sample ? order.filter((s) => !sample.has(s)) : order.slice();
   const take = () => (sampleQueue.length ? sampleQueue.shift() : pickNextSegment(restQueue, job.position));
-  // Gate the rest behind the spread sample on non-live VODs so an all-deleted
-  // VOD (even under 36 h old) short-circuits after the 24-segment spread
-  // sample instead of sending thousands of 403 requests.
   const oldVod = !!job.endedAt && Date.now() - job.endedAt > SKIP_REST_AFTER_H * 36e5;
   const gated = !!sample && !job.live && (oldVod || sample.size >= SAMPLE_SIZE);
   let inSample = 0;
@@ -131,15 +137,17 @@ async function checkSegments(job, order, sample, report) {
   flushGone();
 }
 
-// Parts that counted as unmuted thanks to their saved copy lost it (deleted
-// from the menu, or "Parts ahead of me" dropped it): ask Twitch about them now.
+/**
+ * Parts that counted as unmuted thanks to their saved copy lost it (deleted
+ * from the menu, or "Parts ahead of me" dropped it): ask Twitch about them now.
+ * - Every one of them was counted as checked; `found` counts parts that have a
+ *   source. checkSegments counts them again.
+ */
 export async function recheckSaved(job, segs) {
   const list = segs.filter((s) => s.source === 'saved' && !job.saved.has(s.num));
   if (!list.length) return;
   trace('check', job, `re-checking ${list.length} part(s) whose saved copy was removed`, { parts: ranges(list.map((x) => x.num)) });
   for (const s of list) { s.source = undefined; s.confirmed = false; }
-  // Every one of them was counted as checked; `found` counts parts that
-  // have a source. checkSegments counts them again.
   job.done -= list.length;
   job.found = job.segs.filter((s) => s.source).length;
   const started = Date.now();
@@ -151,7 +159,10 @@ export async function recheckSaved(job, segs) {
   if (job.finished) { sendResult(job); noteVodTotals(job, true); }
 }
 
-// New muted segments in a VOD that is still recording.
+/**
+ * New muted segments in a VOD that is still recording.
+ * - Save the new ones too (or right after a save that is running now).
+ */
 export async function checkMore(job, segs) {
   const started = Date.now();
   trace('check', job, `checking ${segs.length} newly muted part(s) (VOD still recording)`, { parts: ranges(segs.map((x) => x.num)) });
@@ -168,12 +179,21 @@ export async function checkMore(job, segs) {
   if (isCurrent(job)) maybeSaveAll(job);
 }
 
+/**
+ * - Furthest position reached in this VOD before ("Parts ahead of me"), and the
+ *   size/date of audio already saved on disk for it.
+ * - Parts saved on this computer can be unmuted whatever Twitch still has:
+ *   count them at once and don't ask Twitch about them. (Playing one still
+ *   tries Twitch's original file first, see segments.js.)
+ * - A sample spread over the whole VOD is checked first, for an early verdict;
+ *   then everything else in playback order. A small pool of workers each
+ *   finishes one segment before taking the next.
+ * - Old VOD, nothing left in the sample: only the saved copy counts.
+ */
 export async function checkAll(job) {
   const started = Date.now();
   job.saved = await loadSavedNums(job.vodKey);
   job.cachedGone = await loadGone(job);
-  // Furthest position reached in this VOD before ("Parts ahead of me"), and
-  // the size/date of audio already saved on disk for it.
   try {
     const info = (await listSaved(true)).find((v) => v.vod === job.vodKey);
     if (info) {
@@ -182,11 +202,8 @@ export async function checkAll(job) {
       if (info.savedAt) job.savedAt = info.savedAt;
       if (info.pinned) job.pinned = true;
     }
-  } catch (e) { /* none */ }
+  } catch (e) {}
   if (job.behind && saveMode() === 'unplayed' && !job.auto) await dropBehind(job, []);
-  // Parts saved on this computer can be unmuted whatever Twitch still has:
-  // count them at once and don't ask Twitch about them. (Playing one still
-  // tries Twitch's original file first, see segments.js.)
   const savedSegs = job.segs.filter((s) => job.saved.has(s.num));
   for (const s of savedSegs) setResult(s, 'saved');
   job.done += savedSegs.length;
@@ -196,9 +213,6 @@ export async function checkAll(job) {
   if (streamedAt) job.endedAt = streamedAt + job.total * 1000;
   sendState(job);
 
-  // A sample spread over the whole VOD is checked first, for an early
-  // verdict; then everything else in playback order. A small pool of
-  // workers each finishes one segment before taking the next.
   const toCheck = job.segs.filter((s) => !job.saved.has(s.num));
   const n = toCheck.length;
   const sample = new Set();
@@ -224,7 +238,6 @@ export async function checkAll(job) {
   await tryAudioFirst(job, order);
   await checkSegments(job, order, sample, report);
   if (job.skipRest) {
-    // Old VOD, nothing left in the sample: only the saved copy counts.
     let skipped = 0;
     for (const s of job.segs) {
       if (s.source !== undefined || s.confirmed) continue;
@@ -254,8 +267,10 @@ export async function checkAll(job) {
   retryUnknown(job, 1);
 }
 
-// The end of a VOD's check, in words: how much is muted, what can be
-// unmuted and from where, and why the rest can't.
+/**
+ * The end of a VOD's check, in words: how much is muted, what can be
+ * unmuted and from where, and why the rest can't.
+ */
 export function checkSummary(job, restored, gone, unknown) {
   const muted = job.segs.reduce((n, s) => n + s.duration, 0);
   const from = {};
@@ -270,10 +285,13 @@ export function checkSummary(job, restored, gone, unknown) {
     (job.cachedGone ? ` · ${job.cachedGone} files already known as deleted (no request)` : '');
 }
 
+/** "1.2 s" since `since`, for the log. */
 const seconds = (since) => `${((Date.now() - since) / 1000).toFixed(1)} s`;
 
-// A check's summary, with each part's result under it (Debug logging only):
-// one collapsed group in the console.
+/**
+ * A check's summary, with each part's result under it (Debug logging only):
+ * one collapsed group in the console.
+ */
 function logChecks(job, summary, report) {
   const lines = settings.debug && report.length
     ? ['("remembered": known from an earlier check or from the deleted-files cache, so no request was sent)'].concat(describeChecks(report))
@@ -281,9 +299,12 @@ function logChecks(job, summary, report) {
   logGroup('info', `${jobName(job)}: ${summary}`, lines);
 }
 
-// Segments that couldn't be checked because of network problems are
-// checked again later (30 s, 2 min, 5 min).
-const RETRY_SECONDS = [0, 30, 120, 300]; // by attempt
+/** The wait before each retry, by attempt. */
+const RETRY_SECONDS = [0, 30, 120, 300];
+/**
+ * Segments that couldn't be checked because of network problems are
+ * checked again later (30 s, 2 min, 5 min).
+ */
 export function retryUnknown(job, attempt) {
   const todo = () => job.segs.filter((x) => !x.source && x.unknown && !x.confirmed);
   if (!todo().length || attempt > 3 || job.retryTimer) return;

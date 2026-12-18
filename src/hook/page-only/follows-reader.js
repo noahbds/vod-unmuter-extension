@@ -1,16 +1,5 @@
-// Hook module, page only (never in the player worker): see src/hook/hook-page.js.
-//
 // "Auto-save channels I follow": the list of channels the viewer follows,
 // read with their own Twitch login.
-//
-// Twitch answers "service error" to hand-written queries for follows (any
-// follows field, logged in or not: measured 2026-12), and only serves them
-// through the saved ("persisted") query its own Following page sends,
-// ChannelFollows. Its id changes when Twitch updates its site: the id below
-// was current in 2026-12, and the page remembers the newest one it sees
-// Twitch send (twitch.tv localStorage). Twitch may also ask for an integrity
-// token: the latest headers Twitch's own requests carried are kept (in
-// memory, never stored) and reused then.
 
 import { scope } from '../../common/global-scope.js';
 import { devHooks, IS_PAGE, realFetch } from '../base/hook-state.js';
@@ -18,11 +7,27 @@ import { log } from '../base/hook-log.js';
 import { CLIENT_ID } from '../../common/twitch-names.js';
 import { twitchLogin } from './twitch-login.js';
 
+/**
+ * The saved ("persisted") query Twitch's own Following page sends. Twitch
+ * answers "service error" to hand-written queries for follows (any follows
+ * field, logged in or not: measured 2026-12), and only serves them through it.
+ */
 const FOLLOWS_OP = 'ChannelFollows';
+/**
+ * Its id, current in 2026-12. It changes when Twitch updates its site: the
+ * page remembers the newest one it sees Twitch send (FOLLOWS_HASH_KEY).
+ */
 const FOLLOWS_HASH = 'eecf815273d3d949e5cf0085cc5084cd8a1b5b7b6f7990cf43cb0beadf546907';
+/** Where the newest id is kept (twitch.tv localStorage). */
 const FOLLOWS_HASH_KEY = 'vod-unmuter-follows-hash';
+/**
+ * Twitch may ask for an integrity token: the latest of these headers Twitch's
+ * own requests carried are kept (in memory, never stored) and reused then.
+ */
 const INTEGRITY_HEADERS = ['client-integrity', 'x-device-id', 'client-session-id', 'client-version'];
+/** The latest INTEGRITY_HEADERS seen. */
 let twitchHeaders = null;
+/** Notes the follows query id and the integrity headers of Twitch's own GQL requests. */
 function noteTwitchRequest(input, init) {
   try {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input && input.url;
@@ -37,7 +42,7 @@ function noteTwitchRequest(input, init) {
     if (!h.get('client-integrity')) return;
     twitchHeaders = {};
     for (const k of INTEGRITY_HEADERS) if (h.get(k)) twitchHeaders[k] = h.get(k);
-  } catch (e) { /* ignore */ }
+  } catch (e) {}
 }
 if (IS_PAGE) {
   const wrapped = scope.fetch;
@@ -47,11 +52,14 @@ if (IS_PAGE) {
   };
 }
 
-const FOLLOWS_PAGES = 20; // 2,000 channels
+/** 2,000 channels */
+const FOLLOWS_PAGES = 20;
 
-// One GQL request (`body`: { query } or a persisted operation) with the
-// viewer's login; sent again with Twitch's own headers if it asks for an
-// integrity token.
+/**
+ * One GQL request (`body`: { query } or a persisted operation) with the
+ * viewer's login; sent again with Twitch's own headers if it asks for an
+ * integrity token.
+ */
 async function askTwitch(token, body) {
   const once = async (extra) => {
     const headers = Object.assign({ 'Client-ID': CLIENT_ID, Authorization: 'OAuth ' + token }, extra || {});
@@ -67,16 +75,19 @@ async function askTwitch(token, body) {
   if (integrity(reply)) throw new Error('Twitch asked for a check this page can\'t give: open any twitch.tv page, then try again');
   return reply;
 }
+/** The first error Twitch's answer gives, or 'no list'. */
 const firstError = (reply) => (reply && reply.errors && reply.errors[0] && reply.errors[0].message) || 'no list';
 
-// One page of follows (at most 100: Twitch's limit), with Twitch's own query
-// (the newest id seen, then the built-in one). Pages after the first need an
-// integrity token (measured 2026-12): askTwitch adds Twitch's own headers
-// when this page has seen them (a Twitch tab running Twitch's site; the
-// extension's own robots.txt tab doesn't, so it never has them).
+/**
+ * One page of follows (at most 100: Twitch's limit), with Twitch's own query
+ * (the newest id seen, then the built-in one). Pages after the first need an
+ * integrity token (measured 2026-12): askTwitch adds Twitch's own headers
+ * when this page has seen them (a Twitch tab running Twitch's site; the
+ * extension's own robots.txt tab doesn't, so it never has them).
+ */
 async function followsPage(token, cursor) {
   let saved = null;
-  try { saved = scope.localStorage.getItem(FOLLOWS_HASH_KEY); } catch (e) { /* ignore */ }
+  try { saved = scope.localStorage.getItem(FOLLOWS_HASH_KEY); } catch (e) {}
   let last = null;
   for (const hash of [...new Set([saved, FOLLOWS_HASH].filter(Boolean))]) {
     const variables = Object.assign({ limit: 100, order: 'DESC' }, cursor ? { cursor } : {});
@@ -88,9 +99,11 @@ async function followsPage(token, cursor) {
   throw new Error(firstError(last));
 }
 
-// Resolves to { logins, partial? } or { error, loggedOut? }. `partial`: more
-// than 100 channels and no integrity token here: only the 100 most recently
-// followed (a Twitch tab can read the rest).
+/**
+ * Resolves to { logins, partial? } or { error, loggedOut? }. `partial`: more
+ * than 100 channels and no integrity token here: only the 100 most recently
+ * followed (a Twitch tab can read the rest).
+ */
 export async function readFollows() {
   const token = twitchLogin();
   if (!token) return { error: 'not logged in to Twitch', loggedOut: true };

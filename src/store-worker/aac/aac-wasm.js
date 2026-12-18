@@ -1,68 +1,82 @@
-// Storage worker only (src/store-worker/compress-db.js, through aac-encode.js).
-//
-// The AAC encoder for browsers whose WebCodecs has none (Firefox; Chrome on
-// Linux): FFmpeg's AAC encoder built to WebAssembly, from
-// @mediabunny/aac-encoder (MPL-2.0; FFmpeg: LGPL-2.1). Its worker build is
-// shipped unchanged as aac-encoder.js (tools/build.mjs), a web-accessible file
-// of the extension: bridge.js tells the page its address with the settings,
-// the page tells this worker (setAacEncoder). It's fetched only the first
-// time something is compressed without WebCodecs, and runs in a worker of
-// its own, stopped again when compressing is over.
-//
-// Its messages ({ id, command: { type, data } } → { id, success, data }):
-// init { numberOfChannels, sampleRate, bitrate } → { ctx, frameSize };
-// encode { ctx, audioData (one frame: frameSize interleaved f32 samples per
-// channel), timestamp } → { packets }; flush { ctx } → { packets }, and the
-// encoder starts afresh (the same ctx encodes the next part). Packets are
-// raw AAC: each gets its 7-byte ADTS header here.
+// Storage worker only (compress-db.js, through aac-encode.js): the AAC encoder
+// for browsers whose WebCodecs has none (Firefox; Chrome on Linux): FFmpeg's
+// built to WebAssembly, from @mediabunny/aac-encoder (MPL-2.0; FFmpeg:
+// LGPL-2.1), shipped unchanged as aac-encoder.js (tools/build.mjs). Fetched
+// only the first time something is compressed without WebCodecs.
 import { log } from '../store-log.js';
 import { wrapAdts } from '../../media/adts-muxer.js';
 import { unlessStuck, watchers } from './codec-watchdog.js';
 
-const IDLE_MS = 30000; // the worker (and its memory) goes after this long unused
+/** The worker (and its memory) goes after this long unused. */
+const IDLE_MS = 30000;
 
+/**
+ * The encoder's address: a web-accessible file of the extension. bridge.js
+ * tells the page with the settings, the page tells this worker
+ * (setAacEncoder).
+ */
 let encoderUrl = null;
+/** Starts the encoder's worker. A worker must come from the page's origin: started from a copy. */
 let makeWorker = async (url) => {
   const r = await fetch(url);
   if (!r.ok) throw new Error(`the encoder file answered ${r.status}`);
-  // A worker must come from the page's origin: started from a copy.
   const blobUrl = URL.createObjectURL(new Blob([await r.text()], { type: 'text/javascript' }));
   const w = new Worker(blobUrl);
   setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
   return w;
 };
 
-// Only the extension's own file (any page script on twitch.tv can reach the
-// storage worker's functions).
+/**
+ * Only the extension's own file (any page script on twitch.tv can reach the
+ * storage worker's functions).
+ */
 export function setAacEncoder(url) {
   if (typeof url === 'string' && /^(moz|chrome)-extension:\/\/[^/]+\/aac-encoder\.js$/.test(url)) encoderUrl = url;
   return !!encoderUrl;
 }
 
-// Tests: a worker factory of their own (Node's worker_threads).
+/** Tests: a worker factory of their own (Node's worker_threads). */
 export function setAacWorkerFactory(factory, url) {
   makeWorker = factory;
   encoderUrl = url;
   stop();
 }
 
+/** Whether the WebAssembly encoder can be used here. */
 export const wasmAvailable = () => !!encoderUrl && typeof WebAssembly === 'object';
 
-// At most this many encoders at once, each a worker with its own memory. A
-// second one only starts when an encode is asked while the first is busy
-// (compress-db.js `lanes`). Measured in Node: 92 ms per part with one, 48
-// with two.
+/**
+ * At most this many encoders at once, each a worker with its own memory. A
+ * second one only starts when an encode is asked while the first is busy
+ * (compress-db.js `lanes`). Measured in Node: 92 ms per part with one, 48
+ * with two.
+ */
 export const MAX_ENCODERS = 2;
-const pool = Array.from({ length: MAX_ENCODERS }, () => ({ running: null, busy: 0, idleTimer: null })); // running: Promise of { call, ctxs, queue }
+/** The encoders. `running`: Promise of { call, ctxs, queue }. */
+const pool = Array.from({ length: MAX_ENCODERS }, () => ({ running: null, busy: 0, idleTimer: null }));
 
+/** Stops an encoder's worker. */
 function stopOne(slot) {
   clearTimeout(slot.idleTimer);
   const r = slot.running;
   slot.running = null;
   if (r) r.then((e) => e.terminate(), () => {});
 }
+/** Stops every encoder's worker. */
 const stop = () => pool.forEach(stopOne);
 
+/**
+ * Starts an encoder's worker and talks to it. Its messages
+ * ({ id, command: { type, data } } → { id, success, data }):
+ * init { numberOfChannels, sampleRate, bitrate } → { ctx, frameSize };
+ * encode { ctx, audioData (one frame: frameSize interleaved f32 samples per
+ * channel), timestamp } → { packets }; flush { ctx } → { packets }, and the
+ * encoder starts afresh (the same ctx encodes the next part). Packets are
+ * raw AAC: each gets its 7-byte ADTS header here. `ctxs`: "rate|channels|
+ * bitrate" -> Promise of { ctx, frameSize }. `queue`: one encode at a time,
+ * since a ctx holds one stream. The worker is stopped again when
+ * compressing is over (IDLE_MS).
+ */
 async function start() {
   const w = await makeWorker(encoderUrl);
   const waiting = new Map();
@@ -105,10 +119,11 @@ async function start() {
       tail = run.catch(() => {});
       return run;
     },
-    terminate() { fail(new Error('stopped')); try { w.terminate(); } catch (e) { /* gone */ } },
+    terminate() { fail(new Error('stopped')); try { w.terminate(); } catch (e) {} },
   };
 }
 
+/** A slot's encoder, started if it isn't running. */
 function encoder(slot) {
   clearTimeout(slot.idleTimer);
   if (!slot.running) {
@@ -122,10 +137,12 @@ function encoder(slot) {
   return slot.running;
 }
 
-// chans: one Float32Array per channel. Returns the ADTS frames, the
-// encoder's start-up frames included (aac-encode.js cuts them, as with
-// WebCodecs). A crashed or stuck encoder is replaced and retried once on the
-// SAME slot (never touching the other warm worker).
+/**
+ * chans: one Float32Array per channel. Returns the ADTS frames, the
+ * encoder's start-up frames included (aac-encode.js cuts them, as with
+ * WebCodecs). A crashed or stuck encoder is replaced and retried once on the
+ * SAME slot (never touching the other warm worker).
+ */
 export async function wasmEncodePcm(chans, info, kbps) {
   try { return await encodeOnce(chans, info, kbps); } catch (e) {
     if (!e || !e.replaced) throw e;
@@ -140,7 +157,6 @@ async function encodeOnce(chans, info, kbps, again = false, preferredSlot = null
   let mine = null, enc = null;
   try {
     mine = encoder(slot);
-    // (Waiting behind another part: that one's answers count too.)
     return await unlessStuck(mine.then((x) => { enc = x; return encodeWith(x, chans, info, kbps); }), 'the AAC encoder', () => (enc ? enc.answers() + 1 : 0));
   } catch (e) {
     if (e && (e.stuck || (enc && enc.broken()))) {
@@ -155,10 +171,11 @@ async function encodeOnce(chans, info, kbps, again = false, preferredSlot = null
     slot.busy--;
     clearTimeout(slot.idleTimer);
     if (!slot.busy) slot.idleTimer = setTimeout(() => stopOne(slot), IDLE_MS);
-    if (slot.idleTimer && slot.idleTimer.unref) slot.idleTimer.unref(); // Node (tests): doesn't keep it running
+    if (slot.idleTimer && slot.idleTimer.unref) slot.idleTimer.unref();
   }
 }
 
+/** - the last one padded with silence */
 function encodeWith(enc, chans, info, kbps) {
   return enc.queue(async () => {
     const key = info.sampleRate + '|' + info.channels + '|' + kbps;
@@ -171,7 +188,7 @@ function encodeWith(enc, chans, info, kbps) {
     const n = chans[0].length, C = info.channels;
     const sent = [];
     for (let off = 0; off < n; off += frameSize) {
-      const buf = new Float32Array(frameSize * C); // the last one padded with silence
+      const buf = new Float32Array(frameSize * C);
       const m = Math.min(frameSize, n - off);
       for (let c = 0; c < C; c++) {
         const ch = chans[c];

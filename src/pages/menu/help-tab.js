@@ -3,6 +3,13 @@
 // part from here.
 import { $, api, askBackground } from '../page-parts/background-request.js';
 
+/**
+ * The auto-save part of the report: { lines, problems, notes }. Only channels
+ * still auto-saved count.
+ * - Subscriber-only without a subscription is expected: a note, not a problem.
+ *   One note for all of them, each channel named once (a channel can have
+ *   several such VODs).
+ */
 async function autoSaveReport() {
   const { autoChannels: own, autoFollowed } = await api.storage.sync.get({ autoChannels: [], autoFollowed: false });
   const { autoState, followedChannels } = await api.storage.local.get({ autoState: { vods: {}, channels: {} }, followedChannels: null });
@@ -17,12 +24,9 @@ async function autoSaveReport() {
     const ch = (autoState.channels || {})[login] || {};
     if (ch.error) problems.push(`auto-save ${login}: ${ch.error}`);
   }
-  // Subscriber-only without a subscription is expected: a note, not a
-  // problem. One note for all of them, each channel named once (a channel
-  // can have several such VODs).
   const subOnly = new Set(), tnsFailed = new Set(), tnsOld = new Set();
   for (const [id, v] of Object.entries(autoState.vods || {})) {
-    if (!autoChannels.includes(v.channel)) continue; // channel removed since
+    if (!autoChannels.includes(v.channel)) continue;
     if (v.error && /subscriber-only/i.test(v.error)) (/loads its code from the web/.test(v.error) ? tnsOld : /TwitchNoSub is installed/.test(v.error) ? tnsFailed : subOnly).add(v.channel);
     else if (v.error) problems.push(`auto-save VOD ${id} (${v.channel}): ${v.error}`);
     if (v.lastRun) lines.push(`  - VOD ${id} (${v.channel}): ${v.saved || 0}/${v.restorable || 0} saved of ${v.muted || 0} muted${v.error ? ', error: ' + v.error : ''}${v.limitReached ? ', limit reached' : ''}`);
@@ -34,13 +38,15 @@ async function autoSaveReport() {
   return { lines, problems, notes };
 }
 
-// "a, b, c and 12 more": the status box stays short.
+/** How many names the status box shows. */
 const SHOWN = 5;
+/** "a, b, c and 12 more": the status box stays short. */
 function namesOf(set) {
   const all = [...set];
   return all.length > SHOWN ? `${all.slice(0, SHOWN).join(', ')} and ${all.length - SHOWN} more` : all.join(', ');
 }
 
+/** The page's report (from a Twitch tab) and the auto-save part, merged: { text, problems, notes, noTab }. */
 async function selfCheck() {
   const [page, auto] = await Promise.all([askBackground('diag', null, false), autoSaveReport()]);
   const problems = [...(page && page.noAccess ? ['the extension isn\'t allowed on twitch.tv (click Allow at the top)'] : []), ...((page && page.problems) || []), ...auto.problems];
@@ -50,6 +56,7 @@ async function selfCheck() {
   return { text, problems, notes: [...((page && page.notes) || []), ...auto.notes], noTab: page && page.noTab };
 }
 
+/** Fills the Help tab's status box. */
 export async function showStatus() {
   const { problems, notes, noTab } = await selfCheck();
   const box = $('status');

@@ -5,17 +5,24 @@ import { currentAutoList } from './followed-channels.js';
 import { isLagging, MUTE_LATE_HOURS, MUTE_SLACK_SECONDS, noteLasting } from './channel-vods.js';
 import { noteMuteResult } from '../dev/collect/background/mute-watch.js';
 
-// Nothing muted yet, in the MUTE_LATE_HOURS after the stream: the tab
-// checks again this often (only when Twitch's API doesn't say: channel-vods.js).
+/**
+ * Nothing muted yet, in the MUTE_LATE_HOURS after the stream: the tab
+ * checks again this often (only when Twitch's API doesn't say: channel-vods.js).
+ */
 const MUTE_LATE_EVERY_MINUTES = 60;
-// The API says more is muted than the playlist shows yet: at the end watch's
-// next look (every 2 minutes; a little less here, not to miss it).
+/**
+ * The API says more is muted than the playlist shows yet: at the end watch's
+ * next look (every 2 minutes; a little less here, not to miss it).
+ */
 const LAG_RETRY_MINUTES = 1;
 
-// The toolbar icon shows "…" while auto-save runs and "!" when something
-// needs attention (an error on a channel or VOD).
-// A subscriber-only VOD without a subscription is expected, not a problem.
+/**
+ * The toolbar icon shows "…" while auto-save runs and "!" when something
+ * needs attention (an error on a channel or VOD).
+ * A subscriber-only VOD without a subscription is expected, not a problem.
+ */
 const SUB_ONLY = /subscriber-only/i;
+/** Whether a run's error needs the viewer's attention. */
 const isProblem = (err) => !!err && !SUB_ONLY.test(err);
 
 // Dev version: a mark of its own when nothing else is shown
@@ -27,7 +34,6 @@ export async function refreshBadge() {
   const { autoState } = await api.storage.local.get({ autoState: EMPTY_STATE });
   const autoChannels = await currentAutoList();
   const { autoBusyUntil } = await session.get({ autoBusyUntil: 0 });
-  // Only channels still in the list count.
   const vods = Object.values(autoState.vods || {}).filter((v) => autoChannels.includes(v.channel));
   const problem = autoChannels.some((c) => isProblem((autoState.channels[c] || {}).error)) ||
     vods.some((v) => isProblem(v.error) && v.lastRun && Date.now() - v.lastRun < 36 * 36e5) || !!autoState.note;
@@ -41,8 +47,10 @@ export async function refreshBadge() {
   } catch (e) { /* ignore */ }
 }
 
-// ------------------------------------------------------------------ notifications
-// Optional (off by default): one notification per auto-saved VOD.
+/**
+ * Optional (off by default): one notification per auto-saved VOD. Nothing
+ * happens when notifications are blocked.
+ */
 async function notify(rec, result, before) {
   const { notify: on } = await api.storage.sync.get({ notify: false });
   if (!on || !api.notifications) return;
@@ -61,9 +69,23 @@ async function notify(rec, result, before) {
   } else return;
   try {
     await api.notifications.create('vu-' + result.vodId, { type: 'basic', iconUrl: api.runtime.getURL('icons/icon-128.png'), title, message });
-  } catch (e) { /* notifications blocked */ }
+  } catch (e) {}
 }
 
+/**
+ * Records what a Twitch tab's run gave for one VOD (logged, stored, notified).
+ * - Done once the stream is over and everything still on Twitch is saved
+ *   (originals only ever disappear, so there's nothing more to get later).
+ *   Nothing muted yet: Twitch may still mute parts in the hours after the
+ *   stream, so keep looking for a while (one small playlist request). All of it
+ *   saved: remembered with Twitch's muted total at the time, so the next runs
+ *   skip it until Twitch mutes more (channel-vods.js). (The total when the run
+ *   started: Twitch may have muted more since.)
+ * - What is muted counts as shown in the playlist (a tab from before an
+ *   update doesn't say: its muted parts count).
+ * - Subscriber-only without a subscription: retrying every 15 minutes won't
+ *   change that. Try again only every 3 hours (in case you subscribe).
+ */
 export function recordResult(result) {
   noteMuteResult(result).catch(() => {}); // dev version: the mute watch's timeline
   if (result.ok) {
@@ -87,23 +109,14 @@ export function recordResult(result) {
       limitReached: !!result.limitReached,
     });
     noteLasting(state.channels[rec.channel], rec, result);
-    // Done once the stream is over and everything still on Twitch is saved
-    // (originals only ever disappear, so there's nothing more to get later).
-    // Nothing muted yet: Twitch may still mute parts in the hours after the
-    // stream, so keep looking for a while (one small playlist request).
-    // All of it saved: remembered with Twitch's muted total at the time, so
-    // the next runs skip it until Twitch mutes more (channel-vods.js).
-    // (The total when the run started: Twitch may have muted more since.)
     const sentFor = rec.runMutedSeconds ?? null;
-    const shown = result.mutedSeconds ?? (rec.muted ? Infinity : 0); // in the playlist (a tab from before an update doesn't say)
+    const shown = result.mutedSeconds ?? (rec.muted ? Infinity : 0);
     const notShownYet = !!result.ok && sentFor > shown + (shown ? MUTE_SLACK_SECONDS : 0);
     rec.lagChecks = notShownYet ? (rec.lagChecks || 0) + 1 : 0;
     if (notShownYet) log('info', `VOD ${result.vodId}: Twitch's API says ${sentFor} s are muted, but the VOD's playlist shows ${Math.round(shown)} s so far: checked again ${isLagging(rec) ? 'in 2 min' : `in ${MUTE_LATE_EVERY_MINUTES} min`}`);
     const justEnded = rec.endedAt && Date.now() - rec.endedAt < MUTE_LATE_HOURS * 36e5;
     if (result.ok && !rec.live && rec.saved >= rec.restorable && !((rec.muted === 0 || notShownYet) && justEnded)) rec.done = true;
     rec.checkedMutedSeconds = result.ok && (!notShownYet || rec.done) && rec.saved >= rec.restorable ? sentFor : null;
-    // Subscriber-only without a subscription: retrying every 15 minutes won't
-    // change that. Try again only every 3 hours (in case you subscribe).
     rec.retryAfter = !result.ok && SUB_ONLY.test(result.error || '') ? Date.now() + 3 * 36e5
       : isLagging(rec) && !rec.done ? Date.now() + LAG_RETRY_MINUTES * 6e4
       : result.ok && !rec.done && (rec.muted === 0 || notShownYet) && !rec.live ? Date.now() + MUTE_LATE_EVERY_MINUTES * 6e4 : 0;

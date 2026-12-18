@@ -55,10 +55,11 @@ import { sandboxCheck, uiSandboxCheck } from './verify-bundles.mjs';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = path.join(ROOT, 'dist');
-const FILES = ['src', 'assets/icons', 'LICENSE']; // everything the extension needs
+/** Everything the extension needs */
+const FILES = ['src', 'assets/icons', 'LICENSE'];
 const HOOK = 'hook.js';
 const UI = 'ui.js';
-// Scripts bundled without a guard: dist path -> entry module.
+/** Scripts bundled without a guard: dist path -> entry module. */
 const SCRIPTS = {
   'background.js': 'src/background/background.js',
   'bridge.js': 'src/bridge/bridge.js',
@@ -66,12 +67,14 @@ const SCRIPTS = {
   'pages/welcome/welcome.js': 'src/pages/welcome/welcome.js',
   'pages/dev/dev.js': 'src/pages/dev/dev.js',
 };
-// Where a copied source file goes in dist/.
+/** Where a copied source file goes in dist/. */
 const distPath = (rel) => rel.replace(/^src\//, '').replace(/^assets\/icons\//, 'icons/');
 
-// Third-party files shipped unchanged: dist path -> file under node_modules.
-// The WebAssembly AAC encoder for browsers whose WebCodecs has none
-// (src/store-worker/aac/aac-wasm.js), with its licenses (MPL-2.0; FFmpeg: LGPL-2.1).
+/**
+ * Third-party files shipped unchanged: dist path -> file under node_modules.
+ * The WebAssembly AAC encoder for browsers whose WebCodecs has none
+ * (src/store-worker/aac/aac-wasm.js), with its licenses (MPL-2.0; FFmpeg: LGPL-2.1).
+ */
 const AAC = 'node_modules/@mediabunny/aac-encoder/';
 const VENDOR = {
   'aac-encoder.js': AAC + 'dist/bundles/mediabunny-aac-encoder.worker.js',
@@ -85,11 +88,11 @@ const DEV_ONLY = ['pages/dev/dev.html', 'pages/dev/dev.css', 'pages/dev/dev.js']
 
 const readText = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
-// ---------------------------------------------------------------- files
+/** Every file under `dir`, hidden ones (.DS_Store and friends) left out. */
 function listFiles(dir) {
   const out = [];
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (entry.name.startsWith('.')) continue; // .DS_Store and friends
+    if (entry.name.startsWith('.')) continue;
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) out.push(...listFiles(full));
     else out.push(full);
@@ -97,9 +100,10 @@ function listFiles(dir) {
   return out;
 }
 
-// Every .js file under src/ is a module that ends up in a bundle.
+/** Every .js file under src/ is a module that ends up in a bundle. */
 const isModule = (rel) => /^src\//.test(rel) && rel.endsWith('.js');
 
+/** Every file the extension is made of (FILES), as repository paths. */
 function sourceFiles() {
   const files = [];
   for (const item of FILES) {
@@ -125,23 +129,29 @@ function copyInto(target, bundles, dev) {
   return files;
 }
 
-// ---------------------------------------------------------------- zip
+/** The CRC-32 table, for zip(). */
 const CRC_TABLE = Array.from({ length: 256 }, (_, n) => {
   let c = n;
   for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
   return c >>> 0;
 });
+/** The CRC-32 of `buf`, as zip files want it. */
 function crc32(buf) {
   let c = 0xffffffff;
   for (const byte of buf) c = CRC_TABLE[(c ^ byte) & 0xff] ^ (c >>> 8);
   return (c ^ 0xffffffff) >>> 0;
 }
 
+/**
+ * Writes `names` (under `dir`) into a zip file, deflated where that makes
+ * them smaller. A fixed date makes the zips reproducible; names are marked
+ * UTF-8.
+ */
 function zip(dir, names, outFile) {
   const parts = [];
   const central = [];
   let offset = 0;
-  const DOS_DATE = ((2026 - 1980) << 9) | (1 << 5) | 1; // fixed date: reproducible zips
+  const DOS_DATE = ((2026 - 1980) << 9) | (1 << 5) | 1;
   for (const name of names.sort()) {
     const data = fs.readFileSync(path.join(dir, name));
     const packed = zlib.deflateRawSync(data, { level: 9 });
@@ -152,7 +162,7 @@ function zip(dir, names, outFile) {
     const local = Buffer.alloc(30);
     local.writeUInt32LE(0x04034b50, 0);
     local.writeUInt16LE(20, 4);
-    local.writeUInt16LE(0x0800, 6); // UTF-8 names
+    local.writeUInt16LE(0x0800, 6);
     local.writeUInt16LE(useDeflate ? 8 : 0, 8);
     local.writeUInt16LE(0, 10);
     local.writeUInt16LE(DOS_DATE, 12);
@@ -189,9 +199,10 @@ function zip(dir, names, outFile) {
   fs.writeFileSync(outFile, Buffer.concat([...parts, centralBuf, end]));
 }
 
-// ---------------------------------------------------------------- bundles
-// Runs `code` once per global: a second copy (another frame's injection, an
-// already hooked worker) sees the flag and stops.
+/**
+ * Runs `code` once per global: a second copy (another frame's injection, an
+ * already hooked worker) sees the flag and stops.
+ */
 const guard = (flag, code) => `(() => {\n  'use strict';\n  if (globalThis.${flag}) return;\n  globalThis.${flag} = true;\n${code.trimEnd()}\n})();\n`;
 
 // The dev version's tools come in through these modules, imported only for
@@ -214,16 +225,16 @@ function buildId() {
 
 async function bundle(entry, define = {}, dev) {
   const result = await esbuild.build({
-    absWorkingDir: ROOT,   // metafile paths are relative to it, wherever the build runs from
+    absWorkingDir: ROOT,
     entryPoints: [path.join(ROOT, entry)],
     bundle: true,
     write: false,
     format: 'iife',
     minify: false,
     target: ['chrome120', 'firefox140'],
-    charset: 'ascii',      // non-ASCII is escaped: no Unicode surprises in the bundles
+    charset: 'ascii',
     legalComments: 'none',
-    loader: { '.png': 'dataurl' }, // the extension's logo on its own Twitch tab (ui/full-pages/work-page.js)
+    loader: { '.png': 'dataurl' },
     metafile: true,
     logLevel: 'silent',
     define: { __VU_BUILD__: JSON.stringify(buildId()), ...define },
@@ -294,7 +305,6 @@ export async function buildBundles(dev) {
   // Saved audio is only ever touched by the storage worker (its own bundle).
   const dbInPage = page.inputs.filter((f) => f.startsWith('src/store-worker/'));
   if (dbInPage.length) throw new Error(`the page's hook must reach saved audio through hook/saved-audio/store-client.js, not import ${dbInPage.join(', ')}`);
-  // The page's flag, and the core's own flag so a worker-less player isn't hooked twice.
   const hookCode = guard('__vodUnmuterLoaded', `  globalThis.__vodUnmuterHooked = true;\n${page.code}`);
   const ui = await bundle('src/ui/ui.js');
   const uiCode = guard('__vodUnmuterUI', ui.code);
@@ -309,8 +319,10 @@ export async function buildBundles(dev) {
   return { ...out, workerCode, inputs, build: buildId() };
 }
 
-// Every module under src/ must end up in a bundle (a file nothing imports is
-// either dead or forgotten).
+/**
+ * Every module under src/ must end up in a bundle (a file nothing imports is
+ * either dead or forgotten).
+ */
 function checkAllBundled(inputs) {
   const used = new Set(Object.values(inputs).flat());
   const missing = sourceFiles().filter((f) => isModule(f) && !used.has(f));
@@ -334,15 +346,18 @@ function sourceZip(outFile) {
   zip(ROOT, names, outFile);
 }
 
-// ---------------------------------------------------------------- checks
+/**
+ * Checks the sources before building. Returns manifest.json.
+ * - Its description fits the Chrome Web Store's limit (132 characters).
+ * - Chrome refuses to load the extension if a script isn't strict UTF-8, which
+ *   includes Unicode "non-characters" such as U+FFFF (Firefox accepts them).
+ *   Write them as escapes ('￿') in the source instead.
+ */
 function checkSources() {
   const base = JSON.parse(readText('manifest.json'));
-  if (base.description.length > 132) { // Chrome Web Store limit
+  if (base.description.length > 132) {
     throw new Error(`manifest.json: description is ${base.description.length} characters; the Chrome Web Store allows 132.`);
   }
-  // Chrome refuses to load the extension if a script isn't strict UTF-8, which
-  // includes Unicode "non-characters" such as U+FFFF (Firefox accepts them).
-  // Write them as escapes ('￿') in the source instead.
   for (const rel of sourceFiles()) {
     if (!/\.(js|html|css|json)$/.test(rel)) continue;
     const text = new TextDecoder('utf-8', { fatal: true }).decode(fs.readFileSync(path.join(ROOT, rel)));
@@ -355,7 +370,7 @@ function checkSources() {
   return base;
 }
 
-// Every script the extension loads must at least parse.
+/** Every script the extension loads must at least parse. */
 function checkSyntax(files, bundles) {
   for (const rel of files) {
     if (!rel.endsWith('.js')) continue;
@@ -364,7 +379,23 @@ function checkSyntax(files, bundles) {
   }
 }
 
-// ---------------------------------------------------------------- build
+/**
+ * Builds, in dist/:
+ *   chrome/                                    unpacked, for "Load unpacked"
+ *                                              (manifest.json, background.js,
+ *                                              bridge.js, hook.js, ui.js,
+ *                                              aac-encoder.js, pages/, icons/)
+ *   firefox/                                   unpacked, for about:debugging
+ *   twitch-vod-unmuter-chrome-<version>.zip    for the Chrome Web Store
+ *   twitch-vod-unmuter-firefox-<version>.zip   for addons.mozilla.org (signing)
+ *   twitch-vod-unmuter-source-<version>.zip    source code, for AMO review
+ * The two builds differ only in manifest.json: Chrome runs the background
+ * script as a service worker, Firefox as background scripts, and only Firefox
+ * gets its add-on settings (id, minimum version). Other files are copied as
+ * they are: src/pages/ to pages/, assets/icons/ to icons/. The build then
+ * boots the bundles in a sandbox (tools/verify-bundles.mjs) and stops if
+ * anything is wrong.
+ */
 async function main() {
   const base = checkSources();
   const { workerCode, inputs, build, ...bundles } = await buildBundles(false);

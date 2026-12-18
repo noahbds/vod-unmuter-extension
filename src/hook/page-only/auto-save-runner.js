@@ -1,5 +1,3 @@
-// Hook module, page only (never in the player worker): see src/hook/hook-page.js.
-//
 // Auto-save: saves a VOD's muted parts without playing it, when the
 // background asks (background/background.js). The channels you follow are read
 // by follows-reader.js.
@@ -21,28 +19,32 @@ import { setGentle } from '../recovery/request-limits.js';
 // page-bridge.js answers the extension's auto-save and follows requests with these.
 if (IS_PAGE) scope.__vodUnmuterAuto = { save: (vodId, meta) => autoSave(vodId, meta), compress: (onProgress) => compressPending({ onProgress }), follows: () => readFollows() };
 
-// ------------------------------------------------------------ TwitchNoSub
-// TwitchNoSub (another extension) plays subscriber-only VODs without a
-// subscription: it patches the player worker's fetch so a refused usher
-// request is answered with a playlist it builds from the VOD's storyboard
-// address. Auto-save loads the same patch in a small worker of its own and
-// asks it for the playlist, so whatever TwitchNoSub knows how to open can be
-// saved too. Where the patch's address is:
-// - TwitchNoSub's page script keeps it in its global `patch_url`, in every
-//   version: the extension's own file in its current code (master, since
-//   November 2026) and its Firefox build; jsDelivr in 0.9.3 for Chrome;
-// - its code from February to November 2026 also left it in twitch.tv's
-//   localStorage (the current code doesn't any more).
-// Only TwitchNoSub's own patch file is ever loaded: any script on twitch.tv
-// could write either place, so nothing else is accepted.
+/** TwitchNoSub's own patch file: the only one ever loaded. */
 const TNS_PATCH = /^(chrome|moz|safari-web)-extension:\/\/[^/]+\/src\/patch_amazonworker\.js$/;
+/** Where TwitchNoSub's code from February to November 2026 kept it in localStorage. */
 const TNS_PATCH_KEY = 'tns_internal_patch_url';
+/** TwitchNoSub's `patch_url` global, or ''. */
 function tnsPageUrl() {
   try {
     // eslint-disable-next-line no-undef
     return typeof patch_url === 'string' ? patch_url : '';
   } catch (e) { return ''; }
 }
+/**
+ * The address of TwitchNoSub's patch, or null. TwitchNoSub (another
+ * extension) plays subscriber-only VODs without a subscription: it patches the player worker's fetch so a refused usher
+ * request is answered with a playlist it builds from the VOD's storyboard
+ * address. Auto-save loads the same patch in a small worker of its own and
+ * asks it for the playlist, so whatever TwitchNoSub knows how to open can be
+ * saved too. Where the patch's address is:
+ * - TwitchNoSub's page script keeps it in its global `patch_url`, in every
+ *   version: the extension's own file in its current code (master, since
+ *   November 2026) and its Firefox build; jsDelivr in 0.9.3 for Chrome;
+ * - its code from February to November 2026 also left it in twitch.tv's
+ *   localStorage (the current code doesn't any more).
+ * Only TwitchNoSub's own patch file is ever loaded: any script on twitch.tv
+ * could write either place, so nothing else is accepted.
+ */
 function twitchNoSubPatch() {
   const fromPage = tnsPageUrl();
   if (TNS_PATCH.test(fromPage)) return fromPage;
@@ -52,32 +54,38 @@ function twitchNoSubPatch() {
   } catch (e) { return null; }
 }
 
-// TwitchNoSub 0.9.3 for Chrome (its latest release in December 2026): its
-// page script imports the patch from the web (jsDelivr), code auto-save
-// won't run.
+/**
+ * TwitchNoSub 0.9.3 for Chrome (its latest release in December 2026): its
+ * page script imports the patch from the web (jsDelivr), code auto-save
+ * won't run.
+ */
 const OLD_TNS_CDN = /^https:\/\/cdn\.jsdelivr\.net\/gh\/besuper\/TwitchNoSub@/;
+/** What auto-save says about a subscriber-only VOD when that old TwitchNoSub is installed. */
 const OLD_TNS_ERROR = 'subscriber-only: TwitchNoSub is installed, but its version for Chrome loads its code from the web, which auto-save won\'t run: its newer code (github.com/besuper/TwitchNoSub) works';
+/** Whether the installed TwitchNoSub is that old one. */
 const oldTwitchNoSub = () => OLD_TNS_CDN.test(tnsPageUrl());
 
-// Resolves to { status, text, error } or null (patch didn't load: e.g.
-// TwitchNoSub was uninstalled and its address is stale; or timed out).
+/**
+ * Resolves to { status, text, error } or null (patch didn't load: e.g.
+ * TwitchNoSub was uninstalled and its address is stale; or timed out).
+ * - "__vodUnmuterHooked": our own Worker wrapper (worker-injection.js) leaves
+ *   code with this mark alone; this worker doesn't play anything. TwitchNoSub's
+ *   own Worker wrapper usually prepends its patch to this worker already, and
+ *   then loading it a second time fails in Firefox (NetworkError, measured):
+ *   that's fine, its fetch is patched anyway. Loading it ourselves covers the
+ *   case where its wrapper didn't run.
+ */
 function fetchWithTwitchNoSub(patchUrl, url) {
   return new Promise((resolve) => {
     let worker = null, blobUrl = null;
     const timer = setTimeout(() => done(null), 60e3);
     function done(v) {
       clearTimeout(timer);
-      try { if (worker) worker.terminate(); } catch (e) { /* ignore */ }
-      try { if (blobUrl) URL.revokeObjectURL(blobUrl); } catch (e) { /* ignore */ }
+      try { if (worker) worker.terminate(); } catch (e) {}
+      try { if (blobUrl) URL.revokeObjectURL(blobUrl); } catch (e) {}
       resolve(v);
     }
     try {
-      // "__vodUnmuterHooked": our own Worker wrapper (worker-injection.js)
-      // leaves code with this mark alone; this worker doesn't play anything.
-      // TwitchNoSub's own Worker wrapper usually prepends its patch to this
-      // worker already, and then loading it a second time fails in Firefox
-      // (NetworkError, measured): that's fine, its fetch is patched anyway.
-      // Loading it ourselves covers the case where its wrapper didn't run.
       const code = `/* __vodUnmuterHooked */
 let importError = '';
 try { importScripts(${JSON.stringify(patchUrl)}); } catch (e) { importError = String((e && e.message) || e); }
@@ -90,47 +98,69 @@ self.onmessage = async (e) => {
       blobUrl = URL.createObjectURL(new scope.Blob([code], { type: 'text/javascript' }));
       worker = new scope.Worker(blobUrl);
       worker.onmessage = (e) => done(e.data || null);
-      worker.onerror = (e) => { try { e.preventDefault(); } catch (x) { /* ignore */ } done(null); };
+      worker.onerror = (e) => { try { e.preventDefault(); } catch (x) {} done(null); };
       worker.postMessage(url);
     } catch (e) { done(null); }
   });
 }
 
-// ------------------------------------------------------------ auto-save
-// A request that failed says which step and which server, so a blocked or
-// unreachable server shows in the menu and the log.
+/**
+ * Runs one step of auto-save. A request that failed says which step and which server, so a blocked or
+ * unreachable server shows in the menu and the log.
+ */
 async function step(name, url, run) {
   try { return await run(); } catch (e) {
     let host = '';
-    try { host = new URL(url).host; } catch (x) { /* ignore */ }
+    try { host = new URL(url).host; } catch (x) {}
     throw new Error(`${(e && e.message) || e} (${name}${host ? ', ' + host : ''})`);
   }
 }
 
+/** A response's body, as text (given up on when it stops coming). */
 const bodyText = async (r) => new TextDecoder().decode(await readBody(r));
 
-// A part as downloaded, before compression (audio_only: ~250 KB).
+/** A part as downloaded, before compression (audio_only: ~250 KB). */
 const PART_BYTES = 260e3;
 
-// Saves a VOD's muted parts without playing it (for the channels in the
-// popup's auto-save list). They are made smaller after the run
-// (compressPending), except when storage is nearly full. Runs in a twitch.tv
-// page, because that's where saved audio lives and where the viewer is
-// logged in.
+/**
+ * Saves a VOD's muted parts without playing it (for the channels in the
+ * popup's auto-save list). They are made smaller after the run
+ * (compressPending), except when storage is nearly full. Runs in a twitch.tv
+ * page, because that's where saved audio lives and where the viewer is
+ * logged in.
+ * - In a Twitch tab the viewer uses (maybe watching a stream): fewer requests
+ *   at once. In the extension's own tab: full speed.
+ * - Subscriber-only VODs need the viewer's Twitch login, exactly like the
+ *   player sends it. It only ever goes to Twitch.
+ * - Subscriber-only (or no access at all): TwitchNoSub, if installed, can still
+ *   build the VOD's playlist.
+ * - Fetched straight from the video servers (no usher), muted parts are listed
+ *   under their "-unmuted" name, which is refused: TwitchNoSub renames them to
+ *   "-muted" for its player, do the same here.
+ * - Our own tab's page (ui/full-pages/work-page.js) is told the parts saved
+ *   so far, and whether (or how far: { done, total, … }, compressPending)
+ *   what was saved is being made smaller.
+ * - Nearly full: make what is waiting smaller first, or lossless parts would
+ *   push out older saves (or stop at the limit) for nothing.
+ * - If that made room, the rest is saved.
+ * - What Twitch itself still had, of the parts it was asked about: how long a
+ *   channel's sound lasts (background/channel-vods.js noteLasting).
+ * - Subscriber-only, without access: expected (not a fault), and the next runs
+ *   wait 3 hours before trying it again (run-results.js). A warning here would
+ *   be listed by Chrome as one of the extension's errors.
+ * - In the end the VOD is forgotten, so the next run starts fresh and memory
+ *   is freed.
+ */
 async function autoSave(vodId, meta) {
   const info = meta || {};
   const out = { vodId: String(vodId), ok: false };
   let job = null;
-  // In a Twitch tab the viewer uses (maybe watching a stream): fewer
-  // requests at once. In the extension's own tab: full speed.
   setGentle(scope.location.pathname !== '/robots.txt');
   if (info.run) out.run = String(info.run); // the auto-save run it is part of (dev version's log)
   const t0 = Date.now();
   const steps = []; // dev version's trace
   const note = (step, extra) => steps.push(Object.assign({ step, atMs: msSince(t0) }, extra));
   try {
-    // Subscriber-only VODs need the viewer's Twitch login, exactly like the
-    // player sends it. It only ever goes to Twitch.
     const login = twitchLogin();
     const reply = await step('access token', 'https://gql.twitch.tv/gql', () => askPlaybackToken(vodId, 'web', { token: login, fetchImpl: timedFetch }).then((r) => r.json()));
     const tok = reply && reply.data && reply.data.videoPlaybackAccessToken;
@@ -150,8 +180,6 @@ async function autoSave(vodId, meta) {
     }
     let master = mr && mr.ok ? await step('VOD playlist', masterUrl, () => bodyText(mr)) : null;
     if (!master && (!tok || mr.status === 403)) {
-      // Subscriber-only (or no access at all): TwitchNoSub, if installed,
-      // can still build the VOD's playlist.
       const patchUrl = twitchNoSubPatch();
       if (patchUrl) {
         masterUrl = usherPlaylistUrl(vodId, null);
@@ -205,14 +233,13 @@ async function autoSave(vodId, meta) {
     if (info.streamedAt) job.streamedAt = Number(info.streamedAt);
     out.vodKey = job.vodKey;
     out.mutedSeconds = job.segs.reduce((sum, s) => sum + s.duration, 0);
-    // Parts saved so far, for our own tab's page (ui/full-pages/work-page.js).
-    let compressing = false; // or how far it is: { done, total, … } (compressPending)
+    let compressing = false;
     const progress = () => {
       try {
         scope.dispatchEvent(new CustomEvent(WORK_EVENT, { detail: {
           type: 'parts', vodId: String(vodId), saved: job.segs.filter((s) => job.saved.has(s.num)).length, restorable: job.segs.filter((s) => s.source).length, compressing,
         } }));
-      } catch (e) { /* ignore */ }
+      } catch (e) {}
     };
     const ticker = setInterval(progress, 1000);
     try {
@@ -220,8 +247,6 @@ async function autoSave(vodId, meta) {
       await job.checked;
       note('check (all muted parts)', { ms: msSince(tw), restorable: job.segs.filter((s) => s.source).length, muted: job.segs.length });
       progress();
-      // Nearly full: make what is waiting smaller first, or lossless parts
-      // would push out older saves (or stop at the limit) for nothing.
       const compressNow = async (also) => {
         compressing = true;
         progress();
@@ -239,7 +264,6 @@ async function autoSave(vodId, meta) {
       note('save', { ms: msSince(tw), saved: job.saved.size, bytes: job.savedBytes || 0 });
       await markToCompress(job);
       if ((tight || job.limitReached) && await compressNow(job.vodKey) > 0 && job.limitReached) {
-        // That made room: save the rest.
         job.limitReached = false;
         job.savedAll = false;
         await maybeSaveAll(job);
@@ -250,8 +274,6 @@ async function autoSave(vodId, meta) {
     out.saved = job.segs.filter((s) => job.saved.has(s.num)).length;
     out.bytes = job.savedBytes;
     out.limitReached = job.limitReached;
-    // What Twitch itself still had, of the parts it was asked about: how
-    // long a channel's sound lasts (background/channel-vods.js noteLasting).
     const asked = job.segs.filter((s) => s.source !== 'saved' && !s.unknown);
     out.asked = asked.length;
     out.onTwitch = asked.filter((s) => s.source).length;
@@ -260,9 +282,6 @@ async function autoSave(vodId, meta) {
       (out.muted > out.restorable ? ` (${out.muted - out.restorable} already deleted by Twitch)` : ''));
   } catch (e) {
     out.error = (e && e.message) || String(e);
-    // Subscriber-only, without access: expected (not a fault), and the next
-    // runs wait 3 hours before trying it again (run-results.js). A warning here
-    // would be listed by Chrome as one of the extension's errors.
     log(/subscriber-only/i.test(out.error) ? 'info' : 'warn', '@auto-save', `VOD ${vodId}:`, out.error);
     note('error', { error: e, stack: e && e.stack });
   } finally {

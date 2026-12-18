@@ -1,4 +1,5 @@
-// Hook module (page and player worker): see src/hook/hook-core.js.
+// A muted part's file, as the player downloads it: given back with its sound
+// (from Twitch's original, another quality, or a saved copy) when it can be.
 
 import { scope } from '../../common/global-scope.js';
 import { known, realFetch, saveMode, savingOn, segments } from '../base/hook-state.js';
@@ -24,15 +25,18 @@ import { extractMp4Audio } from '../../media/mp4-read.js';
 import { spliceMp4Audio } from '../../media/mp4-write.js';
 import { adtsToMp4Audio } from '../../media/mp4-adts.js';
 
+/** The player's request, sent to another address. */
 const requestFor = (url, input) =>
   (typeof input === 'string' || input instanceof URL || !input) ? url : new Request(url, input);
 
-// ------------------------------------------------------------ segments
+/** A segment answer made here. */
 const segmentResponse = (body, type = 'video/mp2t') =>
   new Response(body, { status: 200, headers: { 'Content-Type': type } });
 
-// In "Whole VOD" mode, or in "Parts ahead of me" once the player's position is
-// known and this part is ahead of it, save the sound from the bytes just fetched.
+/**
+ * In "Whole VOD" mode, or in "Parts ahead of me" once the player's position is
+ * known and this part is ahead of it, save the sound from the bytes just fetched.
+ */
 export const canSaveFetched = (seg) =>
   !!(savingOn(seg.job) && !seg.job.saved.has(seg.num) &&
     (saveMode() === 'whole' || (seg.job.position !== undefined && !seg.played && !notAhead(seg.job, seg))));
@@ -83,11 +87,22 @@ async function spliced(seg, input, init, audio, ownInit, ev) {
   return { res: segmentResponse(out || mb, seg.job.mp4 ? 'video/mp4' : 'video/mp2t'), ok: !!out };
 }
 
+/**
+ * A muted part's file, with its sound when it can be, tried in order (the
+ * debug log says what was tried before the answer, and how long it took):
+ * - a. Same quality: just serve the original file (and save its sound).
+ * - b. A copy saved on this computer earlier.
+ * - c. Another quality still has the original: borrow its audio (even across
+ *   .mp4 <-> .ts).
+ *   Answers already known (from the check) cost no request: the log says so,
+ *   as for the Source files.
+ * - d. Nothing found: play the muted file. If a file couldn't be checked
+ *   (network problem), it isn't settled: it's checked again later.
+ */
 async function fetchSegment(seg, input, init) {
   const job = seg.job;
   const aborted = () => init && init.signal && init.signal.aborted;
-  let uncertain = false; // a file couldn't be checked (network problem)
-  // For the debug log: what was tried before the answer, and how long it took.
+  let uncertain = false;
   const t0 = Date.now();
   const steps = [];
   // Dev version's trace: every step, with URLs, statuses, sizes and timings.
@@ -98,7 +113,6 @@ async function fetchSegment(seg, input, init) {
     if (ev) trace('play', seg, `part ${seg.num}: ${how}`, Object.assign(ev, { result: how, sourceAfter: seg.source, answeredMs: Date.now() - t0 }));
   };
 
-  // a. Same quality: just serve the original file (and save its sound).
   const own = seg.source && !seg.source.includes('/') && seg.source !== 'saved'
     ? [seg.source].concat(SUFFIXES.filter((s) => s !== seg.source)) : SUFFIXES;
   for (const sfx of own) {
@@ -118,7 +132,7 @@ async function fetchSegment(seg, input, init) {
       }
       steps.push(`${fileLabel(job, sfx)}: ${isMiss(r.status) ? 'deleted' : 'no answer'} (${r.status})`);
       if (isMiss(r.status)) markMissing(url, jobOf(url)); else uncertain = true;
-      try { r.body && r.body.cancel(); } catch (e) { /* ignore */ }
+      try { r.body && r.body.cancel(); } catch (e) {}
     } catch (e) {
       if (ev) ev.steps.push({ step: `same quality ${sfx}`, url, error: e, ms: Date.now() - ta, aborted: !!aborted() });
       if (aborted()) { if (ev) trace('play', seg, `part ${seg.num}: the player aborted the request`, ev); throw e; }
@@ -127,7 +141,6 @@ async function fetchSegment(seg, input, init) {
     }
   }
 
-  // b. A copy saved on this computer earlier.
   if (job.saved.has(seg.num)) {
     try {
       let audio, ownInit = null;
@@ -153,7 +166,6 @@ async function fetchSegment(seg, input, init) {
     }
   }
 
-  // c. Another quality still has the original: borrow its audio (even across .mp4 <-> .ts).
   const donors = donorSources(seg);
   if (seg.source && seg.source.includes('/')) {
     const prevIdx = donors.indexOf(seg.source);
@@ -225,7 +237,7 @@ async function fetchSegment(seg, input, init) {
         if (dstep) dstep.ms = Date.now() - td;
         steps.push(`downloading the ${fileLabel(job, donor)} failed (${other.status})`);
         if (!isMiss(other.status)) uncertain = true;
-        try { other.body && other.body.cancel(); } catch (e) { /* ignore */ }
+        try { other.body && other.body.cancel(); } catch (e) {}
       }
     } catch (e) {
       if (ev) ev.steps.push({ step: 'donor', error: e, stack: e && e.stack, aborted: !!aborted() });
@@ -234,8 +246,6 @@ async function fetchSegment(seg, input, init) {
     }
   }
 
-  // d. Nothing found: play the muted file. If that may be only a network
-  //    problem, don't settle it: it's checked again later.
   if (uncertain) {
     if (!seg.source) { seg.unknown = true; if (job.finished) { scheduleResult(job); retryUnknown(job, 1); } }
   } else confirm(seg, null);
@@ -244,6 +254,7 @@ async function fetchSegment(seg, input, init) {
   return playFetch(seg.urls.muted, input, init);
 }
 
+/** Settles where a part's sound comes from (null: nowhere); the UI is told if it changed. */
 function confirm(seg, source) {
   const changed = seg.source !== source;
   seg.source = source;
@@ -251,6 +262,7 @@ function confirm(seg, source) {
   if (changed && seg.job.finished) scheduleResult(seg.job);
 }
 
+/** The hook's fetch: muted parts' files and playlists are answered here, the rest passed on. */
 scope.fetch = function (input, init) {
   const url = typeof input === 'string' ? input
     : input instanceof URL ? input.href

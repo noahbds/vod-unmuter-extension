@@ -1,4 +1,3 @@
-// Hook module (page and player worker): see src/hook/hook-core.js.
 // Where a muted part's sound can come from: which file to ask, the answers,
 // and the check's result for each part.
 
@@ -20,13 +19,18 @@ import { describeInit } from '../../dev/collect/hook/trace-info.js';
 //   "saved"                              copy saved on this computer
 //   "720p60/.ts", "720p60/-unmuted.ts"   another quality (audio only)
 
-// Other qualities: original file name, plus audio_only's "-unmuted" backup
-// first (99%+ hit rate and ~260 KB, whereas audio_only original is often 403).
+/**
+ * Other qualities: original file name, plus audio_only's "-unmuted" backup
+ * first (99%+ hit rate and ~260 KB, whereas audio_only original is often 403).
+ */
 export function donorSources(seg, dirs) {
   return (dirs || donorDirs(seg.job)).flatMap((dir) => (dir === 'audio_only' ? ['audio_only/-unmuted.ts', 'audio_only/.ts'] : [dir + '/.ts']));
 }
 
-// An MP4 VOD's init file of a quality (track list), fetched once.
+/**
+ * An MP4 VOD's init file of a quality (track list), fetched once (not kept
+ * when it failed).
+ */
 export function loadInit(job, dir) {
   const name = job.initName || 'init-0.mp4';
   const url = job.vodBase + dir + '/' + name;
@@ -43,10 +47,12 @@ export function loadInit(job, dir) {
   return mp4Inits.get(url);
 }
 
-// Which container a rendition directory uses ('.mp4' or '.ts'). Enhanced
-// Broadcasting streams can serve high qualities as .mp4 while audio_only and
-// lower qualities stay .ts: probed at most once per (VOD, quality) via its
-// unmuted init-0.mp4 header, and 0 requests on pure .ts VODs.
+/**
+ * Which container a rendition directory uses ('.mp4' or '.ts'). Enhanced
+ * Broadcasting streams can serve high qualities as .mp4 while audio_only and
+ * lower qualities stay .ts: probed at most once per (VOD, quality) via its
+ * unmuted init-0.mp4 header, and 0 requests on pure .ts VODs.
+ */
 export function renditionExt(job, dir) {
   if (dir === job.dir) return Promise.resolve(job.mp4 ? '.mp4' : '.ts');
   const knownMp4 = mp4Dirs.get(job.vodBase);
@@ -72,6 +78,7 @@ export function renditionExt(job, dir) {
   return dirExts.get(key);
 }
 
+/** The address of a part's file from `source` ("suffix", or "quality/suffix" with that quality's `ext`). */
 export function urlFor(seg, source, ext) {
   const slash = source.indexOf('/');
   if (slash < 0) return seg.urls[source];
@@ -80,17 +87,20 @@ export function urlFor(seg, source, ext) {
   return seg.job.vodBase + source.slice(0, slash) + '/' + seg.num + (useMp4 ? sfx.replace(/\.ts$/, '.mp4') : sfx) + seg.query;
 }
 
+/** urlFor, finding the quality's file type first. */
 export async function donorUrlFor(seg, source) {
   const slash = source.indexOf('/');
   if (slash < 0) return seg.urls[source];
   return urlFor(seg, source, await renditionExt(seg.job, source.slice(0, slash)));
 }
 
-// Both return the first source found, or null. `seg.unknown` is set when
-// a file couldn't be checked (network problem), so "not found" isn't sure.
-// `tried` (optional) gets each file asked: { source, found, remembered,
-// tries, ms } (remembered: answered from memory or the deleted-files cache,
-// no request; tries: the HTTP status of each try; ms: time spent on them).
+/**
+ * Both return the first source found, or null. `seg.unknown` is set when
+ * a file couldn't be checked (network problem), so "not found" isn't sure.
+ * `tried` (optional) gets each file asked: { source, found, remembered,
+ * tries, ms } (remembered: answered from memory or the deleted-files cache,
+ * no request; tries: the HTTP status of each try; ms: time spent on them).
+ */
 async function askFile(seg, source, tried) {
   const url = source.includes('/') ? await donorUrlFor(seg, source) : urlFor(seg, source);
   const remembered = known.has(url);
@@ -106,6 +116,7 @@ async function askFile(seg, source, tried) {
   return found;
 }
 
+/** The suffix of the quality being watched that still has the original, or nothing. */
 export async function findOwn(seg, tried) {
   for (const sfx of SUFFIXES) {
     const found = await askFile(seg, sfx, tried);
@@ -114,9 +125,12 @@ export async function findOwn(seg, tried) {
   }
   return null;
 }
+/**
+ * - Avoid dozens of redundant 403s on audio_only original once probes show it's
+ *   gone.
+ */
 async function findDonor(seg, dirs, tried) {
   for (const source of donorSources(seg, dirs)) {
-    // Avoid dozens of redundant 403s on audio_only original once probes show it's gone.
     const gated = source === 'audio_only/.ts';
     if (gated && !smallerPromising(seg.job, source)) continue;
     let reserved = false;
@@ -145,14 +159,18 @@ async function findDonor(seg, dirs, tried) {
   return null;
 }
 
-// Auto-save only (the player needs the Source or own-quality file to play):
-// the audio_only files are asked first. Any file will do, and they are the
-// smallest by far (~250 KB a part; Source up to 8.7 MB) with the same sound.
-// Probed even when the master playlist omits audio_only (e.g. TwitchNoSub):
-// tryAudioFirst limits the probe to SMALLER_TRIES parts if the CDN has none.
+/**
+ * Auto-save only (the player needs the Source or own-quality file to play):
+ * the audio_only files are asked first. Any file will do, and they are the
+ * smallest by far (~250 KB a part; Source up to 8.7 MB) with the same sound.
+ * Probed even when the master playlist omits audio_only (e.g. TwitchNoSub):
+ * tryAudioFirst limits the probe to SMALLER_TRIES parts if the CDN has none.
+ */
 const AUDIO_FIRST = ['audio_only/-unmuted.ts', 'audio_only/.ts'];
+/** The audio_only files worth asking first (auto-save only). */
 const audioFirst = (job) => (job.auto && job.dir !== 'audio_only'
   ? AUDIO_FIRST.filter((source) => smallerPromising(job, source)) : []);
+/** The first of `sources` that has the part's file, or nothing. */
 async function askAudio(seg, sources, tried) {
   for (const source of sources) {
     const wasKnown = known.has(await donorUrlFor(seg, source));
@@ -163,6 +181,7 @@ async function askAudio(seg, sources, tried) {
   }
   return null;
 }
+/** Tries the audio_only files on the first parts, so their answers decide for the rest. */
 export async function tryAudioFirst(job, segs) {
   const sources = audioFirst(job);
   if (!sources.length) return;
@@ -171,22 +190,25 @@ export async function tryAudioFirst(job, segs) {
   trace('check', job, `audio_only files asked first on ${some.length} part(s): ${audioFirst(job).join(', ') || 'none there'}`, { parts: some.map((s) => s.num), odds: smallerOdds.get(job.vodBase) });
 }
 
+/** Where a part's sound comes from, unless the player already settled it. */
 export function setResult(seg, source) {
   if (!seg.confirmed) seg.source = source;
 }
 
-// Every muted segment is checked on its own: Twitch deletes originals in a
-// scattered way (holes inside kept stretches and survivors inside deleted
-// ones), so guessing from a few segments was wrong on real VODs.
-// Order: saved copy, same quality, other qualities (auto-save: audio_only
-// before them, see AUDIO_FIRST).
-// `report` (optional) gets what was found, to be logged with the check's
-// summary (see check-order.js); without it, it is logged at once.
+/**
+ * Every muted segment is checked on its own: Twitch deletes originals in a
+ * scattered way (holes inside kept stretches and survivors inside deleted
+ * ones), so guessing from a few segments was wrong on real VODs.
+ * Order: saved copy, same quality, other qualities (auto-save: audio_only
+ * before them, see AUDIO_FIRST).
+ * `report` (optional) gets what was found, to be logged with the check's
+ * summary (see check-order.js); without it, it is logged at once.
+ * - A saved copy is enough: no need to ask Twitch (see checkAll).
+ */
 export async function resolveSegment(s, report) {
   const started = Date.now();
   const tried = [];
   s.unknown = false;
-  // A saved copy is enough: no need to ask Twitch (see checkAll).
   if (s.job.saved.has(s.num) && !s.confirmed) setResult(s, 'saved');
   else setResult(s, await askAudio(s, audioFirst(s.job), tried) || await findOwn(s, tried));
   if (!s.confirmed && !s.source) {
@@ -206,9 +228,11 @@ export async function resolveSegment(s, report) {
   else log('debug', `${jobName(s.job)}: ${describeChecks([entry])[0]}`);
 }
 
-// Check results as log lines, in VOD order. Neighbouring parts with the same
-// result and the same answers make one line: "parts 576–612 (1:36:10–
-// 1:42:20, 37 parts): …".
+/**
+ * Check results as log lines, in VOD order. Neighbouring parts with the same
+ * result and the same answers make one line: "parts 576–612 (1:36:10–
+ * 1:42:20, 37 parts): …".
+ */
 export function describeChecks(entries) {
   const sorted = entries.slice().sort((a, b) => a.seg.num - b.seg.num);
   const runs = [];
@@ -226,9 +250,11 @@ export function describeChecks(entries) {
   });
 }
 
-// How long checking took, and how much of it was spent waiting for one of
-// the MAX_PARALLEL request slots (the rest of the VOD is checked at the
-// same time) rather than on the requests themselves.
+/**
+ * How long checking took, and how much of it was spent waiting for one of
+ * the MAX_PARALLEL request slots (the rest of the VOD is checked at the
+ * same time) rather than on the requests themselves.
+ */
 function describeTime(entries) {
   const ms = (n) => (n < 1000 ? `${n} ms` : `${(n / 1000).toFixed(1)} s`);
   const total = entries.map((e) => e.ms);
@@ -239,7 +265,7 @@ function describeTime(entries) {
   return `took ${span}` + (all > 200 && waited / all > 0.5 ? ` (mostly waiting for a free request slot: ${MAX_PARALLEL} at a time)` : '');
 }
 
-// What resolveSegment concluded, in words.
+/** What resolveSegment concluded, in words. */
 export function checkVerdict(s) {
   const how = s.confirmed ? ' (already settled by playback)' : '';
   if (s.source === 'saved') return `will play the ${fileLabel(s.job, 'saved')}${how}`;
@@ -251,9 +277,11 @@ export function checkVerdict(s) {
   return `stays muted (${reason})${how}`;
 }
 
-// "Source original file: deleted (404), Source "-unmuted" backup: no answer
-// (503, 503, network error), 720p60 original file: found (200)". Times are
-// left out so that parts with the same answers can share a line.
+/**
+ * "Source original file: deleted (404), Source "-unmuted" backup: no answer
+ * (503, 503, network error), 720p60 original file: found (200)". Times are
+ * left out so that parts with the same answers can share a line.
+ */
 export function describeTried(job, tried) {
   if (!tried.length) return 'nothing (answered by the saved copy or playback)';
   return tried.map((t) => {

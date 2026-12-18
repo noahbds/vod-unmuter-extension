@@ -1,22 +1,27 @@
 // Background: the Twitch tab that auto-save and the menu's requests run in.
 // Saved audio lives in twitch.tv's storage and Twitch only gives the original
-// files to www.twitch.tv pages, so the work happens in a www.twitch.tv tab:
-// an open one, or our own (twitch.tv/robots.txt, opened in the background and
-// shown as a VOD Unmuter page: ui/full-pages/work-page.js). There is at most one of our
-// own; it closes once nothing needs it.
+// files to www.twitch.tv pages: an open one, or our own (twitch.tv/robots.txt,
+// shown as a VOD Unmuter page: ui/full-pages/work-page.js). There is at most
+// one of our own; it closes once nothing needs it.
 import { api, log, session } from './background-state.js';
 import { hasTwitchAccess } from '../common/host-access.js';
 import { BUILD } from '../common/build-id.js';
 import { sleep } from '../common/timing.js';
 import { ACTION_BUILD, VU_AUTO_PING, VU_STORAGE } from '../common/messages.js';
 
-// "#vod-unmuter-work": the extension shows its own page there instead of
-// Twitch's robots.txt text.
+/**
+ * "#vod-unmuter-work": the extension shows its own page there instead of
+ * Twitch's robots.txt text.
+ */
 const WORK_URL = 'https://www.twitch.tv/robots.txt#vod-unmuter-work';
+/** The tabs that can work: www.twitch.tv pages. */
 export const TWITCH_TABS = ['https://www.twitch.tv/*'];
+/** The alarm that closes our own tab later. */
 const CLOSE_ALARM = 'vu-own-tab-close';
+/** Whether a tab shows our own work page. */
 const isWorkTab = (tab) => !!(tab && typeof tab.url === 'string' && tab.url.startsWith(WORK_URL));
 
+/** Waits until a tab has loaded (at most 30 s). False if it closed or never did. */
 async function waitForLoad(tabId) {
   for (let i = 0; i < 60; i++) {
     const tab = await api.tabs.get(tabId).catch(() => null);
@@ -27,12 +32,16 @@ async function waitForLoad(tabId) {
   return false;
 }
 
-// Does this tab's page run this build's code? Not when it was open before the
-// extension was updated (it keeps the code it loaded; Chrome doesn't even let
-// us reach it), or when the browser has put it to sleep. A page still loading
-// gets a few seconds.
+/** How long a page gets to answer which build it runs. */
 const ANSWER_MS = 5000;
+/** How many times a page still loading is asked (a second apart). */
 const LOADING_TRIES = 10;
+/**
+ * Does this tab's page run this build's code? Not when it was open before the
+ * extension was updated (it keeps the code it loaded; Chrome doesn't even let
+ * us reach it), or when the browser has put it to sleep. A page still loading
+ * gets a few seconds.
+ */
 export async function runsThisBuild(tab) {
   for (let i = 0; i < LOADING_TRIES; i++) {
     let timer;
@@ -57,9 +66,22 @@ export async function runsThisBuild(tab) {
 // One at a time: two requests at once (the menu and an auto-save run) would
 // each open a tab, and only one would be remembered (the other stayed open).
 let picking = Promise.resolve();
+/**
+ * A Twitch tab to work in: { tab, opened } (`opened`: it's our own), or
+ * { noAccess: true } (Firefox: the extension isn't allowed on twitch.tv, so
+ * no page of it would answer), or null (none open, and `open` is false).
+ * `front`: prefer the tab the user is looking at (the menu); otherwise one
+ * they aren't (auto-save).
+ * `current`: only one whose page runs this build's code (auto-save), or our
+ * own; { oldPage: true } when the open ones don't and `open` is false.
+ * One at a time: two requests at once (the menu and an auto-save run) would
+ * each open a tab, and only one would be remembered (the other stayed open).
+ */
 export const pickTab = (opts) => queued(() => pickTabNow(opts));
-// Picking a tab and closing strays take turns: a stray close in between
-// would see the tab being opened before it's remembered as ours, and close it.
+/**
+ * Picking a tab and closing strays take turns: a stray close in between
+ * would see the tab being opened before it's remembered as ours, and close it.
+ */
 function queued(fn) {
   const run = picking.then(fn, fn);
   picking = run.catch(() => {});
@@ -88,8 +110,10 @@ async function pickTabNow({ open, front = false, fresh = false, current = false 
   return { tab, opened: true };
 }
 
-// Our tab, if it's still open. By id, but only if it's still our page: a
-// tab id remembered from before a restart may now be one of the viewer's.
+/**
+ * Our tab, if it's still open. By id, but only if it's still our page: a
+ * tab id remembered from before a restart may now be one of the viewer's.
+ */
 async function ownTabNow() {
   const { ownTab } = await session.get({ ownTab: null });
   if (ownTab === null) return null;
@@ -99,9 +123,12 @@ async function ownTabNow() {
   return null;
 }
 
-// Our pages that aren't our tab (any more): one the browser restored after
-// a restart (the extension had forgotten it), or one opened twice. Closed.
+/**
+ * Closes our pages that aren't our tab (any more): one the browser restored
+ * after a restart (the extension had forgotten it), or one opened twice.
+ */
 export const closeStrayWorkTabs = () => queued(closeStrayNow);
+/** closeStrayWorkTabs, once it's its turn. Resolves to how many it closed. */
 async function closeStrayNow() {
   const { ownTab, autoTab } = await session.get({ ownTab: null, autoTab: null });
   const tabs = await api.tabs.query({ url: 'https://www.twitch.tv/robots.txt*' }).catch(() => []);
@@ -126,35 +153,46 @@ async function sendPatient(tabId, message) {
     try {
       return await api.tabs.sendMessage(tabId, message, { frameId: 0 });
     } catch (e) {
-      await sleep(1000); // the page's scripts may still be loading
+      await sleep(1000);
     }
   }
   return null;
 }
 
+/** sendToTab to a tab pickTab gave (null without one). */
 export const sendTo = (picked, message) => (picked && picked.tab ? sendToTab(picked.tab.id, message) : Promise.resolve(null));
 
-// Our own tab: closed `delaySeconds` from now (the menu: a minute, in case
-// another request follows; auto-save: a moment, so its page says "All done"),
-// unless an auto-save is running in it by then: then it's looked at again
-// every minute until that run is over.
+/**
+ * Our own tab: closed `delaySeconds` from now (the menu: a minute, in case
+ * another request follows; auto-save: a moment, so its page says "All done"),
+ * unless an auto-save is running in it by then: then it's looked at again
+ * every minute until that run is over.
+ */
 export async function closeOwnTabLater(delaySeconds) {
   if (delaySeconds >= 30) { api.alarms.create(CLOSE_ALARM, { delayInMinutes: delaySeconds / 60 }); return; }
   await sleep(delaySeconds * 1000);
   await closeOwnTab();
 }
 
-// An auto-save run is going in our tab, or making what it saved smaller
-// (and hasn't been given up on).
+/**
+ * An auto-save run is going in our tab, or making what it saved smaller
+ * (and hasn't been given up on).
+ */
 async function busyInOwnTab(ownTab) {
   const { autoTab, autoBusyUntil, compressTab, compressUntil } = await session.get({ autoTab: null, autoBusyUntil: 0, compressTab: null, compressUntil: 0 });
   return (autoTab === ownTab && autoBusyUntil > Date.now()) || (compressTab === ownTab && compressUntil > Date.now());
 }
 
-// A run ended, its tab still makes what it saved smaller (`tabId`), or that
-// is done (null). A new run can start meanwhile, in the same tab or not.
+/**
+ * A run ended, its tab still makes what it saved smaller (`tabId`), or that
+ * is done (null). A new run can start meanwhile, in the same tab or not.
+ */
 export const noteCompressing = (tabId, minutes = 0) => session.set({ compressTab: tabId, compressUntil: tabId === null ? 0 : Date.now() + minutes * 6e4 });
 
+/**
+ * Closes our own tab, unless an auto-save is going in it: then it's looked at
+ * again in a minute. True when it closed.
+ */
 async function closeOwnTab() {
   const { ownTab } = await session.get({ ownTab: null });
   if (ownTab === null) return false;
@@ -165,53 +203,65 @@ async function closeOwnTab() {
   return true;
 }
 
-// End of an auto-save run that didn't use our tab (nothing to save, or
-// saved elsewhere): our tab, if one is still open, closes now, unless the
-// menu used it a moment ago (its alarm closes it) or a run is going in it.
+/** How long our tab stays open after the menu used it. */
 const MENU_KEEP_MS = 60000;
+/**
+ * End of an auto-save run that didn't use our tab (nothing to save, or
+ * saved elsewhere): our tab, if one is still open, closes now, unless the
+ * menu used it a moment ago (its alarm closes it) or a run is going in it.
+ */
 export async function closeOwnTabIfIdle() {
   const { ownTab, menuUsedAt } = await session.get({ ownTab: null, menuUsedAt: 0 });
   if (ownTab !== null && Date.now() - menuUsedAt >= MENU_KEEP_MS) await closeOwnTab();
   return closeStrayWorkTabs();
 }
 
-// The menu used our tab: kept a minute, in case another request follows.
+/** The menu used our tab: kept a minute, in case another request follows. */
 export async function menuUsedOwnTab() {
   await session.set({ menuUsedAt: Date.now() });
   await closeOwnTabLater(MENU_KEEP_MS / 1000);
 }
 
-// An auto-save run was handed to our tab: if it never reports back, the tab
-// still closes once the run is given up on (closeOwnTab checks every minute
-// from then).
+/**
+ * An auto-save run was handed to our tab: if it never reports back, the tab
+ * still closes once the run is given up on (closeOwnTab checks every minute
+ * from then).
+ */
 export function closeOwnTabAfter(minutes) {
   api.alarms.create(CLOSE_ALARM, { delayInMinutes: minutes });
 }
 
+/** The close alarm rang: our tab closes (or waits for its run). */
 export function onCloseAlarm(alarm) {
   if (alarm && alarm.name === CLOSE_ALARM) closeOwnTab().catch(() => {});
 }
 
-// A tab was closed (by hand, or by us): forget it if it was ours, and any
-// auto-save that was running in it (ours, or a Twitch tab of the viewer's).
-// True when an auto-save was running there.
+/**
+ * A tab was closed (by hand, or by us): forget it if it was ours, and any
+ * auto-save that was running in it (ours, or a Twitch tab of the viewer's).
+ * True when an auto-save was running there. (What it saved but didn't make
+ * smaller yet is compressed by the next run.)
+ */
 export async function tabClosed(tabId) {
   const { ownTab, autoTab, compressTab } = await session.get({ ownTab: null, autoTab: null, compressTab: null });
   if (tabId === ownTab) await session.set({ ownTab: null });
-  if (tabId === compressTab) await noteCompressing(null); // the next run compresses the rest
+  if (tabId === compressTab) await noteCompressing(null);
   if (tabId !== autoTab) return false;
   await session.set({ autoTab: null, autoBusyUntil: 0 });
   return true;
 }
 
-// Is an auto-save still running in some Twitch tab?
+/**
+ * Is an auto-save still running in some Twitch tab? A tab that can't be
+ * reached isn't.
+ */
 export async function isTabStillBusy() {
   const tabs = await api.tabs.query({ url: TWITCH_TABS }).catch(() => []);
   for (const tab of tabs) {
     try {
       const r = await api.tabs.sendMessage(tab.id, { vu: VU_AUTO_PING }, { frameId: 0 });
       if (r && r.busy) return true;
-    } catch (e) { /* tab not reachable */ }
+    } catch (e) {}
   }
   return false;
 }

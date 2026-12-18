@@ -1,4 +1,5 @@
-// Hook module (page and player worker): see src/hook/hook-core.js.
+// Twitch's playlists, as the player downloads them: which VOD and qualities,
+// which parts are muted. Starts the check of a VOD's muted parts.
 
 import { scope } from '../../common/global-scope.js';
 import { devHooks, INSTANCE, IS_PAGE, mp4Dirs, ORIGIN, playlists, post, realFetch, renditions, RESTRICTED, segments, settings, vodIdsByBase } from '../base/hook-state.js';
@@ -44,7 +45,6 @@ export function readMaster(text, masterUrl) {
   if (/\/v\d+\/playlist\//.test(String(masterUrl || ''))) { trace('playlist', null, 'master playlist ignored: a stitched ad playlist (/vN/playlist/), not the VOD', { url: masterUrl }); return; }
   const byVod = new Map();
   const mp4ByVod = new Map();
-  // "/vod/123.m3u8", or "/vod/v2/123.m3u8" (Twitch's player since late 2026).
   const idMatch = String(masterUrl || '').match(/\/vod\/(?:v\d+\/)?(\d+)\.m3u8/);
   let nextMp4 = false;
   let inf = '';
@@ -61,7 +61,6 @@ export function readMaster(text, masterUrl) {
     inf = '';
     try {
       const u = new URL(line, masterUrl).href.split('?')[0];
-      // A live stream's, ad's, or SSAI weaver's variant: not a direct VOD folder.
       if (/\/v\d+\/(?:playlist|vod)\//.test(u)) { nextMp4 = false; continue; }
       const dirEnd = u.lastIndexOf('/');
       const vodEnd = u.lastIndexOf('/', dirEnd - 1);
@@ -73,7 +72,7 @@ export function readMaster(text, masterUrl) {
         if (!mp4ByVod.has(vodBase)) mp4ByVod.set(vodBase, new Set());
         mp4ByVod.get(vodBase).add(dir);
       }
-    } catch (e) { /* ignore */ }
+    } catch (e) {}
     nextMp4 = false;
   }
   if (!byVod.size) {
@@ -100,18 +99,37 @@ export function readMaster(text, masterUrl) {
   }
 }
 
-// `existing`: the job made from an earlier copy of this playlist. A VOD that
-// is still recording keeps growing, so new muted segments are added to it.
+/**
+ * `existing`: the job made from an earlier copy of this playlist. A VOD that
+ * is still recording keeps growing, so new muted segments are added to it.
+ * - The job: `key` one per quality; `vod` the same for every quality;
+ *   `vodKey` the folder name, used for saving; `vodId` Twitch's VOD id, when
+ *   known.
+ * - Still recording: no end marker yet. Its newest files may not be in every
+ *   quality yet, so "not found" isn't remembered for good.
+ * - MP4 VOD: its init file, named the same in every quality ("init-0.mp4").
+ * - MP4 VOD (HEVC/AV1): "123-muted.mp4". Same names, ".mp4" ending.
+ * - Twitch reprocesses the muting (while live, and again after the stream):
+ *   parts that aren't muted any more play normally from Twitch, so they leave
+ *   the job instead of being counted forever.
+ * - `job.files`: the VOD has parts 0 to files - 1 (save-parts.js: a stretch's
+ *   last part fetches the next one's start).
+ * - Another quality of this VOD may already know its saved size.
+ * - Another quality of this VOD is already being played (the player loads
+ *   several playlists when it adapts quality): wait until this one is.
+ * - In the page copy, nothing is played yet either: don't check twice what the
+ *   player's own copy checks.
+ */
 export function rewritePlaylist(text, playlistUrl, auto, existing) {
   const clean = playlistUrl.split('?')[0];
   const base = clean.slice(0, clean.lastIndexOf('/') + 1);
   const vodBase = base.slice(0, base.lastIndexOf('/', base.length - 2) + 1);
   const vodKey = vodBase.slice(vodBase.lastIndexOf('/', vodBase.length - 2) + 1, -1);
   const job = existing || {
-    key: base,                                      // one per quality
-    vod: vodBase,                                   // same for every quality
-    vodKey,                                         // folder name, used for saving
-    vodId: vodIdsByBase.get(vodBase) || null,       // Twitch VOD id, when known
+    key: base,
+    vod: vodBase,
+    vodKey,
+    vodId: vodIdsByBase.get(vodBase) || null,
     title: '',
     dir: base.slice(vodBase.length, -1),
     base, vodBase, total: 0, segs: [], byNum: new Map(), done: 0, found: 0, finished: false,
@@ -120,8 +138,6 @@ export function rewritePlaylist(text, playlistUrl, auto, existing) {
   };
   if (!job.byNum) job.byNum = new Map(job.segs.map((x) => [x.num, x]));
   if (!job.vodId && vodIdsByBase.has(vodBase)) job.vodId = vodIdsByBase.get(vodBase);
-  // Still recording: no end marker yet. Its newest files may not be in
-  // every quality yet, so "not found" isn't remembered for good.
   job.live = !text.includes('#EXT-X-ENDLIST');
 
   const added = [];
@@ -133,7 +149,6 @@ export function rewritePlaylist(text, playlistUrl, auto, existing) {
     const line = lines[i].trim();
     if (line.startsWith('#EXTINF:')) { duration = parseFloat(line.slice(8)) || 0; continue; }
     if (line.startsWith('#EXT-X-MAP:')) {
-      // MP4 VOD: its init file, named the same in every quality ("init-0.mp4").
       const uri = (line.match(/URI="([^"]+)"/) || [])[1];
       if (uri) { const u = new URL(uri, playlistUrl); job.initName = u.pathname.slice(u.pathname.lastIndexOf('/') + 1) + u.search; }
       continue;
@@ -148,7 +163,6 @@ export function rewritePlaylist(text, playlistUrl, auto, existing) {
         seg.start = time;
         seg.duration = duration;
       } else {
-        // MP4 VOD (HEVC/AV1): "123-muted.mp4". Same names, ".mp4" ending.
         const ext = '.' + m[3];
         if (ext === '.mp4') {
           job.mp4 = true;
@@ -172,9 +186,6 @@ export function rewritePlaylist(text, playlistUrl, auto, existing) {
     duration = 0;
   }
   if (existing) {
-    // Twitch reprocesses the muting (while live, and again after the
-    // stream): parts that aren't muted any more play normally from
-    // Twitch, so they leave the job instead of being counted forever.
     const stillMuted = new Set();
     for (const raw of text.split('\n')) { const m = raw.trim().match(MUTED_RE); if (m) stillMuted.add(Number(m[2])); }
     const kept = job.segs.filter((x) => stillMuted.has(x.num));
@@ -202,7 +213,7 @@ export function rewritePlaylist(text, playlistUrl, auto, existing) {
   }
   if (!job.segs.length) return null;
   job.total = time;
-  job.files = files; // parts 0 to files - 1 (save-parts.js: a stretch's last part fetches the next one's start)
+  job.files = files;
   const out = { text: lines.join('\n'), raw: job.live ? text : null, job };
   if (existing) {
     if (added.length) {
@@ -211,17 +222,12 @@ export function rewritePlaylist(text, playlistUrl, auto, existing) {
     }
     return out;
   }
-  // Another quality of this VOD may already know its saved size.
   const sibling = jobs.find((j) => j.vodKey === vodKey);
   if (sibling) Object.assign(job, { savedBytes: sibling.savedBytes, savedAt: sibling.savedAt, noSave: sibling.noSave, pinned: !!sibling.pinned, forceSave: !!sibling.forceSave, vodId: job.vodId || sibling.vodId || null, title: job.title || sibling.title || '', channel: job.channel || sibling.channel || '', streamedAt: job.streamedAt || sibling.streamedAt || null });
   job.auto = !!auto;
-  // Another quality of this VOD is already being played (the player loads
-  // several playlists when it adapts quality): wait until this one is.
   if (!job.auto) {
     const playing = currentJob && !currentJob.auto && currentJob.vodBase === vodBase ? currentJob
       : jobs.filter((j) => !j.auto && j.vodBase === vodBase).pop();
-    // In the page copy, nothing is played yet either: don't check twice
-    // what the player's own copy checks.
     if (playing || IS_PAGE) job.paused = true;
   }
   jobs.push(job);
@@ -231,14 +237,27 @@ export function rewritePlaylist(text, playlistUrl, auto, existing) {
 
 // ------------------------------------------------------------ fetch hook
 const restrictedNoted = new Set();
-const unmutedNoted = new Set(); // VOD folders already logged as "no muted parts"
+/** VOD folders already logged as "no muted parts" */
+const unmutedNoted = new Set();
+/**
+ * A playlist request that isn't a muted part's file: a VOD's playlist is
+ * rewritten (rewritePlaylist).
+ * - A refused one (e.g. 403 for a sub-only VOD) is left as it is: another
+ *   extension may answer instead.
+ * - Stitched ad playlists (/v1/playlist/…) and playlists listing no file are
+ *   not the VOD: they must not make the player's VOD look unmuted.
+ * - Twitch unmuted every part of this VOD: forget the old job.
+ * - Said once per VOD: if Twitch shows muted parts anyway, this line tells a
+ *   bug report what the playlist looked like.
+ * - New, or Twitch's copy changed (a VOD still recording grows).
+ */
 export async function handleOther(input, init, url) {
   const isGql = IS_PAGE && settings.enabled && !!url && GQL_RE.test(url);
   let rawReqBody = null;
   if (isGql) {
     if (init && typeof init.body === 'string') rawReqBody = init.body;
     else if (input && typeof input === 'object' && typeof input.clone === 'function') {
-      try { rawReqBody = await input.clone().text(); } catch (e) { /* ignore */ }
+      try { rawReqBody = await input.clone().text(); } catch (e) {}
     }
   }
   const sentAt = Date.now();
@@ -248,7 +267,6 @@ export async function handleOther(input, init, url) {
   if (!/\.m3u8(\?|$)/.test(url)) return res;
   if (devHooks.answer) devHooks.answer(url, res, sentAt);
   if (!res.ok) {
-    // e.g. 403 for a sub-only VOD: another extension may answer instead.
     log('debug', `playlist request refused (${res.status}): ${url}`);
     trace('playlist', null, `playlist request refused: HTTP ${res.status}`, { url, status: res.status, statusText: res.statusText });
     return res;
@@ -263,14 +281,11 @@ export async function handleOther(input, init, url) {
       readMaster(text, playlistUrl);
       return res;
     }
-    // Stitched ad playlists (/v1/playlist/…) and playlists listing no file
-    // are not the VOD: they must not make the player's VOD look unmuted.
     if (/\/v\d+\/playlist\//.test(playlistUrl) || !text.includes('#EXTINF')) return res;
     const clean = playlistUrl.split('?')[0];
     const vodBase = clean.slice(0, clean.lastIndexOf('/', clean.lastIndexOf('/') - 1) + 1);
     if (!HAS_MUTED_RE.test(text)) {
       if (entry && jobs.includes(entry.job)) {
-        // Twitch unmuted every part of this VOD: forget the old job.
         log('info', `${jobName(entry.job)}: Twitch no longer mutes any part of this VOD`);
         jobs.splice(jobs.indexOf(entry.job), 1);
         for (const x of entry.job.segs) segments.delete(x.urls['.ts']);
@@ -280,8 +295,6 @@ export async function handleOther(input, init, url) {
         return res;
       }
       if (!IS_PAGE && !unmutedNoted.has(vodBase)) {
-        // Said once per VOD: if Twitch shows muted parts anyway, this line
-        // tells a bug report what the playlist looked like.
         unmutedNoted.add(vodBase);
         capSize(unmutedNoted);
         const files = text.split('\n').map((l) => l.trim()).filter((l) => l && l[0] !== '#');
@@ -316,7 +329,6 @@ export async function handleOther(input, init, url) {
       return res;
     }
     if (!entry || ((entry.job.live || !text.includes('#EXT-X-ENDLIST')) && entry.raw !== text)) {
-      // New, or Twitch's copy changed (a VOD still recording grows).
       entry = rewritePlaylist(text, playlistUrl, false, entry && entry.job);
       if (!entry) return res;
       playlists.set(playlistUrl, entry);

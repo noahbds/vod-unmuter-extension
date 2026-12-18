@@ -12,8 +12,10 @@
 export const watchers = { trouble: null };
 export const limits = { lookMs: 5000, looks: 6 }; // 30 s of silence (tests: less)
 
-// `work`, or an error with `stuck: true` once `progress()` (anything that
-// changes as the work goes on) hasn't changed for that long.
+/**
+ * `work`, or an error with `stuck: true` once `progress()` (anything that
+ * changes as the work goes on) hasn't changed for that long.
+ */
 export function unlessStuck(work, what, progress = () => 0) {
   let timer = null;
   const silence = new Promise((_, reject) => {
