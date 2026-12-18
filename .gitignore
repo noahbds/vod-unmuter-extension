@@ -16,5 +16,5 @@ Thumbs.db
 .idea/
 *.log
 
-# Browser tests: found VODs and screenshots (test/lib/twitch.cjs, store-screenshots.cjs)
-test/.cache/
+# Tests: kept on this computer only, never in the repository (npm test)
+/test/
