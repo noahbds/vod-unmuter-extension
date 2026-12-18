@@ -180,7 +180,7 @@ async function encodeOnce(chans, info, kbps, again = false, preferredSlot = null
   }
 }
 
-/** - the last one padded with silence */
+/** Encodes the channels with one encoder, a frame at a time (the last one padded with silence). */
 function encodeWith(enc, chans, info, kbps) {
   return enc.queue(async () => {
     const key = info.sampleRate + '|' + info.channels + '|' + kbps;

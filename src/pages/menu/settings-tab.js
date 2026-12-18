@@ -17,7 +17,10 @@ const MODE_HELP = {
 
 let settingsReady;
 const settingsLoaded = new Promise((resolve) => { settingsReady = resolve; });
-/** - old saves may be removed */
+/**
+ * Shows the saved settings and saves each change. A changed number reloads
+ * the saved list (old saves may be removed).
+ */
 export async function loadSettings() {
   const settings = await api.storage.sync.get(DEFAULTS);
   for (const key of SETTING_KEYS) {
@@ -43,7 +46,7 @@ export async function loadSettings() {
  * needs WebCodecs to decode AAC): High and Small can't be made there.
  */
 let aac = true;
-// - High and Small can't be made here: use Original, and say why.
+// High and Small can't be made here: use Original, and say why.
 (async () => {
   aac = await canEncodeAac();
   await settingsLoaded;

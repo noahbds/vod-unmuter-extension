@@ -36,7 +36,7 @@ const delays = new Map();
 /** Which encoder makes AAC here, for the logs. */
 export const encoderName = async (kbps) => ((await pickAacConfig(48000, 2, kbps)) ? 'WebCodecs AudioEncoder' : wasmAvailable() ? 'FFmpeg (WebAssembly)' : 'none');
 
-/** - already closed */
+/** Decodes AAC frames to PCM channels with WebCodecs (a decoder already closed is fine). */
 export async function decodeFrames(frames, info) {
   const out = Array.from({ length: info.channels }, () => []);
   let failed = null, heard = 0;

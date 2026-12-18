@@ -31,7 +31,7 @@ export function parseChannelLogins(raw) {
   return { valid, invalid };
 }
 
-/** - offline: add them anyway */
+/** Which of these Twitch logins exist. Offline, or without an answer: all of them (they are added anyway). */
 export async function checkTwitchChannels(logins) {
   if (!logins.length) return { found: [], missing: [] };
   try {
