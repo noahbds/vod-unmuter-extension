@@ -9,7 +9,7 @@ import { jobName } from '../base/constants.js';
 import { scope } from '../base/global-scope.js';
 import { IS_PAGE, savingOn, settings } from '../base/hook-state.js';
 import { log } from '../base/hook-log.js';
-import { KBPS } from '../../media/aac-config.js';
+import { KBPS } from '../../common/aac-config.js';
 import { aacSupported } from '../base/aac-support.js';
 import { callStore } from '../saved-audio/store-client.js';
 import { listSaved, noteStorageFull, updateVodInfo } from '../saved-audio/saved-parts.js';

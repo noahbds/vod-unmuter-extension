@@ -2,7 +2,7 @@
 // Which stretches of the VOD are really played, told to the background
 // (background/leave-alone.js): auto-save leaves alone a VOD watched whole.
 // For every VOD, with muted parts or not: Twitch often mutes it later.
-import { PAGE_WATCHED, postToBridge } from '../common/protocol.js';
+import { PAGE_WATCHED, postToBridge } from '../common/messages.js';
 import { currentVodId } from './dom.js';
 
 const EVERY_MS = 1000, TELL_SECONDS = 30; // (a stretch is told at least this often)

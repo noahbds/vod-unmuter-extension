@@ -4,7 +4,7 @@
 import { agoText, h } from './dom.js';
 import { settings, ui } from './state.js';
 import { unreachableMessage } from './explanations.js';
-import { CHANNEL } from '../common/protocol.js';
+import { CHANNEL } from '../common/messages.js';
 
 export function browserName(uaString) {
   const ua = uaString || (typeof navigator !== 'undefined' ? navigator.userAgent : '');

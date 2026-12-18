@@ -14,7 +14,7 @@
 import { h, isOwnPage, mb } from './dom.js';
 // Inlined by the build (a data: URL): the page can't load the extension's files.
 import LOGO from '../../icons/icon-128.png';
-import { WORK_EVENT } from '../common/protocol.js';
+import { WORK_EVENT } from '../common/messages.js';
 
 export const isWorkPage = (loc) => isOwnPage('#vod-unmuter-work', loc);
 

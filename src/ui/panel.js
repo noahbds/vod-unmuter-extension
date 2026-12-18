@@ -3,7 +3,7 @@
 
 import { clock, h, mb, span, speakerIcon } from './dom.js';
 import { ui } from './state.js';
-import { PAGE_DELETED, postToBridge } from '../common/protocol.js';
+import { PAGE_DELETED, postToBridge } from '../common/messages.js';
 import { diagButton } from './diagnostics.js';
 import { checkingText, mainReason, QUALITY_LABEL, REASON_SHORT, REPO, unreachableMessage, verdictBox, viaText } from './explanations.js';
 

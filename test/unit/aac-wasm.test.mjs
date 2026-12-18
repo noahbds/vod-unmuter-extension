@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { adtsInfo } from '../../src/media/adts-muxer.js';
 import { setAacEncoder, setAacWorkerFactory, wasmAvailable, wasmEncodePcm } from '../../src/store-worker/aac/aac-wasm.js';
 import { reencode } from '../../src/store-worker/aac/aac-encode.js';
-import { canEncodeAac } from '../../src/media/aac-config.js';
+import { canEncodeAac } from '../../src/common/aac-config.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const FILE = path.join(ROOT, 'node_modules/@mediabunny/aac-encoder/dist/bundles/mediabunny-aac-encoder.worker.js');

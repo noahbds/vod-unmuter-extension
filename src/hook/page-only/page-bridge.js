@@ -3,8 +3,8 @@
 import {
   ACTION_AUTOCOMPRESS, ACTION_AUTOSAVE, ACTION_BUILD, ACTION_COMPRESS, ACTION_DELETE, ACTION_DIAG, ACTION_FOLLOWS, ACTION_LIST, ACTION_PIN, CHANNEL,
   fromBridge, PAGE_GET_SETTINGS, PAGE_STORAGE_REPLY, postToBridge, WORK_EVENT,
-} from '../../common/protocol.js';
-import { BUILD } from '../../common/build.js';
+} from '../../common/messages.js';
+import { BUILD } from '../../common/build-id.js';
 import { callStore } from '../saved-audio/store-client.js';
 import { RESTRICTED } from '../base/hook-state.js';
 import { cookieAuth } from '../player/ssai-token.js';

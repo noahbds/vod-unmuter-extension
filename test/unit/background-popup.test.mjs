@@ -432,7 +432,7 @@ test('a pasted VOD link is not read as a channel called "videos"', async () => {
 });
 
 test('settings from a backup file keep only known keys and values the menu offers', async () => {
-  const { cleanSettings } = await import('../../src/common/settings.js');
+  const { cleanSettings } = await import('../../src/common/settings-defaults.js');
   assert.deepEqual(cleanSettings({ keepDays: 0.001, maxStorageMB: '500', saveMode: 'unplayed', badge: 'yes', debug: true, evil: 1, autoChannels: ['x'] }),
     { maxStorageMB: 500, saveMode: 'unplayed', debug: true });
   assert.deepEqual(cleanSettings(null), {});

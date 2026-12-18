@@ -1,6 +1,6 @@
 // UI module (page MAIN world): see src/ui/entry.js. Shared UI state and settings.
 
-import { defaultSettings } from '../common/settings.js';
+import { defaultSettings } from '../common/settings-defaults.js';
 
 export let settings = defaultSettings();
 export const UNREACHABLE_AFTER_MS = 12000;

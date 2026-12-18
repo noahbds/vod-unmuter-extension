@@ -15,7 +15,7 @@
 import { scope } from '../base/global-scope.js';
 import { IS_PAGE, realFetch } from '../base/hook-state.js';
 import { log } from '../base/hook-log.js';
-import { CLIENT_ID } from '../../common/twitch.js';
+import { CLIENT_ID } from '../../common/twitch-names.js';
 import { twitchLogin } from './twitch-login.js';
 
 const FOLLOWS_OP = 'ChannelFollows';

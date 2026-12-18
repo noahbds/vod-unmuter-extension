@@ -1,6 +1,6 @@
 // Popup: the Settings tab.
-import { DEFAULTS, SETTING_KEYS } from '../src/common/settings.js';
-import { canEncodeAac } from '../src/media/aac-config.js';
+import { DEFAULTS, SETTING_KEYS } from '../src/common/settings-defaults.js';
+import { canEncodeAac } from '../src/common/aac-config.js';
 import { $, api, ask } from './shared.js';
 import { reloadSaved } from './saved-list.js';
 

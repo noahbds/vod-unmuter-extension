@@ -10,7 +10,7 @@
 import { callStore, connectStore, onSavedChange, onStoreDirect, STORE_CHANNEL } from '../saved-audio/store-client.js';
 import { log } from '../base/hook-log.js';
 import { RESTRICTED } from '../base/hook-state.js';
-import { PAGE_SAVED_LIST, postToBridge } from '../../common/protocol.js';
+import { PAGE_SAVED_LIST, postToBridge } from '../../common/messages.js';
 
 function startStoreWorker() {
   try {

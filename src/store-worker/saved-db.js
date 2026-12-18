@@ -7,7 +7,7 @@
 import { log } from './store-log.js';
 import { audioRange, idb } from './database.js';
 import { expireGone } from './deleted-db.js';
-import { partEntry, recBytes, vodInfo } from '../storage/records.js';
+import { partEntry, recBytes, vodInfo } from '../common/saved-format.js';
 
 // Total size of everything saved, cached for the storage limit (makeRoom).
 let cachedTotalBytes = null;

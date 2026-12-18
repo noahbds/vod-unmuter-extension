@@ -3,7 +3,7 @@
 
 import { h, isOwnPage, mb } from './dom.js';
 import { settings } from './state.js';
-import { PAGE_APPLY_BACKUP_SETTINGS, postToBridge } from '../common/protocol.js';
+import { PAGE_APPLY_BACKUP_SETTINGS, postToBridge } from '../common/messages.js';
 
 export const isBackupPage = (loc) => isOwnPage('#vod-unmuter-backup', loc);
 

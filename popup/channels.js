@@ -2,7 +2,7 @@
 import { h as el } from '../src/common/dom.js';
 import { $, ago, api } from './shared.js';
 import { bindChannelForm } from './channel-form.js';
-import { VU_AUTO_CHECK_NOW } from '../src/common/protocol.js';
+import { VU_AUTO_CHECK_NOW } from '../src/common/messages.js';
 
 function channelStatus(autoState, login, ch) {
   const vods = Object.entries(autoState.vods || {})

@@ -6,8 +6,8 @@
 // ones added by hand.
 import { api, log } from './background-state.js';
 import { send, sendTo, TWITCH_TABS } from './work-tab.js';
-import { ACTION_FOLLOWS, VU_STORAGE } from '../common/protocol.js';
-import { isTwitchLogin } from '../common/twitch.js';
+import { ACTION_FOLLOWS, VU_STORAGE } from '../common/messages.js';
+import { isTwitchLogin } from '../common/twitch-names.js';
 
 const REFRESH_HOURS = 6;
 const RETRY_MINUTES = 30;         // after a failed read

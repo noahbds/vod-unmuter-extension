@@ -5,7 +5,7 @@ import { scope } from '../hook/base/global-scope.js';
 import { log } from './store-log.js';
 
 // IndexedDB "vod-unmuter" (twitch.tv's), version 4:
-//   audio: "<vod folder>|<segment number>" -> record (storage/records.js)
+//   audio: "<vod folder>|<segment number>" -> record (common/saved-format.js)
 //   parts: "<vod folder>|<segment number>" -> { bytes, fmt, kbps?, notBelow? }:
 //          what each saved part weighs, so a VOD's totals are added up from it
 //          (small, read in one go) instead of being kept as counters; and how

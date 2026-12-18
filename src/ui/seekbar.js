@@ -7,7 +7,7 @@ import { dismissSkipToast, maybeSkipMuted } from './skip-muted.js';
 import { applyUiSettings, settings, ui, UNREACHABLE_AFTER_MS } from './state.js';
 import { explainSource, reasonText, savedCopyLine } from './explanations.js';
 import { highlightCurrentRange, placeBadge, renderBadge, setPanelPinned } from './panel.js';
-import { CHANNEL } from '../common/protocol.js';
+import { CHANNEL } from '../common/messages.js';
 
 function renderBars() {
   const state = ui.state;

@@ -66,7 +66,7 @@ export const ACTION_DIAG = 'diag';
 export const ACTION_AUTOSAVE = 'autosave';
 export const ACTION_AUTOCOMPRESS = 'autocompress';
 export const ACTION_FOLLOWS = 'follows';
-export const ACTION_BUILD = 'build'; // which build the page's code is from (common/build.js)
+export const ACTION_BUILD = 'build'; // which build the page's code is from (common/build-id.js)
 
 // 3. Window messages between bridge.js and the page.
 const FROM_BRIDGE = 'vod-unmuter-bridge';

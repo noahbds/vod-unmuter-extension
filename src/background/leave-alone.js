@@ -2,12 +2,12 @@
 // sound (any more):
 //  - you deleted what was saved (in the menu, or on the VOD's page). Kept in
 //    autoState.deleted: vodId -> when. "Save it again" on its page undoes it.
-//  - you watched it whole (common/watched.js). What was played is kept in
+//  - you watched it whole (common/watched-ranges.js). What was played is kept in
 //    storage.local "watchedVods": vodId -> { at, played: [[from, to], …] }.
 // (Saves removed by the storage limit or the "delete after" setting are not
 // in here: those VODs just stay done.)
 import { api, log, updateState } from './background-state.js';
-import { addPlayed, watchedWhole } from '../common/watched.js';
+import { addPlayed, watchedWhole } from '../common/watched-ranges.js';
 
 const DELETED_DAYS = 61;  // Twitch's own limit for a VOD
 const WATCHED_DAYS = 14;  // auto-save only looks at VODs ended less than 7 days ago

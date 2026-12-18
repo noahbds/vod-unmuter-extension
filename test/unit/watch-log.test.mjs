@@ -1,7 +1,7 @@
-// src/ui/watch-log.js and src/common/watched.js: what was really played.
+// src/ui/watch-log.js and src/common/watched-ranges.js: what was really played.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { addPlayed, playedSeconds, watchedWhole } from '../../src/common/watched.js';
+import { addPlayed, playedSeconds, watchedWhole } from '../../src/common/watched-ranges.js';
 
 test('played stretches: joined, in order, and "whole" from 90%', () => {
   let p = [];

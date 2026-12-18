@@ -173,7 +173,7 @@ function zip(dir, names, outFile) {
 const guard = (flag, code) => `(() => {\n  'use strict';\n  if (globalThis.${flag}) return;\n  globalThis.${flag} = true;\n${code.trimEnd()}\n})();\n`;
 
 // This build's name, in the page's and the background's code
-// (src/common/build.js): the version and a hash of the sources.
+// (src/common/build-id.js): the version and a hash of the sources.
 function buildId() {
   const hash = createHash('sha256');
   for (const f of sourceFiles().concat('manifest.json', 'tools/build.mjs').sort()) hash.update(f + '\0').update(fs.readFileSync(path.join(ROOT, f)));

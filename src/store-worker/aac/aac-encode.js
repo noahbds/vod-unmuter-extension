@@ -2,8 +2,8 @@
 // saved audio. No state but a cache of measured encoder delays.
 
 import { scope } from '../../hook/base/global-scope.js';
-import { pickAacConfig } from '../../media/aac-config.js';
-export { KBPS } from '../../media/aac-config.js';
+import { pickAacConfig } from '../../common/aac-config.js';
+export { KBPS } from '../../common/aac-config.js';
 import { concat, wrapAdts } from '../../media/adts-muxer.js';
 import { wasmAvailable, wasmEncodePcm } from './aac-wasm.js';
 import { unlessStuck } from './codec-watchdog.js';

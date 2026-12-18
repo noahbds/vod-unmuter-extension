@@ -2,7 +2,7 @@
 import { log } from './store-log.js';
 import { audioRange, idb, withCompressLock } from './database.js';
 import { addRecords, listSaved } from './saved-db.js';
-import { FORMATS } from '../storage/records.js';
+import { FORMATS } from '../common/saved-format.js';
 
 // ---- backup files ------------------------------------------------------
 // One file holds any number of saved VODs:
@@ -120,7 +120,7 @@ export async function importSaved(file, onProgress) {
           if (rec[name].byteLength !== len) throw new Error('The backup file is incomplete.');
         } else rec[name] = value;
       }
-      // Only current formats (storage/records.js): 1.x's uncompressed one isn't read anymore.
+      // Only current formats (common/saved-format.js): 1.x's uncompressed one isn't read anymore.
       if (!FORMATS.has(rec.fmt) || !(rec.data instanceof Uint8Array)) { batchBad++; continue; }
       batch.push({ key: entry.key, vod: m[1], rec });
     }

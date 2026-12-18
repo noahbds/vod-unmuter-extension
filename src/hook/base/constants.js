@@ -1,6 +1,6 @@
 // Hook module (page and player worker): see src/hook/hook-core.js. Pure: no state, no browser APIs.
 
-export { CHANNEL } from '../../common/protocol.js';
+export { CHANNEL } from '../../common/messages.js';
 
 export const PLAYING_MS = 10 * 60 * 1000; // "playing" = downloaded a segment of it in the last 10 min
 

@@ -5,9 +5,9 @@
 // shown as a VOD Unmuter page: ui/work-page.js). There is at most one of our
 // own; it closes once nothing needs it.
 import { api, log, session } from './background-state.js';
-import { hasTwitchAccess } from '../common/access.js';
-import { BUILD } from '../common/build.js';
-import { ACTION_BUILD, VU_AUTO_PING, VU_STORAGE } from '../common/protocol.js';
+import { hasTwitchAccess } from '../common/host-access.js';
+import { BUILD } from '../common/build-id.js';
+import { ACTION_BUILD, VU_AUTO_PING, VU_STORAGE } from '../common/messages.js';
 
 // "#vod-unmuter-work": the extension shows its own page there instead of
 // Twitch's robots.txt text.

@@ -9,7 +9,7 @@ import { log } from '../base/hook-log.js';
 import { readBody } from '../base/timed-fetch.js';
 import { extractAudio } from '../../media/transport-stream.js';
 import { concat, packetsToAdts, splitAdts } from '../../media/adts-muxer.js';
-import { KBPS } from '../../media/aac-config.js';
+import { KBPS } from '../../common/aac-config.js';
 import { aacSupported } from '../base/aac-support.js';
 import { markMissing } from '../saved-audio/deleted-files.js';
 import { deleteSavedSegments, saveRecord } from '../saved-audio/saved-parts.js';

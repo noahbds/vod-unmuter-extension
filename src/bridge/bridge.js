@@ -6,14 +6,14 @@
 //  - keep the extension's copy of the saved list ("savedCache"), for the menu;
 //  - restore settings from a backup file (the backup page, on twitch.tv);
 //  - run auto-saves asked for by the background script (background.js).
-import { autoSaveOn, cleanSettings, DEFAULTS } from '../common/settings.js';
+import { autoSaveOn, cleanSettings, DEFAULTS } from '../common/settings-defaults.js';
 import { consoleLine } from '../common/log-style.js';
-import { isTwitchLogin } from '../common/twitch.js';
+import { isTwitchLogin } from '../common/twitch-names.js';
 import {
   ACTION_AUTOCOMPRESS, ACTION_AUTOSAVE, ACTION_COMPRESS, ACTION_DIAG, ACTION_FOLLOWS, fromPage, PAGE_ADD_AUTO_CHANNEL, PAGE_APPLY_BACKUP_SETTINGS,
   PAGE_DELETED, PAGE_GET_SETTINGS, PAGE_SAVED_LIST, PAGE_STORAGE_REPLY, PAGE_WATCHED, postToPage, VU_AUTO_CHECK_NOW, VU_AUTO_PING, VU_AUTOSAVE,
   VU_AUTOSAVE_COMPRESSED, VU_AUTOSAVE_DONE, VU_AUTOSAVE_FINISHED, VU_STORAGE, VU_VOD_NEWS,
-} from '../common/protocol.js';
+} from '../common/messages.js';
 
 const api = globalThis.browser || globalThis.chrome;
 

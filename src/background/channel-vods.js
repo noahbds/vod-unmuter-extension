@@ -1,6 +1,6 @@
 // Background: which VODs of the auto-save channels may still have originals
 // to save (Twitch's API).
-import { GQL_MAX_FIELDS, gql as twitchGql } from '../common/twitch.js';
+import { GQL_MAX_FIELDS, gql as twitchGql } from '../common/twitch-names.js';
 import { leaveAlone } from './leave-alone.js';
 import { hoursAgo, log } from './background-state.js';
 

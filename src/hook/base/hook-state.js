@@ -2,7 +2,7 @@
 
 import { scope } from './global-scope.js';
 import { CHANNEL } from './constants.js';
-import { defaultSettings } from '../../common/settings.js';
+import { defaultSettings } from '../../common/settings-defaults.js';
 
 // State shared by every part of the hook, one copy per hook instance (the
 // page, and each player worker). `scope` (hook/base/global-scope.js) is

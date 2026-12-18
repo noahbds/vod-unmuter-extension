@@ -9,7 +9,7 @@ const saved = await import(src('hook/saved-audio/saved-parts.js'));
 await import(src('hook/page-only/backup-relay.js')); // the page's __vodUnmuterStore
 // Backup files are made and read by the storage host (the backup page calls it directly).
 const backup = await import(src('store-worker/backup-db.js'));
-const { recBytes, vodInfo } = await import(src('storage/records.js'));
+const { recBytes, vodInfo } = await import(src('common/saved-format.js'));
 const state = await import(src('hook/base/hook-state.js'));
 
 const VOD_A = 'a1b2c3d4e5_some_channel_42424242_1700000000';
@@ -312,7 +312,7 @@ test('export and import preserve pinned status, optional settings + autoChannels
   const { segment } = await import('./helpers/ts.mjs');
   const { extractAudio } = await import(src('media/transport-stream.js'));
   const { wrapAdts, adtsInfo, packetsToAdts } = await import(src('media/adts-muxer.js'));
-  const { pickAacConfig } = await import(src('media/aac-config.js'));
+  const { pickAacConfig } = await import(src('common/aac-config.js'));
 
   await reset();
   const tsAudio = extractAudio(segment({ frames: 10, pts: 900000 }).bytes);

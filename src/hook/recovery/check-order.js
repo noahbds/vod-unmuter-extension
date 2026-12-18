@@ -3,7 +3,7 @@
 import { fmtTime, jobName, MAX_PARALLEL, partName, SAMPLE_SIZE, SKIP_REST_AFTER_H, stretches } from '../base/constants.js';
 import { saveMode, settings } from '../base/hook-state.js';
 import { log, logGroup } from '../base/hook-log.js';
-import { vodInfo } from '../../storage/records.js';
+import { vodInfo } from '../../common/saved-format.js';
 import { flushGone, loadGone } from '../saved-audio/deleted-files.js';
 import { listSaved, loadSavedNums, updateVodInfo } from '../saved-audio/saved-parts.js';
 import { describeChecks, resolveSegment, setResult, tryAudioFirst } from './sound-sources.js';

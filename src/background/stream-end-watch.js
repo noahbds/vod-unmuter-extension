@@ -12,8 +12,8 @@
 // Kept in each VOD's record (state.js autoState.vods): `live`, `endedAt` and
 // `mutedSeconds` from the last look, and `watchAskedFor`, the muted seconds
 // a run was started for (so the same muting starts only one).
-import { autoSaveOn, DEFAULTS } from '../common/settings.js';
-import { GQL_MAX_FIELDS, gql as twitchGql } from '../common/twitch.js';
+import { autoSaveOn, DEFAULTS } from '../common/settings-defaults.js';
+import { GQL_MAX_FIELDS, gql as twitchGql } from '../common/twitch-names.js';
 import { api, log, updateState } from './background-state.js';
 import { coveredSeconds, isLagging, mutedSecondsOf } from './channel-vods.js';
 

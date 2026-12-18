@@ -15,10 +15,10 @@ import { audioRange, idb, withCompressLock } from './database.js';
 import { listSaved, loadRecord, putRecord, savedChanged, vodTotals } from './saved-db.js';
 import { adtsInfo, splitAdts } from '../media/adts-muxer.js';
 import { decodeFrames, encoderDelay, reencode } from './aac/aac-encode.js';
-import { pickAacConfig } from '../media/aac-config.js';
+import { pickAacConfig } from '../common/aac-config.js';
 import { MAX_ENCODERS } from './aac/aac-wasm.js';
 import { inflate } from '../media/deflate.js';
-import { partEntry, recBytes } from '../storage/records.js';
+import { partEntry, recBytes } from '../common/saved-format.js';
 
 // Parts in a row whose encoder or decoder stopped answering (store-worker/aac/codec-watchdog.js)
 // before giving up until the next time: it isn't the parts.
