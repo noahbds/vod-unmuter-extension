@@ -28,6 +28,7 @@ import { jobs } from './recovery/recovery-state.js';
 import './recovery/ui-updates.js';
 import './recovery/check-order.js';
 import './recovery/part-packing.js';
+import './recovery/neighbour-frames.js';
 import './recovery/save-parts.js';
 import './recovery/compress-requests.js';
 import './player/ssai-unwrap.js';
