@@ -4,8 +4,8 @@
 
 - Code reorganisation, with no change to what the extension does: folders
   by where the code runs, one name per file, repeated code written once,
-  comments above every function, a code formatter and linter, and the tests
-  in the repository. Saved audio, settings and backup files are untouched.
+  comments above every function, and a code formatter and linter. Saved
+  audio, settings and backup files are untouched.
 
 ## 3.0.3 (2026-12-16)
 
