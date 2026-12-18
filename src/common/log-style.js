@@ -17,3 +17,7 @@ export function consoleLine(level, where, args) {
   const objects = args.filter((a) => a && typeof a === 'object');
   try { consoleFor(level)(...styledLine(where, words, level), ...objects); } catch (e) { /* no console */ }
 }
+
+// A logger for one place: log(level, ...args) writes a line from `where`
+// ("background", "storage").
+export const makeLog = (where) => (level, ...args) => consoleLine(level, where, args);

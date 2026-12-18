@@ -1,6 +1,6 @@
 // Background: shared by its modules. Logging, and the auto-save state kept in
 // storage.local ("autoState", shown by the popup).
-import { consoleLine } from '../common/log-style.js';
+import { makeLog } from '../common/log-style.js';
 
 export const api = globalThis.browser || globalThis.chrome;
 export const session = api.storage.session || api.storage.local; // survives the worker sleeping
@@ -9,7 +9,7 @@ export const EMPTY_STATE = { vods: {}, channels: {}, lastRun: null, note: '' };
 // Same look as the page's lines: "[VOD Unmuter] background …", in the
 // background's own console (Chrome: chrome://extensions, "service worker";
 // Firefox: about:debugging, This Firefox, Inspect).
-export const log = (level, ...args) => consoleLine(level, 'background', args);
+export const log = makeLog('background');
 export const hoursAgo = (t) => `${((Date.now() - t) / 36e5).toFixed(1)} h ago`;
 
 async function getState() {
