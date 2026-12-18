@@ -1,6 +1,6 @@
 // Hook module, page only (never in the player worker): see src/hook/hook-page.js.
 
-import { scope } from '../base/global-scope.js';
+import { scope } from '../../common/global-scope.js';
 
 // The viewer's Twitch login ("auth-token" cookie). It only ever goes to Twitch.
 export function twitchLogin() {

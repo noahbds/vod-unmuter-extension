@@ -1,11 +1,11 @@
 // Hook module (page and player worker): see src/hook/hook-core.js.
 
-import { scope } from './global-scope.js';
+import { scope } from '../../common/global-scope.js';
 import { defaultSettings } from '../../common/settings-defaults.js';
 import { CHANNEL } from '../../common/messages.js';
 
 // State shared by every part of the hook, one copy per hook instance (the
-// page, and each player worker). `scope` (hook/base/global-scope.js) is
+// page, and each player worker). `scope` (common/global-scope.js) is
 // `self` in the player worker, `window` in the page.
 
 export const IS_PAGE = typeof scope.document !== 'undefined'; // vs. the player worker

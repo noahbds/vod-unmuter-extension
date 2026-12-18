@@ -3,7 +3,7 @@
 // The VOD's direct playlist instead of Twitch's SSAI one (playlists.js
 // calls these from its fetch hook).
 
-import { scope } from '../base/global-scope.js';
+import { scope } from '../../common/global-scope.js';
 import { realFetch } from '../base/hook-state.js';
 import { log } from '../base/hook-log.js';
 import { askPlaybackToken } from '../../common/twitch-vod-access.js';

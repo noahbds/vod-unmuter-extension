@@ -1,6 +1,6 @@
 // Hook module (page and player worker): see src/hook/hook-core.js.
 
-import { scope } from '../base/global-scope.js';
+import { scope } from '../../common/global-scope.js';
 import { INSTANCE, IS_PAGE, mp4Dirs, ORIGIN, playlists, post, realFetch, renditions, RESTRICTED, segments, settings, vodIdsByBase } from '../base/hook-state.js';
 import { log, shortUrl } from '../base/hook-log.js';
 import { currentJob, forgetCurrent, jobs, switchVod } from '../recovery/recovery-state.js';

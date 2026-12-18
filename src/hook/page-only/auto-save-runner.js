@@ -4,7 +4,7 @@
 // background asks (background/background.js). The channels you follow are read
 // by follows-reader.js.
 
-import { scope } from '../base/global-scope.js';
+import { scope } from '../../common/global-scope.js';
 import { IS_PAGE } from '../base/hook-state.js';
 import { readBody, timedFetch } from '../base/timed-fetch.js';
 import { log } from '../base/hook-log.js';

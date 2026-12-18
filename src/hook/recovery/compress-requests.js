@@ -5,7 +5,7 @@
 // Twitch's player worker: this asks for it, follows its progress for the
 // panel, and logs the result.
 
-import { scope } from '../base/global-scope.js';
+import { scope } from '../../common/global-scope.js';
 import { IS_PAGE, savingOn, settings } from '../base/hook-state.js';
 import { log } from '../base/hook-log.js';
 import { KBPS } from '../../common/aac-config.js';

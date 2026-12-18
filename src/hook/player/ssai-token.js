@@ -11,7 +11,7 @@
 // The login (Twitch's own auth-token cookie) is only sent to gql.twitch.tv,
 // kept in memory, and never logged.
 import { channel, IS_PAGE } from '../base/hook-state.js';
-import { scope } from '../base/global-scope.js';
+import { scope } from '../../common/global-scope.js';
 
 const COOKIE = /(?:^|;\s*)auth-token=([^;]*)/;
 export function cookieAuth(cookie) {

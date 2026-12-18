@@ -3,7 +3,7 @@
 // Which AAC encoder settings this browser's WebCodecs accepts. Firefox has no
 // AAC encoder: there, the storage worker uses FFmpeg's, built to WebAssembly
 // (store-worker/aac/aac-wasm.js), and WebCodecs only decodes.
-import { scope } from '../hook/base/global-scope.js';
+import { scope } from './global-scope.js';
 
 // Bitrates of the "High" and "Small" saved qualities ("Original" = lossless).
 export const KBPS = { high: 96, small: 64 };

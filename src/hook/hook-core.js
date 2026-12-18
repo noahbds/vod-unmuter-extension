@@ -1,12 +1,12 @@
 // The hook's core: runs in the page AND in Twitch's player worker.
 //
-// Importing this file installs the hook in `scope` (see hook/base/global-scope.js):
+// Importing this file installs the hook in `scope` (see common/global-scope.js):
 // the modules below hook `fetch`, open the BroadcastChannel and so on when
 // they load. build.mjs wraps each bundle in a guard, so a page or worker that
 // already has the hook (`__vodUnmuterHooked`) doesn't run it a second time.
 //
 // Each module is loaded after the ones it imports.
-import { scope } from './base/global-scope.js';
+import { scope } from '../common/global-scope.js';
 import './base/log-names.js';
 import './base/per-vod-notes.js';
 import { renditions } from './base/hook-state.js';

@@ -1,6 +1,6 @@
 // Hook module (page and player worker): see src/hook/hook-core.js.
 
-import { scope } from '../base/global-scope.js';
+import { scope } from '../../common/global-scope.js';
 import { known, realFetch, saveMode, savingOn, segments } from '../base/hook-state.js';
 import { describeArg, log } from '../base/hook-log.js';
 import { extractAudio, spliceAudio } from '../../media/transport-stream.js';
