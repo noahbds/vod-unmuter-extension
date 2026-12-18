@@ -1,5 +1,4 @@
-// UI module (page MAIN world): see src/ui/ui.js.
-// Full-page backup & restore UI at https://www.twitch.tv/robots.txt#vod-unmuter-backup.
+// UI (page MAIN world, in ui.js): the full-page backup and restore at https://www.twitch.tv/robots.txt#vod-unmuter-backup.
 
 import { settings } from '../ui-state.js';
 import { PAGE_APPLY_BACKUP_SETTINGS, postToBridge } from '../../common/messages.js';
@@ -7,8 +6,14 @@ import { mb } from '../../common/format.js';
 import { h } from '../../common/dom.js';
 import { isOwnPage } from './own-page.js';
 
+/** Whether this is the backup page. */
 export const isBackupPage = (loc) => isOwnPage('#vod-unmuter-backup', loc);
 
+/**
+ * Draws the page: an export box, then an import box. Restoring settings is
+ * off until asked: a file from someone else would replace your settings (how
+ *   long saves are kept, the storage limit…).
+ */
 export async function renderBackupPage() {
   const store = window.__vodUnmuterStore;
   const css = h('style', null, `
@@ -38,10 +43,10 @@ export async function renderBackupPage() {
     return;
   }
 
-  // Export
   const exportBox = h('div', { class: 'card' });
   main.append(h('h2', null, 'Export'), exportBox);
   const exportStatus = h('span', { class: 'muted' });
+  /** - "&vod=<folder>": opened from one VOD's export button: only that one. */
   async function drawExport() {
     exportBox.replaceChildren();
     const vods = (await store.list()).sort((a, b) => b.savedAt - a.savedAt);
@@ -68,7 +73,6 @@ export async function renderBackupPage() {
     }
     for (const v of vods) {
       const cb = h('input', { type: 'checkbox', 'data-vod': v.vod });
-      // "&vod=<folder>": opened from one VOD's export button: only that one.
       cb.checked = !only || decodeURIComponent(only) === v.vod;
       boxes.push(cb);
       exportBox.append(h('label', { class: 'vod' }, cb, h('span', null,
@@ -130,7 +134,6 @@ export async function renderBackupPage() {
     exportBox.append(h('div', { class: 'actions' }, button, compressBtn, exportStatus));
   }
 
-  // Import
   const file = h('input', { type: 'file', accept: '.vodunmuter' });
   const importInfo = h('p', { class: 'muted' }, 'Pick a .vodunmuter file made by Export.');
   let restoreCfg = false;
@@ -169,8 +172,6 @@ export async function renderBackupPage() {
       if (hasCfg) {
         const chCount = Array.isArray(head.autoChannels) ? head.autoChannels.length : 0;
         restoreCfgLabel = `Also restore settings${chCount ? ` and ${chCount} auto-save channel${chCount === 1 ? '' : 's'}` : ''}`;
-        // Off until asked: a file from someone else would replace your
-        // settings (how long saves are kept, the storage limit…).
         restoreCfg = false;
         restoreConfigBtn.setAttribute('aria-pressed', 'false');
         restoreConfigBtn.textContent = '+ ' + restoreCfgLabel;

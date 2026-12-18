@@ -1,5 +1,5 @@
-// UI module (page MAIN world): see src/ui/ui.js.
-// Verdicts, reasons, source descriptions and seek bar tooltip lines.
+// UI (page MAIN world, in ui.js): the words shown: verdicts, reasons, where
+// the sound comes from, and the seek bar's tooltip lines.
 
 import { settings, ui } from './ui-state.js';
 import { PAGE_ADD_AUTO_CHANNEL, postToBridge } from '../common/messages.js';
@@ -9,31 +9,36 @@ import { h } from '../common/dom.js';
 export const REPO = 'https://github.com/noahbds/vod-unmuter-extension';
 const WHY_URL = REPO + '#how-long-twitch-keeps-the-original-audio';
 
+/** What to say when the hook can't tell about this VOD (`playerResponding`: the player answers). */
 export function unreachableMessage(playerResponding) {
   return playerResponding
     ? 'VOD Unmuter reached Twitch\'s player, but it has not identified muted parts in this VOD\'s playlist. They stay muted. The playlist format may have changed: copy the diagnostic report and open an issue on GitHub.'
     : 'VOD Unmuter couldn\'t reach Twitch\'s player on this page, so muted parts stay muted. Reload the page. If it keeps happening, another extension may be starting the player first: copy the diagnostic report and open an issue on GitHub.';
 }
 
-// Short label of why a part is still muted (panel list).
+/** Short label of why a part is still muted (panel list). */
 export const REASON_SHORT = {
   gone: 'deleted by Twitch', skipped: 'deleted by Twitch', network: 'not checked yet',
   splice: 'sound didn\'t fit', damaged: 'saved copy unusable', checking: 'checking…',
 };
 
+/** How saved audio was kept, by its quality setting. */
 export const QUALITY_LABEL = {
   original: 'Saved in original quality (lossless)',
   high: 'Saved in high quality (96 kbps)',
   small: 'Saved in small size (64 kbps)',
 };
 
+/** "3 hours ago": when the stream ended, or null. */
 const endedAgo = (st) => (st && st.endedAt ? agoText(Date.now() - st.endedAt) : null);
 
-// How long Twitch keeps the sound of muted parts (README "How long Twitch
-// keeps the original audio").
+/**
+ * How long Twitch keeps the sound of muted parts (README "How long Twitch
+ * keeps the original audio").
+ */
 const KEPT = 'how long Twitch keeps the sound depends on the channel, from minutes to several weeks after a stream';
 
-// Full explanation (seek bar tooltip).
+/** Full explanation (seek bar tooltip). */
 export function reasonText(reason, st) {
   const ago = endedAgo(st);
   switch (reason) {
@@ -50,9 +55,10 @@ export function reasonText(reason, st) {
   }
 }
 
+/** Why most of a range's parts are still muted ('gone' if not said). */
 export const mainReason = (r) => Object.entries((r && r.reasons) || {}).sort((a, b) => b[1] - a[1]).map((x) => x[0])[0] || 'gone';
 
-// One or two lines on why the VOD isn't fully unmuted, most useful first.
+/** One or two lines on why the VOD isn't fully unmuted, most useful first. */
 export function verdictLines(st) {
   const r = (st && st.reasons) || {};
   const lines = [];
@@ -82,6 +88,7 @@ export function verdictLines(st) {
   return lines;
 }
 
+/** The panel's verdict box (verdictLines), or null when there's nothing to say. */
 export function verdictBox(st) {
   const lines = verdictLines(st);
   if (!lines.length) return null;
@@ -97,13 +104,14 @@ export function verdictBox(st) {
     }, `Auto-save ${l.suggest}'s next VODs`)) : null)));
 }
 
+/** " on Dec 12": when the VOD's audio was saved, or ''. */
 const savedDate = (st) => {
   const s = st || ui.state;
   const t = s && s.save && s.save.savedAt;
   return t ? ' on ' + new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '';
 };
 
-// Plain-language description of where a part's sound comes from.
+/** Plain-language description of where a part's sound comes from. */
 export function explainSource(src, st) {
   const s = st || ui.state;
   const watching = (s && s.quality) || 'this quality';
@@ -128,8 +136,10 @@ export function explainSource(src, st) {
   }
 }
 
-// Hover text of the counter while checking: progress, then an early
-// verdict from the spread-out sample and from how old the stream is.
+/**
+ * Hover text of the counter while checking: progress, then an early
+ * verdict from the spread-out sample and from how old the stream is.
+ */
 export function checkingText(st, sample) {
   const lines = [`Checking muted segments: ${st.done || 0} of ${st.muted} done` +
     (st.found ? `, ${st.found} can be unmuted so far.` : '.')];
@@ -151,8 +161,10 @@ export function checkingText(st, sample) {
   return lines.join('\n\n');
 }
 
-// "Saved copy: …" line of the seek bar tooltip: is this part kept on this
-// computer, for when Twitch deletes the original?
+/**
+ * "Saved copy: …" line of the seek bar tooltip: is this part kept on this
+ * computer, for when Twitch deletes the original?
+ */
 export function savedCopyText(r, st) {
   if (!r || r.kind === 'pending' || typeof r.saved !== 'number') return null;
   const s = st || ui.state || {};
@@ -170,12 +182,13 @@ export function savedCopyText(r, st) {
   return text;
 }
 
+/** The panel's "Saved copy:" line for a range (savedCopyText), or null. */
 export function savedCopyLine(r, st) {
   const text = savedCopyText(r, st);
   return text ? h('div', { class: 'vu-src-why vu-saved-line' }, h('b', null, 'Saved copy: '), text) : null;
 }
 
-// "· via 720p60" when part of a range's sound comes from another quality.
+/** "· via 720p60" when part of a range's sound comes from another quality. */
 export function viaText(r) {
   const others = [...new Set((r.sources || [])
     .filter((s) => s.kind === 'other' || s.kind === 'other-backup').map((s) => s.quality))];

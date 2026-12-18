@@ -1,6 +1,6 @@
-// UI module (page MAIN world): see src/ui/ui.js.
+// UI (page MAIN world, in ui.js): the counter button's icon.
 
-// The speaker icon of the counter button: with sound waves (`on`) or crossed out.
+/** The speaker icon of the counter button: with sound waves (`on`) or crossed out. */
 export function speakerIcon(on) {
   const NS = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(NS, 'svg');

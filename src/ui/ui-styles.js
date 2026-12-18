@@ -1,6 +1,6 @@
-// UI module (page MAIN world): see src/ui/ui.js.
+// UI (page MAIN world, in ui.js): its styles.
 
-// The styles of everything the UI adds to Twitch's page (seekbar.js adds them).
+/** The styles of everything the UI adds to Twitch's page (seekbar.js adds them). */
 export const UI_CSS = `
   html.vu-recolor .seekbar-segment[style*="212, 73, 73"] { opacity: 0 !important; }
   .vu-bars { position: absolute; inset: 0; pointer-events: none; z-index: 1; }

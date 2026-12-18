@@ -1,6 +1,5 @@
-// UI module (page MAIN world): see src/ui/ui.js.
-// Seek bar recoloring, watched fill and hover details (auto-skipping still-muted
-// stretches: skip-muted.js).
+// UI (page MAIN world, in ui.js): the seek bar's colors, watched fill and
+// hover details (skipping still-muted stretches: skip-muted.js).
 
 import { dismissSkipToast, maybeSkipMuted } from './skip-muted.js';
 import { applyUiSettings, settings, ui, UNREACHABLE_AFTER_MS } from './ui-state.js';
@@ -12,12 +11,14 @@ import { h } from '../common/dom.js';
 import { UI_CSS } from './ui-styles.js';
 import { cleanVodTitle, currentVodId, findPlayer } from './twitch-page.js';
 
+/**
+ * Draws a bar per muted part. A part with an invalid position would only make the browser complain
+ *   ("NaN%"): skip it, and say once in the console what was wrong.
+ */
 function renderBars() {
   const state = ui.state;
   if (ui.barsVersion !== ui.version) {
     ui.barsVersion = ui.version;
-    // A part with an invalid position would only make the browser complain
-    // ("NaN%"): skip it, and say once in the console what was wrong.
     const valid = (r) => Number.isFinite(r.start) && Number.isFinite(r.end) && state.total > 0;
     const bad = state.ranges.filter((r) => !valid(r));
     if (bad.length && !ui.badRangesLogged) {
@@ -37,8 +38,10 @@ function renderBars() {
   paintPlayed();
 }
 
-// The colored parts cover Twitch's purple "already watched" fill, so the
-// watched part of each one is drawn lighter (almost white) instead.
+/**
+ * The colored parts cover Twitch's purple "already watched" fill, so the
+ * watched part of each one is drawn lighter (almost white) instead.
+ */
 function playedPercent() {
   const fill = document.querySelector('.seekbar-bar .seekbar-segment[style*="169, 112, 255"]');
   if (fill) { const w = parseFloat(fill.style.width); if (w >= 0) return w; }
@@ -46,6 +49,7 @@ function playedPercent() {
   return v && ui.state && ui.state.total ? (v.currentTime / ui.state.total) * 100 : 0;
 }
 
+/** Fills each bar up to where the player is. */
 function paintPlayed() {
   if (!ui.bars) return;
   const p = playedPercent();
@@ -55,6 +59,11 @@ function paintPlayed() {
   }
 }
 
+/**
+ * Watches the player for changes (Theatre, Fullscreen remount it). Bars only
+ * exist for a VOD whose parts were checked (not "restricted",
+ *   "unreachable"…): don't redraw on every player change waiting for them.
+ */
 function observePlayer(player) {
   if (typeof MutationObserver === 'undefined' || ui.observerTarget === player) return;
   if (ui.observer) { ui.observer.disconnect(); ui.observer = null; }
@@ -62,8 +71,6 @@ function observePlayer(player) {
   if (!player) return;
   ui.observer = new MutationObserver(() => {
     if (ui.rafPending || !ui.state) return;
-    // Bars only exist for a VOD whose parts were checked (not "restricted",
-    // "unreachable"…): don't redraw on every player change waiting for them.
     const wantBars = settings.recolor && (ui.state.type === 'result' || ui.state.type === 'checking') && !!ui.state.ranges && ui.state.total > 0;
     if ((ui.badge && ui.badge.isConnected || !settings.badge) && (ui.bars && ui.bars.isConnected || !wantBars)) return;
     ui.rafPending = true;
@@ -72,6 +79,7 @@ function observePlayer(player) {
   ui.observer.observe(player, { childList: true, subtree: true });
 }
 
+/** Notices another VOD was opened: starts over and says hello to the hook. True if it changed. */
 function syncVodId() {
   const id = currentVodId();
   if (id === ui.vodId) return false;
@@ -82,10 +90,12 @@ function syncVodId() {
   return true;
 }
 
+/**
+ * Brings what is shown up to date. Not a VOD (a live stream, the directory…): nothing to show, so nothing to
+ *   watch either: no player lookup, no observer.
+ */
 function updateUi() {
   syncVodId();
-  // Not a VOD (a live stream, the directory…): nothing to show, so nothing
-  // to watch either: no player lookup, no observer.
   if (!ui.vodId) {
     observePlayer(null);
     if (ui.badge) ui.badge.remove();
@@ -127,12 +137,16 @@ function updateUi() {
   if (!recolor && ui.tip) ui.tip.remove();
 }
 
+/**
+ * Starts the UI: hover details on the seek bar (a part counts as hovered
+ * ~4 px either side), and messaging with the hook instances in this tab.
+ */
 export function startUiLoop() {
   ui.vodId = currentVodId();
   const style = h('style', { id: 'vod-unmuter-style' }, UI_CSS);
   (document.head || document.documentElement).append(style);
   ui.badge = h('div', { class: 'vu-ctrl' });
-  // A closed panel isn't kept up to date (counter-panel.js): bring it up to date as it opens.
+  /** A closed panel isn't kept up to date (counter-panel.js): bring it up to date as it opens. */
   const openPanel = () => { if (ui.panelStale) renderBadge(); };
   ui.badge.addEventListener('mouseenter', openPanel);
   ui.badge.addEventListener('focusin', openPanel);
@@ -149,7 +163,6 @@ export function startUiLoop() {
     }
   }, true);
 
-  // Hover details on the seek bar.
   let tipTimers = [];
   document.addEventListener('pointermove', (e) => {
     const state = ui.state;
@@ -163,7 +176,7 @@ export function startUiLoop() {
     let frac = (e.clientX - br.left) / br.width;
     if (getComputedStyle(bar).direction === 'rtl') frac = 1 - frac;
     const t = frac * state.total;
-    const tolerance = (4 / br.width) * state.total; // ~4px either side
+    const tolerance = (4 / br.width) * state.total;
     let hit = null, best = Infinity;
     for (const r of state.ranges) {
       const d = t < r.start ? r.start - t : t > r.end ? t - r.end : 0;
@@ -215,7 +228,6 @@ export function startUiLoop() {
     tipTimers = [setTimeout(place, 150), setTimeout(place, 450)];
   }, true);
 
-  // Messaging with hook instances in this tab.
   const channel = new BroadcastChannel(CHANNEL);
   ui.channel = channel;
   channel.addEventListener('message', (ev) => {

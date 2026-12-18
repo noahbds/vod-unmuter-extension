@@ -1,5 +1,5 @@
-// UI module (page MAIN world): see src/ui/ui.js.
-// Diagnostic report builder and self-check for bug reports.
+// UI (page MAIN world, in ui.js): the diagnostic report for bug reports, and
+// its self-check.
 
 import { settings, ui } from './ui-state.js';
 import { unreachableMessage } from './explanations.js';
@@ -7,6 +7,7 @@ import { CHANNEL } from '../common/messages.js';
 import { agoText } from '../common/format.js';
 import { h } from '../common/dom.js';
 
+/** "Firefox 140 (macOS)": the browser, its major version and the system. */
 export function browserName(uaString) {
   const ua = uaString || (typeof navigator !== 'undefined' ? navigator.userAgent : '');
   const m = ua.match(/Firefox\/([\d.]+)/) || ua.match(/Edg\/([\d.]+)/) || ua.match(/Chrome\/([\d.]+)/);
@@ -15,6 +16,7 @@ export function browserName(uaString) {
   return `${name} ${m ? m[1].split('.')[0] : '?'} (${os})`;
 }
 
+/** Asks every hook instance of this tab for its part of the report; what came in `timeoutMs`. */
 function collectReplies(timeoutMs) {
   return new Promise((resolve) => {
     const id = Math.random().toString(36).slice(2);
@@ -30,6 +32,7 @@ function collectReplies(timeoutMs) {
   });
 }
 
+/** The report: { text, … }, with the problems the self-check finds first. */
 export async function buildDiag() {
   const replies = await collectReplies(700);
   const player = replies.filter((r) => r.where === 'player');
@@ -70,8 +73,9 @@ export async function buildDiag() {
   return { text: lines.join('\n'), problems, notes };
 }
 
+/** - fall back */
 async function copyText(text) {
-  try { await navigator.clipboard.writeText(text); return true; } catch (e) { /* fall back */ }
+  try { await navigator.clipboard.writeText(text); return true; } catch (e) {}
   const ta = h('textarea', { style: 'position:fixed;opacity:0' });
   ta.value = text;
   document.body.append(ta);
@@ -82,6 +86,7 @@ async function copyText(text) {
   return ok;
 }
 
+/** The "Copy diagnostic report" button (in the console when copying is refused). */
 export function diagButton() {
   const b = h('button', {
     class: 'vu-link', onclick: async (e) => {

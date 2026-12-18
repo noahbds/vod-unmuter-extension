@@ -1,11 +1,8 @@
-// Bundle entry: dist/*/ui.js. Runs in the page's MAIN world. Adds the
-// unmute counter next to the player's settings button, recolors the seek bar
-// (green = audio restored, red = still muted), shows details when hovering a
-// part of the seek bar, lets you click a part in the panel to jump to it, and
-// can skip parts that stay muted.
-//
-// build.mjs wraps the bundle in a guard (`__vodUnmuterUI`), so it runs once
-// per page.
+// Bundle entry: dist/*/ui.js, in the page's MAIN world (build.mjs wraps it in a
+// guard, `__vodUnmuterUI`, so it runs once per page). Adds the unmute counter
+// next to the player's settings button, recolors the seek bar (green = audio
+// restored, red = still muted), shows details when hovering a part of it, lets
+// you click a part in the panel to jump to it, and can skip parts still muted.
 import './twitch-page.js';
 import './ui-styles.js';
 import './speaker-icon.js';

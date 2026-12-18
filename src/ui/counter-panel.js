@@ -1,5 +1,5 @@
-// UI module (page MAIN world): see src/ui/ui.js.
-// Control-bar counter button, dropdown panel, click-to-seek and keyboard access.
+// UI (page MAIN world, in ui.js): the control bar's counter button, its
+// dropdown panel, click-to-seek and keyboard access.
 
 import { ui } from './ui-state.js';
 import { PAGE_DELETED, postToBridge } from '../common/messages.js';
@@ -9,6 +9,7 @@ import { clock, mb, span } from '../common/format.js';
 import { h } from '../common/dom.js';
 import { speakerIcon } from './speaker-icon.js';
 
+/** Moves the player to `sec`; the next few seconds of position reports are ignored. */
 export function seekToTime(sec) {
   const v = typeof document !== 'undefined' && document.querySelector('video');
   if (!v) return;
@@ -18,6 +19,7 @@ export function seekToTime(sec) {
   highlightCurrentRange();
 }
 
+/** Jumps to the next (`delta` > 0) or previous muted part, going round at the ends. */
 function stepRange(delta) {
   const ranges = ui.state && ui.state.ranges;
   if (!Array.isArray(ranges) || !ranges.length) return;
@@ -33,6 +35,7 @@ function stepRange(delta) {
   if (target) seekToTime(target.start);
 }
 
+/** Marks the panel's row of the part being played. */
 export function highlightCurrentRange() {
   if (!ui.badge || !ui.badge.querySelectorAll) return;
   const t = ui.currentTime;
@@ -44,6 +47,7 @@ export function highlightCurrentRange() {
   }
 }
 
+/** Keeps the panel open (or closes it, giving focus back to the button if `returnFocus`). */
 export function setPanelPinned(open, returnFocus) {
   ui.pinned = !!open;
   if (!ui.badge) return;
@@ -55,13 +59,17 @@ export function setPanelPinned(open, returnFocus) {
   }
 }
 
-// A muted part is saved on this computer: every one of its segments is (or
-// plays from its saved copy), so it stays unmuted once Twitch deletes the
-// original.
+/**
+ * A muted part is saved on this computer: every one of its segments is (or
+ * plays from its saved copy), so it stays unmuted once Twitch deletes the
+ * original.
+ */
 const isSaved = (r) => r.restored && (r.saved >= r.segments || (!!(r.sources || []).length && r.sources.every((x) => x.kind === 'saved')));
 
-// The dot of a part in the list: gray not checked yet, yellow checked again
-// soon, red still muted, purple saved here, green unmuted but not (all) saved.
+/**
+ * The dot of a part in the list: gray not checked yet, yellow checked again
+ * soon, red still muted, purple saved here, green unmuted but not (all) saved.
+ */
 export function dotColor(r) {
   if (r.kind === 'pending') return '#8a8a93';
   if (r.kind === 'wait') return '#facc15';
@@ -69,6 +77,14 @@ export function dotColor(r) {
   return isSaved(r) ? '#a970ff' : '#22c55e';
 }
 
+/**
+ * Draws the counter button and its panel, when the state changed. The
+ * existing button and .vu-spin stay mounted in the DOM so the CSS rotation
+ * never resets every 250 ms as progress ticks. When the panel is closed (not
+ * hovered, focused or pinned), its contents (one row per muted part) aren't
+ * rebuilt on every progress tick: it's marked stale and rebuilt when it opens
+ * (seekbar.js: mouseenter / focusin).
+ */
 export function renderBadge() {
   if (ui.badgeVersion === ui.version || !ui.badge) return;
   ui.badgeVersion = ui.version;
@@ -132,8 +148,6 @@ export function renderBadge() {
     const looksGone = !!sample && !sample.found;
     const title = checkingText(state, sample);
     if (!looksGone && prevBtn && prevSpin) {
-      // Keep the existing button and .vu-spin mounted in the DOM so the CSS
-      // rotation never resets every 250 ms as progress ticks.
       prevBtn.className = 'vu-btn';
       prevBtn.setAttribute('title', title);
       prevBtn.setAttribute('aria-expanded', String(ui.pinned));
@@ -158,9 +172,6 @@ export function renderBadge() {
     if (button !== prevBtn) ui.badge.replaceChildren(button);
     return;
   }
-  // The panel is closed (not hovered, focused or pinned): its contents (one
-  // row per muted part) aren't rebuilt on every progress tick. It's marked
-  // stale and rebuilt when it opens (seekbar.js: mouseenter / focusin).
   const prevPanel = ui.badge.querySelector && ui.badge.querySelector('.vu-panel');
   const open = ui.pinned || typeof ui.badge.matches !== 'function' || ui.badge.matches(':hover') ||
     (typeof document !== 'undefined' && ui.badge.contains && ui.badge.contains(document.activeElement));
@@ -223,15 +234,15 @@ export function renderBadge() {
   if (prevScroll) inner.scrollTop = prevScroll;
 }
 
-// "Saved on this computer" part of the panel.
+/** "Saved on this computer" part of the panel. */
 function savedSection() {
   const state = ui.state;
   const sv = state && state.save;
   if (!sv) return null;
+  /** - Auto-save leaves it alone once deleted, until you ask for it again. */
   const send = (type, extra) => (e) => {
     e.stopPropagation();
     if (ui.channel) ui.channel.postMessage(Object.assign({ type, vodKey: state.vodKey }, extra || {}));
-    // Auto-save leaves it alone once deleted, until you ask for it again.
     if (ui.vodId && (type === 'deleteSaved' || type === 'saveNow')) postToBridge(window, PAGE_DELETED, { vodId: ui.vodId, undo: type === 'saveNow' });
   };
   const link = (label, type, extra) => h('button', { class: 'vu-link', onclick: send(type, extra) }, label);
@@ -291,8 +302,10 @@ function savedSection() {
   return h('div', { class: 'vu-save' }, h('div', { class: 'vu-list-title' }, 'Saved on this computer'), body);
 }
 
-// Next to the settings gear in the control bar; floating in the top-left
-// corner if the player has no gear (some embeds).
+/**
+ * Next to the settings gear in the control bar; floating in the top-left
+ * corner if the player has no gear (some embeds).
+ */
 export function placeBadge(player) {
   const gear = player.querySelector('[data-a-target="player-settings-button"]');
   const row = gear && gear.closest('.player-controls__right-control-group');

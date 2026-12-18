@@ -1,15 +1,8 @@
-// UI module (page MAIN world): see src/ui/ui.js.
-//
-// The extension's own Twitch tab. Saved audio lives in twitch.tv's browser
-// storage, so auto-save (and the menu, when no Twitch tab is open) needs a
-// twitch.tv page: the background opens twitch.tv/robots.txt#vod-unmuter-work
-// in the background, and closes it when done (background/work-tab.js). Instead of
-// Twitch's robots.txt text, this shows what the tab is doing, in plain words:
-// which VOD is being saved, how far along, what was saved, and that the tab
-// closes by itself.
-//
-// Progress comes from the hook in this page (hook/page-only/page-bridge.js and
-// hook/page-only/auto-save-runner.js) as "vod-unmuter-work" window events.
+// UI (page MAIN world, in ui.js): the page of the extension's own Twitch tab
+// (twitch.tv/robots.txt#vod-unmuter-work, background/work-tab.js). Instead of
+// Twitch's robots.txt text, it says in plain words which VOD is being saved,
+// how far along, what was saved, and that the tab closes by itself. Progress
+// comes from this page's hook as "vod-unmuter-work" window events.
 
 // Inlined by the build (a data: URL): the page can't load the extension's files.
 import LOGO from '../../../assets/icons/icon-128.png';
@@ -19,6 +12,7 @@ import { mb } from '../../common/format.js';
 import { h } from '../../common/dom.js';
 import { isOwnPage } from './own-page.js';
 
+/** Whether this is our work tab's page. */
 export const isWorkPage = (loc) => isOwnPage('#vod-unmuter-work', loc);
 
 const CSS = `
@@ -61,18 +55,22 @@ const CSS = `
   details p { margin: 8px 0; }
 `;
 
+/** A VOD's title, or its channel, or its id. */
 const vodName = (v) => v.title || v.channel || `VOD ${v.vodId || ''}`;
-// Channel and stream time: several VODs of a channel often have the same title.
+/** Channel and stream time: several VODs of a channel often have the same title. */
 const vodAbout = (v) => [v.title && v.channel, when(v.streamedAt)].filter(Boolean).join(' · ');
 
+/**
+ * How far a VOD is. When the storage is nearly full, what was saved before is
+ * made smaller first.
+ */
 function activeText(p) {
   if (!p) return 'starting…';
-  // The storage is nearly full: what was saved before is made smaller first.
   if (p.compressing) return p.compressing.total ? `making room first, ${p.compressing.done} / ${p.compressing.total} parts` : 'making room first…';
   return p.restorable ? `${p.saved} / ${p.restorable} parts` : 'checking parts…';
 }
 
-// What happened to a VOD. `quiet`: nothing to do there, and nothing wrong.
+/** What happened to a VOD. `quiet`: nothing to do there, and nothing wrong. */
 export function outcome(r) {
   if (!r.ok) return /subscriber-only/i.test(r.error || '') ? { what: 'subscriber-only', cls: '', quiet: true } : { what: 'couldn\'t save', cls: 'bad', why: r.error };
   if (!r.muted) return { what: 'nothing muted', cls: '', quiet: true };
@@ -83,14 +81,17 @@ export function outcome(r) {
   return { what: `${saved} part${saved === 1 ? '' : 's'} saved · ${mb(r.bytes || 0)}`, cls: 'ok', why: gone > 0 ? `${gone} already deleted by Twitch` : '' };
 }
 
+/** Parts, bytes and VODs saved by the finished VODs. */
 export function savedTotals(finished) {
   const t = { parts: 0, bytes: 0, vods: 0 };
   for (const { result: r } of finished) if (r.ok && r.saved) { t.parts += r.saved; t.bytes += r.bytes || 0; t.vods++; }
   return t;
 }
 
-// The finished VODs, newest first: what was saved or went wrong one by one,
-// then the VODs with nothing to do, one row per channel and reason.
+/**
+ * The finished VODs, newest first: what was saved or went wrong one by one,
+ * then the VODs with nothing to do, one row per channel and reason.
+ */
 export function resultRows(finished) {
   const rows = [], groups = new Map();
   for (const { vod, result } of [...finished].reverse()) {
@@ -107,6 +108,14 @@ export function resultRows(finished) {
   return rows;
 }
 
+/**
+ * Draws the page and follows the hook's events. Auto-save runs a couple of
+ * VODs at once (bridge/bridge.js): `active` holds vodId -> { vod, parts, els }
+ * (els are kept, so the bars move smoothly), `finished` { vod, result }.
+ * After a run's end, a 'start' means the tab is used again for another run.
+ * When every VOD of the run is saved, a new run can start meanwhile: its
+ * 'start' shows it, and these stay out of its way.
+ */
 export function renderWorkPage() {
   document.documentElement.replaceChildren(
     h('head', null,
@@ -147,11 +156,11 @@ export function renderWorkPage() {
   const main = h('main', null, h('div', { class: 'brand' }, logo, 'VOD Unmuter'), hero, now, results, why);
   document.body.append(main);
 
-  // Auto-save runs a couple of VODs at once (bridge/bridge.js).
   let total = 0, over = false, shownPct = 0;
-  const active = new Map(); // vodId -> { vod, parts, els }: els are kept, so the bars move smoothly
-  let finished = []; // { vod, result }
+  const active = new Map();
+  let finished = [];
 
+  /** - Never backwards (a VOD's parts are still being counted while it saves). */
   function drawProgress() {
     let share = 0;
     for (const { parts, els } of active.values()) {
@@ -160,7 +169,6 @@ export function renderWorkPage() {
       els.what.textContent = activeText(parts);
       els.fill.style.width = part * 100 + '%';
     }
-    // Never backwards (a VOD's parts are still being counted while it saves).
     if (total) shownPct = Math.max(shownPct, Math.min(100, Math.round(((finished.length + share) / total) * 100)));
     fill.style.width = shownPct + '%';
     bar.setAttribute('aria-valuenow', shownPct);
@@ -194,7 +202,7 @@ export function renderWorkPage() {
   window.addEventListener(WORK_EVENT, (ev) => {
     const d = ev.detail || {};
     if (d.type === 'start') {
-      if (over) { // the tab is used again for another run
+      if (over) {
         over = false;
         finished = [];
         shownPct = 0;
@@ -222,8 +230,6 @@ export function renderWorkPage() {
       drawResults();
       drawProgress();
     } else if (d.type === 'compressing') {
-      // Every VOD of the run is saved. A new run can start meanwhile: its
-      // 'start' shows it, and these stay out of its way.
       if (active.size || finished.length < total) return;
       over = true;
       now.hidden = true;
