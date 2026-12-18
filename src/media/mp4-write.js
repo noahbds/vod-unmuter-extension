@@ -1,13 +1,16 @@
-// Library (the hook's page and player worker). Pure: no state, no browser APIs.
-// Writes a fragmented MP4 file again with another quality's sound (see
-// mp4-read.js).
+// Library (the hook). Pure: no state, no browser APIs. Writes a fragmented MP4
+// file again with another quality's sound (see mp4-read.js).
+
 
 import { concat } from './adts-muxer.js';
 import { PTS_WRAP, wrappedGap } from './transport-stream.js';
 import { readMp4Fragment, readMp4Init, view } from './mp4-read.js';
 
+/** A 32-bit unsigned number as 4 bytes. */
 const u32 = (n) => { const b = new Uint8Array(4); view(b).setUint32(0, n >>> 0); return b; };
+/** A 64-bit unsigned number as 8 bytes. */
 const u64b = (n) => concat([u32(Math.floor(n / 2 ** 32)), u32(n % 2 ** 32)]);
+/** A box: its size, its type, then `parts`. */
 function mp4Box(type, parts) {
   const body = concat(parts);
   const out = new Uint8Array(8 + body.length);
@@ -16,15 +19,19 @@ function mp4Box(type, parts) {
   out.set(body, 8);
   return out;
 }
+/** A "full" box: a box whose contents start with version and flags. */
 const fullBox = (type, version, flags, parts) => mp4Box(type, [u32((version << 24) | flags), ...parts]);
 
-// A traf with every sample written out (duration, size, flags, and the
-// composition offset if any): no dependence on defaults or base offsets.
-// Returns { box, patchAt } where `patchAt` is the byte offset of `data_offset`
-// inside `box`, so writePair builds the moof in a single pass.
+/**
+ * A traf with every sample written out (duration, size, flags, and the
+ * composition offset if any): no dependence on defaults or base offsets.
+ * Returns { box, patchAt } where `patchAt` is the byte offset of `data_offset`
+ * inside `box`, so writePair builds the moof in a single pass.
+ * Negative composition offsets need version 1 of the trun.
+ */
 function writeTraf(t) {
   const hasCto = t.samples.some((s) => s.cto);
-  const signed = t.samples.some((s) => s.cto < 0); // version 1: signed offsets
+  const signed = t.samples.some((s) => s.cto < 0);
   const tfhd = fullBox('tfhd', 0, 0x20000 | (t.sdi !== null ? 0x2 : 0), [u32(t.trackId), ...(t.sdi !== null ? [u32(t.sdi)] : [])]);
   const tfdt = fullBox('tfdt', 1, 0, [u64b(t.time)]);
   const per = [];
@@ -36,8 +43,10 @@ function writeTraf(t) {
   return { box: mp4Box('traf', [tfhd, tfdt, trun, ...t.others]), patchAt: 8 + tfhd.length + tfdt.length + 16 };
 }
 
-// moof + mdat for these trafs, written in one pass by patching each trun's
-// data_offset once the moof's total byte length is known.
+/**
+ * moof + mdat for these trafs, written in one pass by patching each trun's
+ * data_offset once the moof's total byte length is known.
+ */
 function writePair(others, trafs) {
   const built = trafs.map(writeTraf);
   const moof = mp4Box('moof', [...others, ...built.map((b) => b.box)]);
@@ -53,37 +62,41 @@ function writePair(others, trafs) {
   return concat([moof, mp4Box('mdat', data)]);
 }
 
-// Keeps everything of `target` (video, metadata) but replaces its sound
-// with `audio` (from extractMp4Audio): the same file from another quality.
-// Returns null if they don't fit together.
+/**
+ * Keeps everything of `target` (video, metadata) but replaces its sound
+ * with `audio` (from extractMp4Audio): the same file from another quality.
+ * Returns null if they don't fit together: they need the same AAC settings
+ * and clock (or the player would choke on it), and the same part of the VOD:
+ * sound starting at the same time and lasting as long, within 0.1 s. (A copy
+ * taken from a .ts quality has a 33-bit time that wrapped after 26.5 hours;
+ * the MP4's own doesn't wrap.)
+ * 1. The donor's times are put on the target's clock (a saved copy has no
+ *    sample flags: the target's defaults are used).
+ * 2. Each sound traf gets the donor samples up to where the next one starts.
+ * 3. What comes after the last mdat is kept, except a sidx (byte sizes of the
+ *    file): it would be wrong now, and HLS players don't need it.
+ */
 export function spliceMp4Audio(target, targetInitBytes, audio) {
   const init = targetInitBytes && readMp4Init(targetInitBytes);
   if (!init || !audio || !audio.samples.length) return null;
-  // Same AAC settings and clock, or the player would choke on it.
   if (!init.audio.config || init.audio.config !== audio.config || init.audio.timescale !== audio.timescale) return null;
   const frag = readMp4Fragment(target, init);
   if (!frag) return null;
   const audioTrafs = frag.pairs.flatMap((p) => p.trafs.filter((t) => t.trackId === init.audioId));
   if (!audioTrafs.length) return null;
   const ts = audio.timescale;
-  // Same part of the VOD? Sound must start at the same time (within 0.1 s)
-  // and last as long (within 0.1 s).
   const start = audioTrafs[0].time;
   const last = audioTrafs[audioTrafs.length - 1];
   const end = last.time + last.samples.reduce((n, s) => n + s.duration, 0);
   const aLast = audio.samples[audio.samples.length - 1];
   const aEnd = aLast.time + aLast.duration;
-  // (A copy taken from a .ts quality has a 33-bit time that wrapped after
-  // 26.5 hours; the MP4's own doesn't wrap.)
   if (wrappedGap(start, audio.start, Math.round((PTS_WRAP * ts) / 90000)) > 0.1 * ts || Math.abs((end - start) - (aEnd - audio.start)) > 0.1 * ts) return null;
-  // Donor times on the target's clock.
   const shift = start - audio.start;
-  // (A saved copy has no sample flags: the target's defaults are used.)
   const donor = audio.samples.map((s) => Object.assign({}, s, { time: s.time + shift, flags: s.flags == null ? init.audio.defaults.flags : s.flags }));
 
   const out = [];
   let prev = 0;
-  let k = 0; // next donor sample
+  let k = 0;
   let audioIndex = 0;
   for (const pair of frag.pairs) {
     out.push(...frag.top.slice(prev, pair.index).filter((b) => b.type !== 'sidx').map((b) => target.subarray(b.start, b.end)));
@@ -92,7 +105,6 @@ export function spliceMp4Audio(target, targetInitBytes, audio) {
       if (t.trackId !== init.audioId) {
         return Object.assign({}, t, { samples: t.samples.map((s) => Object.assign({}, s, { bytes: target.subarray(s.offset, s.offset + s.size) })) });
       }
-      // This traf gets the donor samples up to where the next audio traf starts.
       audioIndex++;
       const until = audioIndex < audioTrafs.length ? audioTrafs[audioIndex].time : Infinity;
       const mine = [];
@@ -101,8 +113,6 @@ export function spliceMp4Audio(target, targetInitBytes, audio) {
     });
     out.push(writePair(pair.others, trafs));
   }
-  // What comes after the last mdat. A sidx (byte sizes of the file) would be
-  // wrong now: it is left out, HLS players don't need it.
   out.push(...frag.top.slice(prev).filter((b) => b.type !== 'sidx').map((b) => target.subarray(b.start, b.end)));
   return concat(out);
 }

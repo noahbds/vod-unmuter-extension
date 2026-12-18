@@ -1,22 +1,27 @@
-// Hook module (page and player worker): see src/hook/hook-core.js. Pure: no state, no browser APIs.
+// Library (the hook and the storage worker). Pure: no state, no browser APIs.
+// MPEG-TS segments: finding, taking and replacing their audio.
 
-// ------------------------------------------------------------ MPEG-TS
-// PTS (90 kHz) is a 33-bit clock: it starts again from 0 every 26.5 hours.
+/**
+ * PTS (90 kHz) is a 33-bit clock: it starts again from 0 every 26.5 hours.
+ */
 export const PTS_WRAP = 2 ** 33;
-// How far apart two times are on a clock that wraps every `wrap` ticks.
+/** How far apart two times are on a clock that wraps every `wrap` ticks. */
 export function wrappedGap(a, b, wrap) {
   const d = (((a - b) % wrap) + wrap) % wrap;
   return Math.min(d, wrap - d);
 }
 
-// Finds the audio stream of a .ts segment and the timestamp it starts at.
+/**
+ * Finds the audio stream of a .ts segment and the timestamp it starts at.
+ * Only packets that start a unit are read.
+ */
 export function scanTs(buf) {
   const PKT = 188;
   if (buf.length < PKT || buf[0] !== 0x47) return null;
   let pmtPid = -1, audioPid = -1, audioType = -1, pts = -1;
   for (let o = 0; o + PKT <= buf.length && pts < 0; o += PKT) {
     if (buf[o] !== 0x47) return null;
-    if (!(buf[o + 1] & 0x40)) continue; // only packets that start a unit
+    if (!(buf[o + 1] & 0x40)) continue;
     const pid = ((buf[o + 1] & 0x1f) << 8) | buf[o + 2];
     const afc = (buf[o + 3] >> 4) & 3;
     if (!(afc & 1)) continue;
@@ -50,7 +55,7 @@ export function scanTs(buf) {
   return audioPid >= 0 ? { audioPid, audioType, pts, pmtPid } : null;
 }
 
-// The audio packets of a segment: what gets saved, and what gets spliced.
+/** The audio packets of a segment: what gets saved, and what gets spliced. */
 export function extractAudio(buf) {
   const PKT = 188;
   const info = scanTs(buf);
@@ -65,16 +70,20 @@ export function extractAudio(buf) {
   return { type: info.audioType, pts: info.pts, packets };
 }
 
-// Keeps every packet of `target` (video, metadata) but replaces its audio
-// with `audio` (from extractAudio): the same segment from another quality,
-// or a saved copy.
+/**
+ * Keeps every packet of `target` (video, metadata) but replaces its audio
+ * with `audio` (from extractAudio): the same segment from another quality,
+ * or a saved copy.
+ * Same segment? Audio must start at the same time (within 0.1 s). PTS is a
+ * 33-bit clock: it wraps after 26.5 hours (marathon streams), and a copy made
+ * from an MP4 quality has an unwrapped time. The audio is spread evenly
+ * between the target's other packets, starting right after the stream table
+ * (PAT/PMT) so players know it's audio: it may not come before.
+ */
 export function spliceAudio(target, audio) {
   const PKT = 188;
   const t = scanTs(target);
   if (!t || !audio || t.audioType !== audio.type) return null;
-  // Same segment? Audio must start at the same time (within 0.1 s). PTS is
-  // a 33-bit clock: it wraps after 26.5 hours (marathon streams), and a copy
-  // made from an MP4 quality has an unwrapped time.
   if (t.pts >= 0 && audio.pts >= 0 && wrappedGap(t.pts, audio.pts, PTS_WRAP) > 9000) return null;
   const src = audio.packets;
   const count = Math.floor(src.length / PKT);
@@ -82,7 +91,7 @@ export function spliceAudio(target, audio) {
 
   const keep = [];
   let firstCC = -1;
-  let start = 0; // audio may only come after the stream table (PAT/PMT)
+  let start = 0;
   for (let o = 0; o + PKT <= target.length; o += PKT) {
     const pid = ((target[o + 1] & 0x1f) << 8) | target[o + 2];
     if (pid === t.audioPid) {
@@ -104,8 +113,6 @@ export function spliceAudio(target, audio) {
     out[w + 3] = (out[w + 3] & 0xf0) | (((out[w + 3] & 0x0f) + ccShift) % 16);
     w += PKT;
   };
-  // Spread the audio evenly between the target's other packets, starting
-  // right after the stream table so players know it's audio.
   const span = Math.max(1, keep.length - start);
   for (let i = 0; i < keep.length; i++) {
     while (i >= start && a < count && a / count <= (i - start) / span) putAudio();

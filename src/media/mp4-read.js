@@ -1,16 +1,14 @@
-// Library (the hook's page and player worker). Pure: no state, no browser APIs.
+// Library (the hook). Pure. Reads fragmented MP4 (VODs streamed in HEVC/AV1):
+// one "init-0.mp4" per quality (the tracks: which is the sound, its timescale
+// and AAC settings), then files of moof (sample table) + mdat (sample bytes)
+// pairs. mp4-write.js writes them again with another quality's sound (video
+// bytes stay the same); mp4-adts.js converts to and from saved sound.
 
-
-// VODs streamed in HEVC/AV1 come as fragmented MP4: one "init-0.mp4" per
-// quality (the track list: which track is the sound, its timescale and AAC
-// settings), then numbered files made of moof (sample table) + mdat (sample
-// bytes) pairs. To give a muted file the sound of another quality, its
-// audio samples are swapped for that quality's ones and its moof/mdat pairs
-// are written again (sizes and offsets change; video bytes stay the same):
-// mp4-write.js. Saved sound and MP4 audio: mp4-adts.js.
-
-// The boxes in buf[start, end): { type, start, end, body } (body: where the
-// contents start, after the size/type header).
+/**
+ * The boxes in buf[start, end): { type, start, end, body } (body: where the
+ * contents start, after the size/type header).
+ * null when a box is damaged or cut.
+ */
 export function mp4Boxes(buf, start = 0, end = buf.length) {
   const out = [];
   const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
@@ -24,24 +22,32 @@ export function mp4Boxes(buf, start = 0, end = buf.length) {
       size = dv.getUint32(o + 8) * 2 ** 32 + dv.getUint32(o + 12);
       body = o + 16;
     } else if (size === 0) size = end - o;
-    if (size < body - o || o + size > end) return null; // damaged or cut
+    if (size < body - o || o + size > end) return null;
     out.push({ type, start: o, end: o + size, body });
     o += size;
   }
   return o === end ? out : null;
 }
 
+/** The first child box of `box` of this type. */
 const childOf = (buf, box, type) => (mp4Boxes(buf, box.body, box.end) || []).find((b) => b.type === type);
+/** Every child box of `box` of this type. */
 const childrenOf = (buf, box, type) => (mp4Boxes(buf, box.body, box.end) || []).filter((b) => b.type === type);
+/** A DataView on exactly the bytes of `buf`. */
 export const view = (buf) => new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+/** A 64-bit unsigned number at `o` (exact up to 2^53). */
 const u64 = (dv, o) => dv.getUint32(o) * 2 ** 32 + dv.getUint32(o + 4);
+/** Bytes as lowercase hex. */
 const hex = (bytes) => Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 
-// AudioSpecificConfig in an esds box: ES_Descriptor (3) > DecoderConfig (4)
-// > DecoderSpecificInfo (5). Two qualities' sound can be swapped only if
-// these bytes match (same AAC profile, sample rate and channels).
+/**
+ * AudioSpecificConfig in an esds box: ES_Descriptor (3) > DecoderConfig (4)
+ * > DecoderSpecificInfo (5). Two qualities' sound can be swapped only if
+ * these bytes match (same AAC profile, sample rate and channels).
+ * (The box starts with 4 bytes of version and flags.)
+ */
 function esdsConfig(buf, esds) {
-  let o = esds.body + 4; // version + flags
+  let o = esds.body + 4;
   const desc = () => {
     const tag = buf[o++];
     let len = 0;
@@ -63,8 +69,11 @@ function esdsConfig(buf, esds) {
   return buf.subarray(d.at, d.at + d.len);
 }
 
-// init-0.mp4: its tracks (id -> { handler, timescale, defaults }) and
-// which one is the sound.
+/**
+ * init-0.mp4: its tracks (id -> { handler, timescale, defaults }) and
+ * which one is the sound.
+ * An audio sample entry has 28 bytes before its child boxes.
+ */
 export function readMp4Init(buf) {
   const top = mp4Boxes(buf);
   const moov = top && top.find((b) => b.type === 'moov');
@@ -89,7 +98,6 @@ export function readMp4Init(buf) {
     if (entry) {
       track.codec = entry.type;
       if (handler === 'soun' && entry.type === 'mp4a') {
-        // Audio sample entry: 28 bytes before its child boxes.
         const esds = (mp4Boxes(buf, entry.body + 28, entry.end) || []).find((b) => b.type === 'esds');
         const cfg = esds && esdsConfig(buf, esds);
         if (cfg) track.config = hex(cfg);
@@ -106,9 +114,14 @@ export function readMp4Init(buf) {
   return audio ? { tracks, audioId: audio.id, audio } : null;
 }
 
-// One traf: its track, start time (tfdt) and samples, each with where its
-// bytes are in buf. `base`: where the data of a traf without an explicit
-// base starts (the moof, or the end of the previous traf's data).
+/**
+ * One traf: its track, start time (tfdt) and samples, each with where its
+ * bytes are in buf. `base`: where the data of a traf without an explicit
+ * base starts (the moof, or the end of the previous traf's data).
+ * A trun without a data offset starts where the previous one's data ended.
+ * null for a traf with boxes that point at byte positions (encryption info):
+ * they can't be moved.
+ */
 function readTraf(buf, traf, moof, init, fallbackBase) {
   const dv = view(buf);
   const kids = mp4Boxes(buf, traf.body, traf.end) || [];
@@ -129,7 +142,7 @@ function readTraf(buf, traf, moof, init, fallbackBase) {
   const tfdt = kids.find((b) => b.type === 'tfdt');
   const time = tfdt ? (buf[tfdt.body] === 1 ? u64(dv, tfdt.body + 4) : dv.getUint32(tfdt.body + 4)) : 0;
   const samples = [];
-  let next = base; // where the next trun's data starts without a data offset
+  let next = base;
   for (const trun of kids.filter((b) => b.type === 'trun')) {
     const version = buf[trun.body];
     const rf = dv.getUint32(trun.body) & 0xffffff;
@@ -152,13 +165,12 @@ function readTraf(buf, traf, moof, init, fallbackBase) {
     next = at;
   }
   if (samples.some((s) => s.offset < 0 || s.offset + s.size > buf.length)) return null;
-  // Boxes that point at byte positions (encryption info) can't be moved.
   if (kids.some((b) => b.type === 'saio' || b.type === 'senc')) return null;
   const others = kids.filter((b) => !['tfhd', 'tfdt', 'trun'].includes(b.type)).map((b) => buf.subarray(b.start, b.end));
   return { trackId, sdi, time, samples, others, end: next };
 }
 
-// A media file: its top-level boxes, and each moof with its trafs.
+/** A media file: its top-level boxes, and each moof with its trafs. */
 export function readMp4Fragment(buf, init) {
   const top = mp4Boxes(buf);
   if (!top || !init) return null;
@@ -183,8 +195,10 @@ export function readMp4Fragment(buf, init) {
   return pairs.length ? { top, pairs } : null;
 }
 
-// The sound of a media file: its samples (decode time, duration, flags,
-// bytes), in the track's timescale.
+/**
+ * The sound of a media file: its samples (decode time, duration, flags,
+ * bytes), in the track's timescale.
+ */
 export function extractMp4Audio(buf, initBytes) {
   const init = initBytes && readMp4Init(initBytes);
   const frag = init && readMp4Fragment(buf, init);
