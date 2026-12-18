@@ -5,17 +5,17 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { buildBundles } from '../../tools/build.mjs';
 import { uiSandboxCheck } from '../../tools/verify-bundles.mjs';
-import { cleanVodTitle, currentVodId } from '../../src/ui/ui-dom.js';
 import { applyUiSettings, ui } from '../../src/ui/ui-state.js';
 import { browserName } from '../../src/ui/diagnostics.js';
 import { checkingText, explainSource, mainReason, reasonText, savedCopyText, unreachableMessage, verdictLines } from '../../src/ui/explanations.js';
 import { findMutedRangeToSkip, maybeSkipMuted } from '../../src/ui/skip-muted.js';
 import { dotColor, renderBadge } from '../../src/ui/counter-panel.js';
 import { parseChannelLogin } from '../../src/pages/page-parts/channel-input.js';
+import { cleanVodTitle, currentVodId } from '../../src/ui/twitch-page.js';
 
 test('the bundled ui.js is a plain script that boots in the page sandbox', async () => {
   const { 'ui.js': code, inputs } = await buildBundles();
-  for (const m of ['ui/ui-dom.js', 'ui/ui-state.js', 'ui/diagnostics.js', 'ui/explanations.js', 'ui/counter-panel.js', 'ui/seekbar.js']) {
+  for (const m of ['ui/twitch-page.js', 'ui/ui-state.js', 'ui/diagnostics.js', 'ui/explanations.js', 'ui/counter-panel.js', 'ui/seekbar.js']) {
     assert.ok(inputs.ui.includes(`src/${m}`), m);
   }
   assert.doesNotThrow(() => new vm.Script(code));

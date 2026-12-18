@@ -1,11 +1,11 @@
 // UI module (page MAIN world): see src/ui/ui.js.
 // Diagnostic report builder and self-check for bug reports.
 
-import { h } from './ui-dom.js';
 import { settings, ui } from './ui-state.js';
 import { unreachableMessage } from './explanations.js';
 import { CHANNEL } from '../common/messages.js';
 import { agoText } from '../common/format.js';
+import { h } from '../common/dom.js';
 
 export function browserName(uaString) {
   const ua = uaString || (typeof navigator !== 'undefined' ? navigator.userAgent : '');

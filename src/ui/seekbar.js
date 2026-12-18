@@ -2,13 +2,15 @@
 // Seek bar recoloring, watched fill and hover details (auto-skipping still-muted
 // stretches: skip-muted.js).
 
-import { cleanVodTitle, currentVodId, findPlayer, h, UI_CSS } from './ui-dom.js';
 import { dismissSkipToast, maybeSkipMuted } from './skip-muted.js';
 import { applyUiSettings, settings, ui, UNREACHABLE_AFTER_MS } from './ui-state.js';
 import { explainSource, reasonText, savedCopyLine } from './explanations.js';
 import { highlightCurrentRange, placeBadge, renderBadge, setPanelPinned } from './counter-panel.js';
 import { CHANNEL } from '../common/messages.js';
 import { clock, span } from '../common/format.js';
+import { h } from '../common/dom.js';
+import { UI_CSS } from './ui-styles.js';
+import { cleanVodTitle, currentVodId, findPlayer } from './twitch-page.js';
 
 function renderBars() {
   const state = ui.state;

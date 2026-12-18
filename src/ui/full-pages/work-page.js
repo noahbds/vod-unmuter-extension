@@ -11,12 +11,13 @@
 // Progress comes from the hook in this page (hook/page-only/page-bridge.js and
 // hook/page-only/auto-save-runner.js) as "vod-unmuter-work" window events.
 
-import { h, isOwnPage } from '../ui-dom.js';
 // Inlined by the build (a data: URL): the page can't load the extension's files.
 import LOGO from '../../../assets/icons/icon-128.png';
 import { WORK_EVENT } from '../../common/messages.js';
 import { when } from '../../common/format.js';
 import { mb } from '../../common/format.js';
+import { h } from '../../common/dom.js';
+import { isOwnPage } from './own-page.js';
 
 export const isWorkPage = (loc) => isOwnPage('#vod-unmuter-work', loc);
 

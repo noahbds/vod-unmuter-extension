@@ -6,7 +6,9 @@
 //
 // build.mjs wraps the bundle in a guard (`__vodUnmuterUI`), so it runs once
 // per page.
-import './ui-dom.js';
+import './twitch-page.js';
+import './ui-styles.js';
+import './speaker-icon.js';
 import './ui-state.js';
 import { isBackupPage, renderBackupPage } from './full-pages/backup-page.js';
 import { isWorkPage, renderWorkPage } from './full-pages/work-page.js';

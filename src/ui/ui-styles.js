@@ -1,54 +1,6 @@
-// UI module (page MAIN world): see src/ui/ui.js. Pure formatting and DOM helpers.
+// UI module (page MAIN world): see src/ui/ui.js.
 
-import { h } from '../common/dom.js';
-
-export { h };
-
-// The extension's own full pages: twitch.tv/robots.txt with `hash` (e.g.
-// "#vod-unmuter-work"), in the top window.
-export function isOwnPage(hash, loc) {
-  const l = loc || (typeof location !== 'undefined' ? location : null);
-  return !!(l && l.hostname === 'www.twitch.tv' && l.pathname === '/robots.txt' &&
-    String(l.hash || '').startsWith(hash) && typeof window !== 'undefined' && window === window.top);
-}
-
-export function currentVodId(loc) {
-  const l = loc || (typeof location !== 'undefined' ? location : null);
-  if (!l) return null;
-  const m = String(l.pathname || '').match(/\/videos?\/(\d+)/);
-  if (m) return m[1];
-  const v = new URLSearchParams(l.search || '').get('video');
-  return v ? v.replace(/^v/, '') : null;
-}
-
-// Cleans document.title on a Twitch VOD page ("Stream Title - channel - Twitch"
-// or "channel - Stream Title - Twitch") for the saved-audio list.
-export function cleanVodTitle(rawTitle) {
-  const t = String(rawTitle || '').replace(/\s*-\s*Twitch\s*$/i, '').trim();
-  return t && t.toLowerCase() !== 'twitch' ? t : '';
-}
-
-export function speakerIcon(on) {
-  const NS = 'http://www.w3.org/2000/svg';
-  const svg = document.createElementNS(NS, 'svg');
-  svg.setAttribute('viewBox', '0 0 24 24');
-  svg.setAttribute('class', 'vu-icon');
-  const path = (d, extra) => {
-    const p = document.createElementNS(NS, 'path');
-    p.setAttribute('d', d);
-    for (const [k, v] of Object.entries(extra || {})) p.setAttribute(k, v);
-    svg.append(p);
-  };
-  path('M4 9h4l5-4v14l-5-4H4z', { fill: 'currentColor' });
-  if (on) {
-    path('M16 9a4 4 0 0 1 0 6', { fill: 'none', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round' });
-    path('M18.5 6.5a7.5 7.5 0 0 1 0 11', { fill: 'none', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round' });
-  } else {
-    path('M16 9l5 6M21 9l-5 6', { fill: 'none', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round' });
-  }
-  return svg;
-}
-
+// The styles of everything the UI adds to Twitch's page (seekbar.js adds them).
 export const UI_CSS = `
   html.vu-recolor .seekbar-segment[style*="212, 73, 73"] { opacity: 0 !important; }
   .vu-bars { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
@@ -159,10 +111,3 @@ export const UI_CSS = `
   }
   .vu-toast .vu-link { margin-top: 0; font-weight: 600; }
 `;
-
-// Twitch's video player on this page (the one with a seek bar, if several).
-export function findPlayer() {
-  const players = document.querySelectorAll('[data-a-target="video-player"]');
-  for (const p of players) if (p.querySelector('.seekbar-bar')) return p;
-  return players[0] || null;
-}
