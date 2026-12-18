@@ -2,7 +2,7 @@
 // dropdown panel, click-to-seek and keyboard access.
 
 import { ui } from './ui-state.js';
-import { PAGE_DELETED, postToBridge } from '../common/messages.js';
+import { PAGE_DELETED, PAGE_OPEN_MENU, postToBridge } from '../common/messages.js';
 import { diagButton } from './diagnostics.js';
 import {
   checkingText,
@@ -143,6 +143,7 @@ export function renderBadge() {
               ? null
               : h('button', { class: 'vu-link', onclick: () => location.reload() }, 'Reload the page'),
             diagButton(),
+            settingsButton(),
             h('a', { class: 'vu-link', href: REPO + '/issues', target: '_blank', rel: 'noopener' }, 'Open an issue ↗'),
           ),
         ),
@@ -362,7 +363,7 @@ export function renderBadge() {
           'Hover a red part of the seek bar to see why it is still muted.',
         )
       : null,
-    h('div', { style: 'margin-top:8px' }, diagButton()),
+    h('div', { style: 'display:flex;gap:14px;margin-top:8px' }, diagButton(), settingsButton()),
   );
 
   if (button === prevBtn && prevPanel) {
@@ -376,6 +377,22 @@ export function renderBadge() {
     ui.badge.replaceChildren(button, panel);
   }
   if (prevScroll) inner.scrollTop = prevScroll;
+}
+
+/** Opens the extension's menu on its Settings tab (background/open-menu.js). */
+function settingsButton() {
+  return h(
+    'button',
+    {
+      class: 'vu-link',
+      title: "Open VOD Unmuter's settings",
+      onclick: (e) => {
+        e.stopPropagation();
+        postToBridge(window, PAGE_OPEN_MENU, { tab: 'settings' });
+      },
+    },
+    '⚙ Settings',
+  );
 }
 
 /** "Saved on this computer" part of the panel. */

@@ -39,6 +39,13 @@ body {
     'Segoe UI',
     sans-serif;
 }
+/* Opened in a tab (the counter's Settings button, when the browser won't show the popup). */
+.vu-in-tab {
+  background: var(--bg);
+}
+.vu-in-tab body {
+  margin: 24px auto;
+}
 [hidden] {
   display: none !important;
 }

@@ -8,6 +8,7 @@ import { endWatchTick, WATCH_ALARM } from './stream-end-watch.js';
 import { closeStrayWorkTabs, onCloseAlarm, tabClosed } from './work-tab.js';
 import { recordResult, refreshBadge } from './run-results.js';
 import { askTwitchTab } from './menu-requests.js';
+import { openMenu } from './open-menu.js';
 import { noteDeleted, notePlayed, noteWanted } from './leave-alone.js';
 import { currentAutoList } from './followed-channels.js';
 import {
@@ -16,6 +17,7 @@ import {
   VU_AUTOSAVE_FINISHED,
   VU_AUTO_CHECK_NOW,
   VU_MENU,
+  VU_OPEN_MENU,
   VU_VOD_NEWS,
 } from '../common/messages.js';
 
@@ -120,6 +122,10 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg.deleted) noteDeleted([msg.vodId]);
     else if (msg.wanted) noteWanted(msg.vodId);
     else if (msg.played) notePlayed(String(msg.vodId), msg.played[0], msg.played[1]);
+    return undefined;
+  }
+  if (msg.vu === VU_OPEN_MENU) {
+    openMenu(msg.tab, sender).catch(() => {});
     return undefined;
   }
   if (msg.vu === VU_MENU && msg.request) {
