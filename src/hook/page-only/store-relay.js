@@ -22,7 +22,7 @@ function startStoreWorker() {
     worker.postMessage({ type: 'vod-unmuter-store', channel: STORE_CHANNEL }, [ch.port1]);
     connectStore(ch.port2);
   } catch (e) {
-    log('info', 'saved audio is unavailable here: the page can\'t start a worker', e);
+    log('info', "saved audio is unavailable here: the page can't start a worker", e);
     connectStore(null);
   }
 }
@@ -40,21 +40,28 @@ const MAX_WAIT_MS = 15000;
  */
 function startSavedListCopy() {
   if (location.hostname !== 'www.twitch.tv' || window !== window.top) return;
-  let timer = null, initTimer = null, firstChange = 0, persistAsked = false;
+  let timer = null,
+    initTimer = null,
+    firstChange = 0,
+    persistAsked = false;
   /** Asks the browser to keep twitch.tv's storage (once, while the page is seen; it may decline). */
   async function ensurePersistentStorage() {
     if (persistAsked || location.pathname === '/robots.txt') return;
     if (document.visibilityState !== 'visible') {
-      document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'visible') ensurePersistentStorage();
-      }, { once: true });
+      document.addEventListener(
+        'visibilitychange',
+        () => {
+          if (document.visibilityState === 'visible') ensurePersistentStorage();
+        },
+        { once: true },
+      );
       return;
     }
     persistAsked = true;
     try {
       const st = navigator.storage;
       if (!st || typeof st.persist !== 'function') return;
-      if (typeof st.persisted === 'function' && await st.persisted()) return;
+      if (typeof st.persisted === 'function' && (await st.persisted())) return;
       await st.persist();
     } catch (e) {}
   }
@@ -67,7 +74,9 @@ function startSavedListCopy() {
     if (!Array.isArray(vods)) return;
     if (vods.length) ensurePersistentStorage();
     let quota = null;
-    try { quota = (await navigator.storage.estimate()).quota; } catch (e) {}
+    try {
+      quota = (await navigator.storage.estimate()).quota;
+    } catch (e) {}
     postToBridge(window, PAGE_SAVED_LIST, { vods, quota });
   }
   const scheduleSend = () => {
@@ -101,20 +110,50 @@ function startSavedListCopy() {
  *   www.twitch.tv's storage): no storage worker there.
  */
 export function startStoreRelay() {
-  if (RESTRICTED) { connectStore(null); return; }
-  let direct = false, ch = null;
-  onStoreDirect(() => { direct = true; if (ch) { try { ch.close(); } catch (e) {} ch = null; } });
+  if (RESTRICTED) {
+    connectStore(null);
+    return;
+  }
+  let direct = false,
+    ch = null;
+  onStoreDirect(() => {
+    direct = true;
+    if (ch) {
+      try {
+        ch.close();
+      } catch (e) {}
+      ch = null;
+    }
+  });
   startStoreWorker();
   startSavedListCopy();
   if (direct) return;
-  try { ch = new BroadcastChannel(STORE_CHANNEL); } catch (e) { return; }
+  try {
+    ch = new BroadcastChannel(STORE_CHANNEL);
+  } catch (e) {
+    return;
+  }
   ch.addEventListener('message', async (ev) => {
     if (direct) return;
     const d = ev.data;
     if (!d || !d.from || typeof d.id !== 'number' || typeof d.fn !== 'string') return;
     let reply;
-    const progress = (done, total) => { try { ch && ch.postMessage({ to: d.from, id: d.id, progress: [done, total] }); } catch (e) {} };
-    try { reply = { to: d.from, id: d.id, result: await callStore(d.fn, d.args, progress) }; } catch (e) { reply = { to: d.from, id: d.id, error: String((e && e.message) || e), name: e && e.name }; }
-    try { ch && ch.postMessage(reply); } catch (e) { try { ch && ch.postMessage({ to: d.from, id: d.id, error: 'could not send the answer' }); } catch (x) {} }
+    const progress = (done, total) => {
+      try {
+        ch && ch.postMessage({ to: d.from, id: d.id, progress: [done, total] });
+      } catch (e) {}
+    };
+    try {
+      reply = { to: d.from, id: d.id, result: await callStore(d.fn, d.args, progress) };
+    } catch (e) {
+      reply = { to: d.from, id: d.id, error: String((e && e.message) || e), name: e && e.name };
+    }
+    try {
+      ch && ch.postMessage(reply);
+    } catch (e) {
+      try {
+        ch && ch.postMessage({ to: d.from, id: d.id, error: 'could not send the answer' });
+      } catch (x) {}
+    }
   });
 }

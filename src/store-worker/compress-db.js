@@ -36,11 +36,14 @@ export async function framesOf(rec) {
 
 /** A VOD's parts: num -> its `parts` entry (database.js), in order. */
 async function savedParts(vod) {
-  const got = (await idb('parts', 'readonly', (parts, out) => {
-    const k = parts.getAllKeys(audioRange(vod));
-    const r = parts.getAll(audioRange(vod));
-    r.onsuccess = () => { out.value = k.result.map((key, i) => [Number(String(key).split('|')[1]), r.result[i]]); };
-  })) || [];
+  const got =
+    (await idb('parts', 'readonly', (parts, out) => {
+      const k = parts.getAllKeys(audioRange(vod));
+      const r = parts.getAll(audioRange(vod));
+      r.onsuccess = () => {
+        out.value = k.result.map((key, i) => [Number(String(key).split('|')[1]), r.result[i]]);
+      };
+    })) || [];
   return new Map(got.sort((x, y) => x[0] - y[0]));
 }
 
@@ -54,7 +57,9 @@ async function noteParts(vod, notes, read) {
     for (const [num, fields] of notes) {
       const key = vod + '|' + num;
       const r = parts.get(key);
-      r.onsuccess = () => { if (r.result && r.result.bytes === read.get(num).bytes) parts.put(Object.assign(r.result, fields), key); };
+      r.onsuccess = () => {
+        if (r.result && r.result.bytes === read.get(num).bytes) parts.put(Object.assign(r.result, fields), key);
+      };
     }
   }).catch((e) => log('info', `could not note how the parts of VOD ${vod} are stored (read again next time)`, e));
 }
@@ -92,7 +97,11 @@ export function compressVod(vod, kbps, lanes, onProgress) {
   const run = async () => {
     compressAt.delete(wait);
     let r;
-    try { r = await compressOne(vod, kbps, lanes, onProgress); } finally { for (const [k, x] of compressAt) if (x.vod === vod && !String(k).startsWith('wait')) compressAt.delete(k); }
+    try {
+      r = await compressOne(vod, kbps, lanes, onProgress);
+    } finally {
+      for (const [k, x] of compressAt) if (x.vod === vod && !String(k).startsWith('wait')) compressAt.delete(k);
+    }
     if (r.changed) savedChanged();
     return r;
   };
@@ -114,7 +123,12 @@ export function compressVod(vod, kbps, lanes, onProgress) {
  */
 async function compressOne(vod, kbps, lanes, onProgress) {
   const count = { aac: 0, already: 0, kept: 0, failed: 0, hung: 0 };
-  let freed = 0, info = null, done = 0, full = false, stuckNow = 0, gaveUp = false;
+  let freed = 0,
+    info = null,
+    done = 0,
+    full = false,
+    stuckNow = 0,
+    gaveUp = false;
   if (!kbps) return { changed: 0, freed, count, info };
   const at = (lane, num, step) => compressAt.set(lane, { vod, num, step, at: Date.now() });
   at(1, null, 'reading the list of parts');
@@ -129,7 +143,16 @@ async function compressOne(vod, kbps, lanes, onProgress) {
   for (const [num, p] of parts) {
     if (last !== num - 1) stretches.push([]);
     last = num;
-    if (isDone(p, kbps)) { count.already++; tick(); } else if (wontShrink(p, kbps)) { count.kept++; tick(); } else if (isHung(p, kbps)) { count.hung++; tick(); } else stretches[stretches.length - 1].push(num);
+    if (isDone(p, kbps)) {
+      count.already++;
+      tick();
+    } else if (wontShrink(p, kbps)) {
+      count.kept++;
+      tick();
+    } else if (isHung(p, kbps)) {
+      count.hung++;
+      tick();
+    } else stretches[stretches.length - 1].push(num);
   }
   const todo = stretches.filter((x) => x.length);
 
@@ -150,7 +173,11 @@ async function compressOne(vod, kbps, lanes, onProgress) {
       if (!rec) continue;
       const entry = partEntry(rec);
       if (!parts.get(num).fmt) notes.set(num, entry);
-      if (isDone(entry, kbps)) { count.already++; prev = { num: null, frames: null }; continue; }
+      if (isDone(entry, kbps)) {
+        count.already++;
+        prev = { num: null, frames: null };
+        continue;
+      }
       let next = null;
       const frames = await framesOf(rec);
       const audioInfo = frames.length && adtsInfo(frames[0]);
@@ -171,27 +198,57 @@ async function compressOne(vod, kbps, lanes, onProgress) {
           } else if (rec.trail) after = splitAdts(rec.trail).slice(0, NEXT_FRAMES);
           at(n, num, 'decoding');
           const pcm = await decodeFrames(lead.concat(frames, after), audioInfo);
-          const skip = lead.length * 1024, end = skip + frames.length * 1024;
+          const skip = lead.length * 1024,
+            end = skip + frames.length * 1024;
           at(n, num, 'encoding');
-          const data = await reencode(lead.length ? pcm.map((c) => c.subarray(0, skip)) : null,
-            pcm.map((c) => c.subarray(skip, end)), audioInfo, kbps, delay, frames.length,
-            after.length ? pcm.map((c) => c.subarray(end)) : null);
-          if (data) next = Object.assign({ fmt: 'aac', type: 0x0f, pts: rec.pts, kbps, data }, rec.lead ? { lead: rec.lead } : {}, rec.trail ? { trail: rec.trail } : {});
+          const data = await reencode(
+            lead.length ? pcm.map((c) => c.subarray(0, skip)) : null,
+            pcm.map((c) => c.subarray(skip, end)),
+            audioInfo,
+            kbps,
+            delay,
+            frames.length,
+            after.length ? pcm.map((c) => c.subarray(end)) : null,
+          );
+          if (data)
+            next = Object.assign(
+              { fmt: 'aac', type: 0x0f, pts: rec.pts, kbps, data },
+              rec.lead ? { lead: rec.lead } : {},
+              rec.trail ? { trail: rec.trail } : {},
+            );
           stuckNow = 0;
         }
       } catch (e) {
         count.failed++;
         log('warn', `compressing part ${num} of VOD ${vod} to AAC ${kbps} kbps failed, it stays lossless`, e);
-        if (e && (e.stuck || e.replaced) && watchers.trouble) watchers.trouble(Object.assign({ kind: 'failed', vod, num, why: e.message }, e.input ? { input: e.input } : {}));
+        if (e && (e.stuck || e.replaced) && watchers.trouble)
+          watchers.trouble(
+            Object.assign({ kind: 'failed', vod, num, why: e.message }, e.input ? { input: e.input } : {}),
+          );
         if (e && e.stuck) {
-          const was = parts.get(num), tries = (was.hungKbps === kbps ? was.hung || 0 : 0) + 1;
+          const was = parts.get(num),
+            tries = (was.hungKbps === kbps ? was.hung || 0 : 0) + 1;
           notes.set(num, Object.assign(entry, { hung: tries, hungKbps: kbps }));
-          if (tries >= HUNG_TRIES) log('info', `compressing VOD ${vod}: part ${num} stopped the encoder on ${tries} passes: it stays lossless from now on`);
+          if (tries >= HUNG_TRIES)
+            log(
+              'info',
+              `compressing VOD ${vod}: part ${num} stopped the encoder on ${tries} passes: it stays lossless from now on`,
+            );
         }
         if (e && e.stuck && ++stuckNow >= STUCK_IN_A_ROW && !gaveUp) {
           gaveUp = true;
-          if (watchers.trouble) watchers.trouble({ kind: 'gaveUp', vod, num, why: `${stuckNow} parts in a row got stuck`, left: parts.size - done });
-          log('warn', `compressing VOD ${vod}: given up for now (${stuckNow} parts in a row got stuck), the rest stays lossless until the next time`);
+          if (watchers.trouble)
+            watchers.trouble({
+              kind: 'gaveUp',
+              vod,
+              num,
+              why: `${stuckNow} parts in a row got stuck`,
+              left: parts.size - done,
+            });
+          log(
+            'warn',
+            `compressing VOD ${vod}: given up for now (${stuckNow} parts in a row got stuck), the rest stays lossless until the next time`,
+          );
         }
         continue;
       }
@@ -199,7 +256,10 @@ async function compressOne(vod, kbps, lanes, onProgress) {
       if (next && recBytes(next) < recBytes(rec)) {
         at(n, num, 'writing');
         const res = await putRecord(vod, num, next, true, false, false);
-        if (res && res.quotaExceeded) { full = true; return; }
+        if (res && res.quotaExceeded) {
+          full = true;
+          return;
+        }
         if (res) info = res;
         freed += recBytes(rec) - recBytes(next);
         count.aac++;
@@ -209,7 +269,8 @@ async function compressOne(vod, kbps, lanes, onProgress) {
       }
     }
   }
-  const atOnce = lanes > 1 && todo.length > 1 && !(await pickAacConfig(48000, 2, kbps)) ? Math.min(lanes, MAX_ENCODERS) : 1;
+  const atOnce =
+    lanes > 1 && todo.length > 1 && !(await pickAacConfig(48000, 2, kbps)) ? Math.min(lanes, MAX_ENCODERS) : 1;
   const timings = [];
   /**
    * One encoder lane: compresses stretches until none is left, then says it
@@ -217,17 +278,33 @@ async function compressOne(vod, kbps, lanes, onProgress) {
    */
   const lane = async (_, n) => {
     while (todo.length && !full && !gaveUp) {
-      const nums = todo.shift(), t0 = Date.now();
+      const nums = todo.shift(),
+        t0 = Date.now();
       await compressStretch(nums, n + 1);
       timings.push({ from: nums[0], to: nums[nums.length - 1], parts: nums.length, ms: Date.now() - t0, lane: n + 1 });
     }
     compressAt.delete(n + 1);
   };
   await Promise.all(Array.from({ length: atOnce }, lane));
-  if (info) { at(1, null, 'counting what is stored'); info = (await vodTotals(vod)) || info; }
+  if (info) {
+    at(1, null, 'counting what is stored');
+    info = (await vodTotals(vod)) || info;
+  }
   at(1, null, 'noting how the parts are stored');
   await noteParts(vod, notes, parts);
-  return Object.assign({ changed: count.aac, freed, count, info, encoders: atOnce, encoder: timings.length ? await encoderName(kbps) : undefined, stretches: timings }, full ? { quotaExceeded: true } : {}, gaveUp ? { stuck: true } : {});
+  return Object.assign(
+    {
+      changed: count.aac,
+      freed,
+      count,
+      info,
+      encoders: atOnce,
+      encoder: timings.length ? await encoderName(kbps) : undefined,
+      stretches: timings,
+    },
+    full ? { quotaExceeded: true } : {},
+    gaveUp ? { stuck: true } : {},
+  );
 }
 
 /**
@@ -237,7 +314,9 @@ async function compressOne(vod, kbps, lanes, onProgress) {
 export async function compressVods(vodKeys, kbps, lanes, onProgress) {
   const vods = (await listSaved()).filter((v) => !vodKeys || vodKeys.includes(v.vod));
   const total = vods.reduce((n, v) => n + v.segments, 0);
-  let before = 0, changed = 0, freed = 0;
+  let before = 0,
+    changed = 0,
+    freed = 0;
   const infos = [];
   for (const v of vods) {
     const r = await compressVod(v.vod, kbps, lanes, onProgress && ((done) => onProgress(before + done, total)));
@@ -247,6 +326,10 @@ export async function compressVods(vodKeys, kbps, lanes, onProgress) {
     if (r.info) infos.push(r.info);
     if (r.quotaExceeded || r.stuck) break;
   }
-  if (changed) log('info', `compressed ${changed} saved part(s) across ${vods.length} VOD(s), ${(freed / 1e6).toFixed(1)} MB freed`);
+  if (changed)
+    log(
+      'info',
+      `compressed ${changed} saved part(s) across ${vods.length} VOD(s), ${(freed / 1e6).toFixed(1)} MB freed`,
+    );
   return { vods: vods.length, changed, freed, infos };
 }

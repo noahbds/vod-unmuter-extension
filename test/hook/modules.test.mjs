@@ -13,9 +13,15 @@ setupHookEnv({ page: true });
 // bridge, pages: they need the browser's API) and the bundle entries (only
 // meaningful inside the bundles tools/build.mjs makes).
 const ENTRIES = ['hook/hook-page.js', 'hook/hook-worker.js', 'store-worker/store-worker.js', 'ui/ui.js'];
-const listJs = (dir) => fs.readdirSync(path.join(ROOT, 'src', dir), { withFileTypes: true })
-  .flatMap((d) => (d.isDirectory() ? listJs(`${dir}/${d.name}`) : d.name.endsWith('.js') ? [`${dir}/${d.name}`] : []));
-const modules = fs.readdirSync(path.join(ROOT, 'src')).filter((d) => !['background', 'bridge', 'pages'].includes(d))
+const listJs = (dir) =>
+  fs
+    .readdirSync(path.join(ROOT, 'src', dir), { withFileTypes: true })
+    .flatMap((d) =>
+      d.isDirectory() ? listJs(`${dir}/${d.name}`) : d.name.endsWith('.js') ? [`${dir}/${d.name}`] : [],
+    );
+const modules = fs
+  .readdirSync(path.join(ROOT, 'src'))
+  .filter((d) => !['background', 'bridge', 'pages'].includes(d))
   .flatMap((d) => listJs(d))
   .filter((m) => !ENTRIES.includes(m) && !m.split('/').includes('background'));
 

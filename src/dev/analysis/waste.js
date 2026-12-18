@@ -4,9 +4,24 @@
 import { FILE_AGES } from './aggregate.js';
 
 /** Adds asked and found counts to a row of `into`. */
-const add = (into, k, [asked, found], vod) => { const x = into.get(k) || { name: k, asked: 0, found: 0, vods: new Set() }; x.asked += asked; x.found += found; x.vods.add(vod); into.set(k, x); };
+const add = (into, k, [asked, found], vod) => {
+  const x = into.get(k) || { name: k, asked: 0, found: 0, vods: new Set() };
+  x.asked += asked;
+  x.found += found;
+  x.vods.add(vod);
+  into.set(k, x);
+};
 /** The rows, with the share found. */
-const rows = (map) => [...map.values()].map((x) => ({ name: x.name, asked: x.asked, found: x.found, share: x.asked ? x.found / x.asked : 0, vods: x.vods.size })).sort((a, b) => a.share - b.share || b.asked - a.asked);
+const rows = (map) =>
+  [...map.values()]
+    .map((x) => ({
+      name: x.name,
+      asked: x.asked,
+      found: x.found,
+      share: x.asked ? x.found / x.asked : 0,
+      vods: x.vods.size,
+    }))
+    .sort((a, b) => a.share - b.share || b.asked - a.asked);
 /** An age step's name. */
 const ageName = (a) => (FILE_AGES[a] ? FILE_AGES[a][1] : 'age not known');
 
@@ -17,7 +32,15 @@ const ageName = (a) => (FILE_AGES[a] ? FILE_AGES[a][1] : 'age not known');
 const MIN = 20;
 /** Requests asked and found, by file, quality, name, container, channel and age. */
 export function wasteOf(stats, want = () => true) {
-  const by = { file: new Map(), quality: new Map(), name: new Map(), container: new Map(), channel: new Map(), age: new Map() }, total = [0, 0];
+  const by = {
+      file: new Map(),
+      quality: new Map(),
+      name: new Map(),
+      container: new Map(),
+      channel: new Map(),
+      age: new Map(),
+    },
+    total = [0, 0];
   for (const s of stats) {
     if (!s.vod || !want(s)) continue;
     for (const [k, ages] of Object.entries(s.files || {})) {
@@ -43,17 +66,32 @@ export function wasteOf(stats, want = () => true) {
  * [{ asked, found } or null], asked }] }, the most asked first.
  */
 export function successGrid(stats, want = () => true) {
-  const by = new Map(), seen = new Set();
+  const by = new Map(),
+    seen = new Set();
   for (const s of stats) {
     if (!s.vod || !want(s)) continue;
     for (const [k, ages] of Object.entries(s.files || {})) {
       const name = k.split(' ').slice(0, 2).join(' ');
       if (!by.has(name)) by.set(name, {});
-      for (const [a, [asked, found]] of Object.entries(ages)) { const c = by.get(name)[a] || (by.get(name)[a] = { asked: 0, found: 0 }); c.asked += asked; c.found += found; seen.add(+a); }
+      for (const [a, [asked, found]] of Object.entries(ages)) {
+        const c = by.get(name)[a] || (by.get(name)[a] = { asked: 0, found: 0 });
+        c.asked += asked;
+        c.found += found;
+        seen.add(+a);
+      }
     }
   }
   const ages = [...FILE_AGES.keys(), -1].filter((a) => seen.has(a));
-  return { ages: ages.map(ageName), rows: [...by].map(([name, c]) => ({ name, cells: ages.map((a) => c[a] || null), asked: Object.values(c).reduce((n, x) => n + x.asked, 0) })).sort((a, b) => b.asked - a.asked) };
+  return {
+    ages: ages.map(ageName),
+    rows: [...by]
+      .map(([name, c]) => ({
+        name,
+        cells: ages.map((a) => c[a] || null),
+        asked: Object.values(c).reduce((n, x) => n + x.asked, 0),
+      }))
+      .sort((a, b) => b.asked - a.asked),
+  };
 }
 
 /**
@@ -62,18 +100,28 @@ export function successGrid(stats, want = () => true) {
  */
 export function answersByHour(stats, from = 0, to = Infinity) {
   const by = new Map();
-  for (const s of stats) for (const [h, x] of Object.entries(s.hours || {})) {
-    const t = h * 36e5;
-    if (t + 36e5 <= from || t > to) continue;
-    const y = by.get(t) || [0, 0, 0, 0];
-    by.set(t, y.map((n, i) => n + x[i]));
-  }
-  const times = [...by.keys()], out = [];
+  for (const s of stats)
+    for (const [h, x] of Object.entries(s.hours || {})) {
+      const t = h * 36e5;
+      if (t + 36e5 <= from || t > to) continue;
+      const y = by.get(t) || [0, 0, 0, 0];
+      by.set(
+        t,
+        y.map((n, i) => n + x[i]),
+      );
+    }
+  const times = [...by.keys()],
+    out = [];
   if (!times.length) return out;
-  const last = Math.max(...times), first = Math.min(...times), step = Math.max(1, Math.ceil((last - first) / 36e5 / 168)) * 36e5;
+  const last = Math.max(...times),
+    first = Math.min(...times),
+    step = Math.max(1, Math.ceil((last - first) / 36e5 / 168)) * 36e5;
   for (let t = first; t <= last; t += step) {
     const sum = [0, 0, 0, 0];
-    for (let h = t; h < t + step; h += 36e5) (by.get(h) || []).forEach((n, i) => { sum[i] += n; });
+    for (let h = t; h < t + step; h += 36e5)
+      (by.get(h) || []).forEach((n, i) => {
+        sum[i] += n;
+      });
     out.push({ t, to: t + step, found: sum[0], gone: sum[1], busy: sum[2], error: sum[3] });
   }
   return out;

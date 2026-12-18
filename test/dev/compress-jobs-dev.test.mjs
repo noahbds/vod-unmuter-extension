@@ -22,14 +22,21 @@ test('auto-save: what a run saved is marked, then compressed once, after it; a m
   state.updateSettings({ saveAudio: true, saveQuality: 'high' });
   const rec = () => ({ fmt: 'adts', type: 0x0f, pts: 0, data: new Uint8Array(1000) });
   for (const vod of ['va', 'vb', 'vc']) for (const n of [1, 2]) await putRecord(vod, n, rec());
-  const marked = async () => (await listSaved()).filter((v) => v.toCompress).map((v) => v.vod).sort();
+  const marked = async () =>
+    (await listSaved())
+      .filter((v) => v.toCompress)
+      .map((v) => v.vod)
+      .sort();
   await markToCompress({ vodKey: 'va', savedAdds: 2 });
   await markToCompress({ vodKey: 'vb', savedAdds: 2 });
   await markToCompress({ vodKey: 'vc', savedAdds: 0 }); // nothing new saved: nothing to do
   assert.deepEqual(await marked(), ['va', 'vb']);
   const seen = [];
   // Two runs ending together: the second finds nothing left.
-  await Promise.all([compressPending({ onProgress: (p) => seen.push(p) }), compressPending({ onProgress: () => assert.fail('compressed twice') })]);
+  await Promise.all([
+    compressPending({ onProgress: (p) => seen.push(p) }),
+    compressPending({ onProgress: () => assert.fail('compressed twice') }),
+  ]);
   assert.deepEqual(seen[0], { done: 0, total: 4, vods: 2, vod: 'va', vodDone: 0, vodTotal: 2 });
   assert.deepEqual(await marked(), []);
   // "Original": never marked.

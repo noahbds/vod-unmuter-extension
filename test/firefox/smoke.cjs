@@ -12,7 +12,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function firefoxBinary() {
   if (process.env.FIREFOX_BIN) return process.env.FIREFOX_BIN;
-  for (const p of ['/Applications/Firefox.app/Contents/MacOS/firefox', '/usr/bin/firefox', '/snap/bin/firefox']) if (fs.existsSync(p)) return p;
+  for (const p of ['/Applications/Firefox.app/Contents/MacOS/firefox', '/usr/bin/firefox', '/snap/bin/firefox'])
+    if (fs.existsSync(p)) return p;
   return undefined; // let Selenium find it
 }
 
@@ -20,10 +21,18 @@ async function run(vods) {
   const checks = [];
   const ok = (pass, msg) => checks.push({ pass: !!pass, msg });
   const zip = fs.readdirSync(path.join(ROOT, 'dist')).find((f) => /firefox-.*\.zip$/.test(f));
-  const opts = new firefox.Options().addArguments('-headless').enableBidi().setPreference('media.autoplay.default', 0).setPreference('media.volume_scale', '0.0');
-  const bin = firefoxBinary(); if (bin) opts.setBinary(bin);
-  const driver = await new Builder().forBrowser('firefox').setFirefoxOptions(opts)
-    .setFirefoxService(new firefox.ServiceBuilder(path.join(__dirname, '..', 'node_modules', '.bin', 'geckodriver'))).build();
+  const opts = new firefox.Options()
+    .addArguments('-headless')
+    .enableBidi()
+    .setPreference('media.autoplay.default', 0)
+    .setPreference('media.volume_scale', '0.0');
+  const bin = firefoxBinary();
+  if (bin) opts.setBinary(bin);
+  const driver = await new Builder()
+    .forBrowser('firefox')
+    .setFirefoxOptions(opts)
+    .setFirefoxService(new firefox.ServiceBuilder(path.join(__dirname, '..', 'node_modules', '.bin', 'geckodriver')))
+    .build();
   const logs = [];
   try {
     const inspector = await LogInspector(driver);
@@ -38,18 +47,32 @@ async function run(vods) {
     let c = '';
     for (let i = 0; i < 90 && !/ \/ /.test(c); i++) {
       await sleep(1000);
-      if (i % 5 === 4) await driver.executeScript(`const b = [...document.querySelectorAll('button')].find((x) => /Start Watching|Commencer à regarder/i.test(x.textContent)); b && b.click();`).catch(() => {});
-      c = String(await driver.executeScript(`return (document.querySelector('.vu-btn') || {}).innerText || ''`).catch(() => '')).replace(/\s+/g, ' ');
+      if (i % 5 === 4)
+        await driver
+          .executeScript(
+            `const b = [...document.querySelectorAll('button')].find((x) => /Start Watching|Commencer à regarder/i.test(x.textContent)); b && b.click();`,
+          )
+          .catch(() => {});
+      c = String(
+        await driver.executeScript(`return (document.querySelector('.vu-btn') || {}).innerText || ''`).catch(() => ''),
+      ).replace(/\s+/g, ' ');
     }
     ok(/^\d+ \/ \d+$/.test(c), `counter: ${c}`);
-    const diag = await driver.executeAsyncScript(`const done = arguments[arguments.length - 1]; const w = window.wrappedJSObject || window;
-      w.__vodUnmuterDiag ? w.__vodUnmuterDiag().then((d) => done(d.text)) : done('');`).catch(() => '');
+    const diag = await driver
+      .executeAsyncScript(
+        `const done = arguments[arguments.length - 1]; const w = window.wrappedJSObject || window;
+      w.__vodUnmuterDiag ? w.__vodUnmuterDiag().then((d) => done(d.text)) : done('');`,
+      )
+      .catch(() => '');
     ok(/Self-check: OK/.test(diag) && /Firefox/.test(diag), 'diagnostic report: Firefox, Self-check OK');
     ok(!/can't compress saved audio/.test(diag), 'self-check: Firefox can compress saved audio (WebAssembly encoder)');
     // Saved audio is compressed (AAC 96 kbps, "High", the default) by the
     // WebAssembly encoder: Firefox's WebCodecs has no AAC encoder. A part
     // whose lossless copy is already smaller is rightly kept as it is.
-    const readSaved = () => driver.executeAsyncScript(`const done = arguments[arguments.length - 1];
+    const readSaved = () =>
+      driver
+        .executeAsyncScript(
+          `const done = arguments[arguments.length - 1];
       const r = indexedDB.open('vod-unmuter');
       r.onerror = () => done(null);
       r.onsuccess = () => { try {
@@ -60,7 +83,9 @@ async function run(vods) {
           keptSmaller: recs.filter((x) => x.fmt !== 'aac' && x.data.byteLength < 120000).length,
           trails: recs.filter((x) => x.trail && x.trail.byteLength > 0).length,
         }); };
-      } catch (e) { done(null); } };`).catch(() => null);
+      } catch (e) { done(null); } };`,
+        )
+        .catch(() => null);
     let s = null;
     for (let i = 0; i < 70; i++) {
       s = await readSaved();
@@ -68,10 +93,18 @@ async function run(vods) {
       await sleep(3000);
     }
     ok(s && s.n > 0, `parts saved in Firefox (${s ? s.n : 0})`);
-    ok(s && s.aac >= 3, `saved parts compressed to AAC 96 kbps in Firefox (${s ? s.aac + ' of ' + s.n + ' so far, ' + s.keptSmaller + ' kept (already smaller)' : 'none'})`);
+    ok(
+      s && s.aac >= 3,
+      `saved parts compressed to AAC 96 kbps in Firefox (${s ? s.aac + ' of ' + s.n + ' so far, ' + s.keptSmaller + ' kept (already smaller)' : 'none'})`,
+    );
     ok(s && s.trails >= 1, `stretch ends keep the start of the part after (${s ? s.trails : 0})`);
     const problems = logs.filter((l) => /\[VOD Unmuter\]/.test(l.text) && /error|warn/.test(l.level));
-    ok(!problems.length, problems.length ? `extension console problems: ${problems[0].text.slice(0, 160)}` : 'no extension warnings or errors in the console');
+    ok(
+      !problems.length,
+      problems.length
+        ? `extension console problems: ${problems[0].text.slice(0, 160)}`
+        : 'no extension warnings or errors in the console',
+    );
   } finally {
     await driver.quit().catch(() => {});
   }

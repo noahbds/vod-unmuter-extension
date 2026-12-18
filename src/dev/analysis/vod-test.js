@@ -13,13 +13,19 @@ export const TEST_FORMAT = 1;
  *   it.
  */
 export function testFileOf(v, traces) {
-  const files = {}, muted = new Set(), qualities = new Set();
-  let container = (v.stat && v.stat.container) || '', parts = 0;
+  const files = {},
+    muted = new Set(),
+    qualities = new Set();
+  let container = (v.stat && v.stat.container) || '',
+    parts = 0;
   const lines = traces.slice().sort((a, b) => a.t - b.t);
   for (const l of lines) {
     const d = l.data || {};
     if (l.stage === 'check' && typeof l.seg === 'number' && (d.asked || d.verdict)) muted.add(l.seg);
-    if (l.stage === 'playlist' && d.files) { parts = Math.max(parts, Number(d.files) || 0); parseRanges(d.mutedParts).forEach((n) => muted.add(n)); }
+    if (l.stage === 'playlist' && d.files) {
+      parts = Math.max(parts, Number(d.files) || 0);
+      parseRanges(d.mutedParts).forEach((n) => muted.add(n));
+    }
   }
   for (const l of lines) {
     const d = l.data || {};
@@ -28,9 +34,17 @@ export function testFileOf(v, traces) {
     if (!f || !muted.has(f.num) || f.sfx === '-muted' || !(d.status === 200 || isGoneStatus(d.status))) continue;
     if (!container) container = f.ext;
     qualities.add(f.q);
-    const name = `${f.q}/${f.sfx}.ts`, of = files[f.num] || (files[f.num] = {});
+    const name = `${f.q}/${f.sfx}.ts`,
+      of = files[f.num] || (files[f.num] = {});
     if (of[name] !== true) of[name] = d.status === 200;
   }
   const list = [...muted].sort((a, b) => a - b);
-  return { format: TEST_FORMAT, container: container || 'ts', parts: Math.max(parts, (list[list.length - 1] || 0) + 2), muted: list, qualities: [...qualities], files };
+  return {
+    format: TEST_FORMAT,
+    container: container || 'ts',
+    parts: Math.max(parts, (list[list.length - 1] || 0) + 2),
+    muted: list,
+    qualities: [...qualities],
+    files,
+  };
 }

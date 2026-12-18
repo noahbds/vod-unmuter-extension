@@ -7,9 +7,34 @@ const TWITCH = ['https://www.twitch.tv/*', 'https://m.twitch.tv/*', 'https://pla
 export async function heldState(api, session) {
   const [alarms, held, tabs, bytes] = await Promise.all([
     api.alarms.getAll().catch(() => []),
-    session.get({ autoBusyUntil: 0, autoTab: null, autoQueued: false, ownTab: null, compressTab: null, compressUntil: 0, menuUsedAt: 0 }).catch(() => ({})),
+    session
+      .get({
+        autoBusyUntil: 0,
+        autoTab: null,
+        autoQueued: false,
+        ownTab: null,
+        compressTab: null,
+        compressUntil: 0,
+        menuUsedAt: 0,
+      })
+      .catch(() => ({})),
     api.tabs.query({ url: TWITCH }).catch(() => []),
-    api.storage.local.get(null).then((all) => Object.entries(all).map(([k, v]) => [k, (JSON.stringify(v) || '').length])).catch(() => []),
+    api.storage.local
+      .get(null)
+      .then((all) => Object.entries(all).map(([k, v]) => [k, (JSON.stringify(v) || '').length]))
+      .catch(() => []),
   ]);
-  return { at: Date.now(), alarms, held, tabs: tabs.map((t) => ({ id: t.id, path: new URL(t.url || 'https://x/').pathname, active: t.active, status: t.status, discarded: !!t.discarded })), bytes };
+  return {
+    at: Date.now(),
+    alarms,
+    held,
+    tabs: tabs.map((t) => ({
+      id: t.id,
+      path: new URL(t.url || 'https://x/').pathname,
+      active: t.active,
+      status: t.status,
+      discarded: !!t.discarded,
+    })),
+    bytes,
+  };
 }

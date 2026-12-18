@@ -44,7 +44,10 @@ export async function currentAutoList() {
 export function followedIsStale(followed, force) {
   const now = Date.now();
   if (now >= (followed.nextAt || 0)) return true;
-  return !!force && (!!followed.error || !(followed.logins || []).length || now - (followed.at || 0) > FORCED_REFRESH_MINUTES * 6e4);
+  return (
+    !!force &&
+    (!!followed.error || !(followed.logins || []).length || now - (followed.at || 0) > FORCED_REFRESH_MINUTES * 6e4)
+  );
 }
 
 /**
@@ -67,19 +70,41 @@ export async function refreshFollowed(target) {
   const old = await getFollowed();
   let reply = await sendTo(target, { vu: VU_STORAGE, action: ACTION_FOLLOWS });
   if (target && target.tab && reply && reply.partial) {
-    const tabs = (await api.tabs.query({ url: TWITCH_TABS }).catch(() => []))
-      .filter((t) => t.id !== target.tab.id && !/\/robots\.txt/.test(t.url || ''));
+    const tabs = (await api.tabs.query({ url: TWITCH_TABS }).catch(() => [])).filter(
+      (t) => t.id !== target.tab.id && !/\/robots\.txt/.test(t.url || ''),
+    );
     if (tabs.length) {
       log('info', 'channels you follow: more than 100, asking an open Twitch tab for the rest');
       const fromTab = await sendToTab(tabs[0].id, { vu: VU_STORAGE, action: ACTION_FOLLOWS });
-      if (fromTab && Array.isArray(fromTab.logins) && fromTab.logins.length >= (reply.logins || []).length) reply = fromTab;
+      if (fromTab && Array.isArray(fromTab.logins) && fromTab.logins.length >= (reply.logins || []).length)
+        reply = fromTab;
     }
   }
-  const next = reply && Array.isArray(reply.logins)
-    ? { logins: reply.logins.filter(isTwitchLogin), at: Date.now(), nextAt: Date.now() + (reply.partial ? RETRY_MINUTES * 6e4 : REFRESH_HOURS * 36e5), error: null, partial: !!reply.partial }
-    : { logins: old.logins || [], at: Date.now(), nextAt: Date.now() + RETRY_MINUTES * 6e4, error: (reply && reply.error) || 'the Twitch tab did not answer' };
-  if (next.error) log('warn', `channels you follow: could not read the list: ${next.error}${old.logins.length ? ` (kept the previous one: ${old.logins.length} channel(s))` : ''}`);
-  else log('info', `channels you follow: ${next.logins.length}${next.partial ? ' (the 100 most recent: open a Twitch tab to read the rest)' : ''}`);
+  const next =
+    reply && Array.isArray(reply.logins)
+      ? {
+          logins: reply.logins.filter(isTwitchLogin),
+          at: Date.now(),
+          nextAt: Date.now() + (reply.partial ? RETRY_MINUTES * 6e4 : REFRESH_HOURS * 36e5),
+          error: null,
+          partial: !!reply.partial,
+        }
+      : {
+          logins: old.logins || [],
+          at: Date.now(),
+          nextAt: Date.now() + RETRY_MINUTES * 6e4,
+          error: (reply && reply.error) || 'the Twitch tab did not answer',
+        };
+  if (next.error)
+    log(
+      'warn',
+      `channels you follow: could not read the list: ${next.error}${old.logins.length ? ` (kept the previous one: ${old.logins.length} channel(s))` : ''}`,
+    );
+  else
+    log(
+      'info',
+      `channels you follow: ${next.logins.length}${next.partial ? ' (the 100 most recent: open a Twitch tab to read the rest)' : ''}`,
+    );
   await api.storage.local.set({ followedChannels: next });
   return next;
 }

@@ -16,7 +16,9 @@ export function currentVodId(loc) {
  * or "channel - Stream Title - Twitch") for the saved-audio list.
  */
 export function cleanVodTitle(rawTitle) {
-  const t = String(rawTitle || '').replace(/\s*-\s*Twitch\s*$/i, '').trim();
+  const t = String(rawTitle || '')
+    .replace(/\s*-\s*Twitch\s*$/i, '')
+    .trim();
   return t && t.toLowerCase() !== 'twitch' ? t : '';
 }
 

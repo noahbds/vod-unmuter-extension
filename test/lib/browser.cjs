@@ -16,11 +16,23 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // branded Chrome, so extensions are loaded through the DevTools protocol.
 function findChrome() {
   if (process.env.CHROME_BIN) return process.env.CHROME_BIN;
-  const base = path.join(os.homedir(), process.platform === 'darwin' ? 'Library/Caches/ms-playwright' : '.cache/ms-playwright');
-  const dirs = fs.existsSync(base) ? fs.readdirSync(base).filter((d) => /^chromium-\d+$/.test(d)).sort((a, b) => +b.split('-')[1] - +a.split('-')[1]) : [];
+  const base = path.join(
+    os.homedir(),
+    process.platform === 'darwin' ? 'Library/Caches/ms-playwright' : '.cache/ms-playwright',
+  );
+  const dirs = fs.existsSync(base)
+    ? fs
+        .readdirSync(base)
+        .filter((d) => /^chromium-\d+$/.test(d))
+        .sort((a, b) => +b.split('-')[1] - +a.split('-')[1])
+    : [];
   for (const d of dirs) {
-    for (const rel of ['chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing',
-      'chrome-mac/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing', 'chrome-linux/chrome', 'chrome-linux64/chrome']) {
+    for (const rel of [
+      'chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing',
+      'chrome-mac/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing',
+      'chrome-linux/chrome',
+      'chrome-linux64/chrome',
+    ]) {
       const p = path.join(base, d, rel);
       if (fs.existsSync(p)) return p;
     }
@@ -30,11 +42,25 @@ function findChrome() {
 
 async function launch(opts = {}) {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'vu-test-'));
-  const ctx = await chromium.launchPersistentContext(profile, Object.assign({
-    executablePath: findChrome(), headless: false, ignoreDefaultArgs: ['--disable-extensions'],
-    viewport: { width: 1280, height: 800 }, acceptDownloads: true,
-    args: ['--headless=new', '--mute-audio', '--enable-unsafe-extension-debugging', '--autoplay-policy=no-user-gesture-required'],
-  }, opts.context || {}));
+  const ctx = await chromium.launchPersistentContext(
+    profile,
+    Object.assign(
+      {
+        executablePath: findChrome(),
+        headless: false,
+        ignoreDefaultArgs: ['--disable-extensions'],
+        viewport: { width: 1280, height: 800 },
+        acceptDownloads: true,
+        args: [
+          '--headless=new',
+          '--mute-audio',
+          '--enable-unsafe-extension-debugging',
+          '--autoplay-policy=no-user-gesture-required',
+        ],
+      },
+      opts.context || {},
+    ),
+  );
   const cdp = await ctx.browser().newBrowserCDPSession();
   let id = null;
   for (const ext of opts.extensions || [EXT]) {
@@ -46,21 +72,36 @@ async function launch(opts = {}) {
   // its page: keep one copy (same text and type within 2 s).
   const add = (line) => {
     const now = Date.now();
-    if (consoleLines.some((l) => l.text === line.text && l.type === line.type && l.where !== line.where && now - l.at < 2000)) return;
+    if (
+      consoleLines.some(
+        (l) => l.text === line.text && l.type === line.type && l.where !== line.where && now - l.at < 2000,
+      )
+    )
+      return;
     consoleLines.push(Object.assign(line, { at: now }));
   };
   const watchPage = (p) => {
     p.on('console', (m) => add({ where: 'page', type: m.type(), text: m.text(), url: p.url() }));
-    p.on('pageerror', (e) => add({ where: 'page', type: 'pageerror', text: `${e.message}\n${e.stack || ''}`, url: p.url() }));
-    p.on('worker', (w) => w.on('console', (m) => add({ where: 'worker', type: m.type(), text: m.text(), url: p.url() })));
+    p.on('pageerror', (e) =>
+      add({ where: 'page', type: 'pageerror', text: `${e.message}\n${e.stack || ''}`, url: p.url() }),
+    );
+    p.on('worker', (w) =>
+      w.on('console', (m) => add({ where: 'worker', type: m.type(), text: m.text(), url: p.url() })),
+    );
   };
   ctx.pages().forEach(watchPage);
   ctx.on('page', watchPage);
   return {
-    ctx, id, profile, consoleLines,
-    page: ctx.pages()[0] || await ctx.newPage(),
+    ctx,
+    id,
+    profile,
+    consoleLines,
+    page: ctx.pages()[0] || (await ctx.newPage()),
     popupUrl: `chrome-extension://${id}/pages/menu/menu.html`,
-    async close() { await ctx.close().catch(() => {}); fs.rmSync(profile, { recursive: true, force: true }); },
+    async close() {
+      await ctx.close().catch(() => {});
+      fs.rmSync(profile, { recursive: true, force: true });
+    },
   };
 }
 
@@ -69,20 +110,26 @@ async function launch(opts = {}) {
 function extensionProblems(b, allow = []) {
   return b.consoleLines.filter((l) => {
     const ours = /\[VOD Unmuter\]/.test(l.text) && /^(error|warning|warn)$/.test(l.type);
-    const crash = l.type === 'pageerror' && (/chrome-extension:\/\//.test(l.text) || /installUnmuteHook|vod-unmuter/i.test(l.text));
+    const crash =
+      l.type === 'pageerror' && (/chrome-extension:\/\//.test(l.text) || /installUnmuteHook|vod-unmuter/i.test(l.text));
     return (ours || crash) && !allow.some((re) => re.test(l.text));
   });
 }
 
 // Twitch pages for mature content ask "Start watching" first.
 async function passGate(page) {
-  await page.evaluate(() => {
-    const b = [...document.querySelectorAll('button')].find((x) => /Start Watching|Commencer à regarder/i.test(x.textContent));
-    if (b) b.click();
-  }).catch(() => {});
+  await page
+    .evaluate(() => {
+      const b = [...document.querySelectorAll('button')].find((x) =>
+        /Start Watching|Commencer à regarder/i.test(x.textContent),
+      );
+      if (b) b.click();
+    })
+    .catch(() => {});
 }
 
-const counter = (page) => page.evaluate(() => (document.querySelector('.vu-btn') || {}).innerText || null).catch(() => null);
+const counter = (page) =>
+  page.evaluate(() => (document.querySelector('.vu-btn') || {}).innerText || null).catch(() => null);
 
 // Opens a VOD and waits for the counter's final "restored / muted".
 async function openVod(page, vodId, timeoutS = 90) {

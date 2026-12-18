@@ -41,7 +41,11 @@ function section(bytes) {
 
 export function pat(pmtPid) {
   const len = 5 + 4 + 4;
-  return packet(0, { start: true, payload: section([0x00, 0xb0, len, 0, 1, 0xc1, 0, 0, 0, 1, 0xe0 | (pmtPid >> 8), pmtPid & 0xff]), adaptation: -1 });
+  return packet(0, {
+    start: true,
+    payload: section([0x00, 0xb0, len, 0, 1, 0xc1, 0, 0, 0, 1, 0xe0 | (pmtPid >> 8), pmtPid & 0xff]),
+    adaptation: -1,
+  });
 }
 
 // streams: [{ type, pid }], e.g. 0x1b video, 0x0f AAC (ADTS), 0x11 AAC (LATM).
@@ -53,10 +57,25 @@ export function pmt(pmtPid, streams, pcrPid = 0x100) {
 }
 
 export function pesHeader(pts, esLen) {
-  const hi = Math.floor(pts / 1073741824) & 7, lo = pts % 1073741824;
+  const hi = Math.floor(pts / 1073741824) & 7,
+    lo = pts % 1073741824;
   const len = 8 + esLen;
-  return [0, 0, 1, 0xc0, len >> 8, len & 0xff, 0x80, 0x80, 5,
-    0x21 | (hi << 1), (lo >> 22) & 0xff, (((lo >> 15) & 0x7f) << 1) | 1, (lo >> 7) & 0xff, ((lo & 0x7f) << 1) | 1];
+  return [
+    0,
+    0,
+    1,
+    0xc0,
+    len >> 8,
+    len & 0xff,
+    0x80,
+    0x80,
+    5,
+    0x21 | (hi << 1),
+    (lo >> 22) & 0xff,
+    (((lo >> 15) & 0x7f) << 1) | 1,
+    (lo >> 7) & 0xff,
+    ((lo & 0x7f) << 1) | 1,
+  ];
 }
 
 // One PES (header + `es`) cut into packets of `pid`.
@@ -76,7 +95,9 @@ export function pesPackets(pid, pts, es, cc0 = 0, { firstAdaptation = null } = {
 }
 
 export function videoPackets(pid, count, cc0 = 0) {
-  return Array.from({ length: count }, (_, i) => packet(pid, { start: i === 0, cc: cc0 + i, payload: new Uint8Array(PKT - 4).fill(0x55 + (i % 7)), adaptation: -1 }));
+  return Array.from({ length: count }, (_, i) =>
+    packet(pid, { start: i === 0, cc: cc0 + i, payload: new Uint8Array(PKT - 4).fill(0x55 + (i % 7)), adaptation: -1 }),
+  );
 }
 
 export const join = (packets) => {
@@ -86,8 +107,19 @@ export const join = (packets) => {
 };
 
 // A segment: PAT, PMT, then video and audio packets interleaved.
-export function segment({ pmtPid = 0x1000, audioPid = 0x101, audioType = 0x0f, videoPid = 0x100, pts = 900000,
-  frames = 4, frameLen = 300, videoCount = 6, audioCc = 0, fill = 0x11, withAudioStream = true } = {}) {
+export function segment({
+  pmtPid = 0x1000,
+  audioPid = 0x101,
+  audioType = 0x0f,
+  videoPid = 0x100,
+  pts = 900000,
+  frames = 4,
+  frameLen = 300,
+  videoCount = 6,
+  audioCc = 0,
+  fill = 0x11,
+  withAudioStream = true,
+} = {}) {
   const streams = [{ type: 0x1b, pid: videoPid }].concat(withAudioStream ? [{ type: audioType, pid: audioPid }] : []);
   const es = [];
   for (let i = 0; i < frames; i++) es.push(...adtsFrame(frameLen, { fill: (fill + i) & 0xff }));
@@ -96,10 +128,17 @@ export function segment({ pmtPid = 0x1000, audioPid = 0x101, audioType = 0x0f, v
   const mixed = [];
   const total = audio.length + video.length;
   for (let i = 0, a = 0, v = 0; i < total; i++) {
-    if (v < video.length && (a >= audio.length || i % 2 === 0)) mixed.push(video[v++]); else mixed.push(audio[a++]);
+    if (v < video.length && (a >= audio.length || i % 2 === 0)) mixed.push(video[v++]);
+    else mixed.push(audio[a++]);
   }
-  return { bytes: join([pat(pmtPid), pmt(pmtPid, streams, videoPid), ...mixed]), audioPackets: audio, videoPackets: video, es: new Uint8Array(es) };
+  return {
+    bytes: join([pat(pmtPid), pmt(pmtPid, streams, videoPid), ...mixed]),
+    audioPackets: audio,
+    videoPackets: video,
+    es: new Uint8Array(es),
+  };
 }
 
 export const pidOf = (buf, o) => ((buf[o + 1] & 0x1f) << 8) | buf[o + 2];
-export const packetsOf = (buf) => Array.from({ length: buf.length / PKT }, (_, i) => buf.subarray(i * PKT, (i + 1) * PKT));
+export const packetsOf = (buf) =>
+  Array.from({ length: buf.length / PKT }, (_, i) => buf.subarray(i * PKT, (i + 1) * PKT));

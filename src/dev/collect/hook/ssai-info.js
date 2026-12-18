@@ -7,8 +7,18 @@
  * (USER-IP, USER-COUNTRY, SERVING-ID: the viewer's, never kept).
  */
 const SAFE_SESSION = new Set([
-  'MANIFEST-CLUSTER', 'MANIFEST-NODE', 'MANIFEST-NODE-TYPE', 'CLUSTER', 'ORIGIN',
-  'SUPPRESS', 'ABS', 'FUTURE', 'TRANSCODESTACK', 'NODE', 'BROADCAST-ID', 'STREAM-TIME',
+  'MANIFEST-CLUSTER',
+  'MANIFEST-NODE',
+  'MANIFEST-NODE-TYPE',
+  'CLUSTER',
+  'ORIGIN',
+  'SUPPRESS',
+  'ABS',
+  'FUTURE',
+  'TRANSCODESTACK',
+  'NODE',
+  'BROADCAST-ID',
+  'STREAM-TIME',
 ]);
 const PRIVATE_SESSION = /USER|IP|COUNTRY|SERVING|SESSION|TOKEN|SIG/i;
 
@@ -30,7 +40,9 @@ function unavailable(value) {
     const list = JSON.parse(atob(value));
     if (!Array.isArray(list)) return `(${value.length} chars)`;
     return list.length ? list.map((x) => (x && (x.NAME || x.name || x['GROUP-ID'] || x.id)) || '?').join(', ') : 'none';
-  } catch (e) { return value ? `(${value.length} chars)` : 'none'; }
+  } catch (e) {
+    return value ? `(${value.length} chars)` : 'none';
+  }
 }
 
 /** An attribute of a playlist tag line, or null. */
@@ -41,14 +53,21 @@ const attr = (line, name) => {
 
 /** The qualities a master playlist lists, and where each one is served from. */
 export function variantsOf(text) {
-  const lines = String(text || '').split('\n').map((l) => l.trim());
+  const lines = String(text || '')
+    .split('\n')
+    .map((l) => l.trim());
   const out = [];
   for (let i = 0; i < lines.length; i++) {
     if (!lines[i].startsWith('#EXT-X-STREAM-INF:')) continue;
     const l = lines[i];
     const uri = lines.slice(i + 1).find((x) => x && x[0] !== '#') || '';
-    let host = null, path = null;
-    try { const u = new URL(uri); host = u.host; path = u.pathname.split('/').slice(0, 3).join('/') + (u.pathname.split('/').length > 3 ? '/…' : ''); } catch (e) {}
+    let host = null,
+      path = null;
+    try {
+      const u = new URL(uri);
+      host = u.host;
+      path = u.pathname.split('/').slice(0, 3).join('/') + (u.pathname.split('/').length > 3 ? '/…' : '');
+    } catch (e) {}
     const bw = +attr(l, 'BANDWIDTH');
     out.push({
       id: attr(l, 'STABLE-VARIANT-ID') || attr(l, 'IVS-NAME') || attr(l, 'VIDEO') || '?',
@@ -90,7 +109,13 @@ export function tokenSummary(tok) {
 }
 
 /** What a token (JSON text) says, or null. */
-const tokenOf = (value) => { try { return tokenSummary(JSON.parse(value)); } catch (e) { return null; } };
+const tokenOf = (value) => {
+  try {
+    return tokenSummary(JSON.parse(value));
+  } catch (e) {
+    return null;
+  }
+};
 
 /** The usher request the player made: its options, and what its token said. */
 const SECRET_PARAM = /^(sig|token|play_session_id|p|device_id|x-device-id|client_id|authorization)$/i;
@@ -101,7 +126,9 @@ export function usherRequest(url) {
     const params = {};
     for (const [k, v] of u.searchParams) params[k] = SECRET_PARAM.test(k) ? '(not kept)' : v.slice(0, 60);
     return { path: u.pathname, params, token: tokenOf(u.searchParams.get('token')) };
-  } catch (e) { return null; }
+  } catch (e) {
+    return null;
+  }
 }
 /** What a GraphQL playback token says, or null. */
 export const gqlTokenSummary = (value) => tokenOf(value);
@@ -123,6 +150,7 @@ export function mediaShape(text) {
 
 /** Variants the weaver listed that the direct playlist doesn't, and the reverse. */
 export function variantDiff(weaver, direct) {
-  const a = new Set((weaver || []).map((v) => v.id)), b = new Set((direct || []).map((v) => v.id));
+  const a = new Set((weaver || []).map((v) => v.id)),
+    b = new Set((direct || []).map((v) => v.id));
   return { lost: [...a].filter((x) => !b.has(x)), gained: [...b].filter((x) => !a.has(x)) };
 }

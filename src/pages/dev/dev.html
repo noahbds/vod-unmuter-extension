@@ -1,39 +1,74 @@
 <!doctype html>
 <html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>VOD Unmuter · Dev</title>
-  <link rel="icon" href="../../icons/icon-48.png">
-  <link rel="stylesheet" href="dev.css">
-</head>
-<body>
-  <header>
-    <img src="../../icons/icon-48.png" alt="" width="24" height="24">
-    <h1>VOD Unmuter <span class="tag">dev</span></h1>
-    <select id="source" aria-label="Log shown" hidden></select>
-    <span id="meta" class="muted"></span>
-    <span id="covered" class="muted" title="The time this page is about"></span>
-    <span class="grow"></span>
-    <label id="liveLabel" title="New lines every 2 s while this page is in front"><input type="checkbox" id="live"> Live</label>
-    <button type="button" id="find" title="Go to anything (Ctrl or Cmd + K)">Find…</button>
-    <button type="button" id="time" title="Only a period, or the log as it was at some time. You can also drag over any chart with a time axis.">Time…</button>
-    <button type="button" id="record" title="Press, do what goes wrong, press again: an export of only that time">Record</button>
-    <button type="button" id="refresh">Refresh</button>
-    <button type="button" id="open" title="An export of this page, as a ZIP. You can also drop it (or its folder) here. It stays on this computer.">Open an export…</button>
-    <button type="button" id="export" title="Everything, as a ZIP: logs, problems, spreadsheets, a folder per VOD">Export…</button>
-    <button type="button" id="clear" class="danger" title="Empty the dev log and the auto-save run history (saved audio stays)">Clear logs</button>
-    <button type="button" id="clearAll" class="danger" title="Remove all saved audio, VOD and auto-save history, logs, graphs, notes and kept exports (settings, channels, rules and saved searches stay)">Clear everything</button>
-    <input type="file" id="file" accept=".zip,application/zip" multiple hidden>
-  </header>
-  <div id="notDev" class="notice" hidden>This is not the dev version (it is a store install): nothing is recorded. Load the extension as a temporary add-on (Firefox) or unpacked (Chrome).</div>
-  <div id="pageError" class="notice" role="alert" hidden></div>
-  <div id="faultsOn" class="notice danger" role="alert" hidden></div>
-  <div id="notLive" class="notice info" hidden></div>
-  <div id="period" class="notice info period" hidden></div>
-  <section id="livebar" class="livebar" aria-label="Running now" hidden></section>
-  <nav id="tabs" aria-label="Sections"></nav>
-  <main id="main"></main>
-  <script src="dev.js"></script>
-</body>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>VOD Unmuter · Dev</title>
+    <link rel="icon" href="../../icons/icon-48.png" />
+    <link rel="stylesheet" href="dev.css" />
+  </head>
+  <body>
+    <header>
+      <img src="../../icons/icon-48.png" alt="" width="24" height="24" />
+      <h1>VOD Unmuter <span class="tag">dev</span></h1>
+      <select id="source" aria-label="Log shown" hidden></select>
+      <span id="meta" class="muted"></span>
+      <span id="covered" class="muted" title="The time this page is about"></span>
+      <span class="grow"></span>
+      <label id="liveLabel" title="New lines every 2 s while this page is in front"
+        ><input type="checkbox" id="live" /> Live</label
+      >
+      <button type="button" id="find" title="Go to anything (Ctrl or Cmd + K)">Find…</button>
+      <button
+        type="button"
+        id="time"
+        title="Only a period, or the log as it was at some time. You can also drag over any chart with a time axis."
+      >
+        Time…
+      </button>
+      <button type="button" id="record" title="Press, do what goes wrong, press again: an export of only that time">
+        Record
+      </button>
+      <button type="button" id="refresh">Refresh</button>
+      <button
+        type="button"
+        id="open"
+        title="An export of this page, as a ZIP. You can also drop it (or its folder) here. It stays on this computer."
+      >
+        Open an export…
+      </button>
+      <button type="button" id="export" title="Everything, as a ZIP: logs, problems, spreadsheets, a folder per VOD">
+        Export…
+      </button>
+      <button
+        type="button"
+        id="clear"
+        class="danger"
+        title="Empty the dev log and the auto-save run history (saved audio stays)"
+      >
+        Clear logs
+      </button>
+      <button
+        type="button"
+        id="clearAll"
+        class="danger"
+        title="Remove all saved audio, VOD and auto-save history, logs, graphs, notes and kept exports (settings, channels, rules and saved searches stay)"
+      >
+        Clear everything
+      </button>
+      <input type="file" id="file" accept=".zip,application/zip" multiple hidden />
+    </header>
+    <div id="notDev" class="notice" hidden>
+      This is not the dev version (it is a store install): nothing is recorded. Load the extension as a temporary add-on
+      (Firefox) or unpacked (Chrome).
+    </div>
+    <div id="pageError" class="notice" role="alert" hidden></div>
+    <div id="faultsOn" class="notice danger" role="alert" hidden></div>
+    <div id="notLive" class="notice info" hidden></div>
+    <div id="period" class="notice info period" hidden></div>
+    <section id="livebar" class="livebar" aria-label="Running now" hidden></section>
+    <nav id="tabs" aria-label="Sections"></nav>
+    <main id="main"></main>
+    <script src="dev.js"></script>
+  </body>
 </html>

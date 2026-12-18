@@ -1,6 +1,8 @@
 // Installing opens the first-run page, which explains how long Twitch keeps the sound.
 module.exports = {
-  name: 'first-run', needs: [], quick: true,
+  name: 'first-run',
+  needs: [],
+  quick: true,
   async run(t) {
     const b = await t.launch();
     await t.sleep(2000);

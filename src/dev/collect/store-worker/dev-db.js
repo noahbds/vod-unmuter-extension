@@ -49,12 +49,22 @@ function openDevDb() {
       const req = scope.indexedDB.open(DEV_DB, 3);
       req.onupgradeneeded = () => {
         const db = req.result;
-        const lines = db.objectStoreNames.contains('lines') ? req.transaction.objectStore('lines') : db.createObjectStore('lines', { autoIncrement: true });
+        const lines = db.objectStoreNames.contains('lines')
+          ? req.transaction.objectStore('lines')
+          : db.createObjectStore('lines', { autoIncrement: true });
         for (const k of ['vod', 'level']) if (!lines.indexNames.contains(k)) lines.createIndex(k, k);
-        for (const [name, keyPath] of [['stats', 'vod'], ['tools', 'id'], ['answers', 'id']]) if (!db.objectStoreNames.contains(name)) db.createObjectStore(name, { keyPath });
+        for (const [name, keyPath] of [
+          ['stats', 'vod'],
+          ['tools', 'id'],
+          ['answers', 'id'],
+        ])
+          if (!db.objectStoreNames.contains(name)) db.createObjectStore(name, { keyPath });
       };
       req.onsuccess = () => {
-        req.result.onversionchange = () => { req.result.close(); dbPromise = null; };
+        req.result.onversionchange = () => {
+          req.result.close();
+          dbPromise = null;
+        };
         resolve(req.result);
       };
       req.onerror = () => resolve(null);
@@ -68,20 +78,30 @@ function openDevDb() {
  * (null without the database).
  */
 function run(stores, mode, work) {
-  return openDevDb().then((db) => (!db ? null : new Promise((resolve, reject) => {
-    const names = [].concat(stores);
-    const tx = db.transaction(names, mode);
-    const out = {};
-    work(...names.map((n) => tx.objectStore(n)), out);
-    tx.oncomplete = () => resolve(out.value);
-    tx.onerror = () => reject(tx.error);
-    tx.onabort = () => reject(tx.error);
-  })));
+  return openDevDb().then((db) =>
+    !db
+      ? null
+      : new Promise((resolve, reject) => {
+          const names = [].concat(stores);
+          const tx = db.transaction(names, mode);
+          const out = {};
+          work(...names.map((n) => tx.objectStore(n)), out);
+          tx.oncomplete = () => resolve(out.value);
+          tx.onerror = () => reject(tx.error);
+          tx.onabort = () => reject(tx.error);
+        }),
+  );
 }
 
 /** A log line as stored: its fields as strings, cut to size. */
 function rowOf(l) {
-  const row = { t: Number(l.t) || Date.now(), where: String(l.where || ''), tab: String(l.tab || ''), level: String(l.level || 'info'), text: String(l.text || '') };
+  const row = {
+    t: Number(l.t) || Date.now(),
+    where: String(l.where || ''),
+    tab: String(l.tab || ''),
+    level: String(l.level || 'info'),
+    text: String(l.text || ''),
+  };
   for (const k of ['stage', 'vod', 'q', 'ver', 'run']) if (l[k]) row[k] = String(l[k]);
   if (l.fault) row.fault = 1;
   if (typeof l.seg === 'number') row.seg = l.seg;
@@ -111,7 +131,11 @@ export async function devLogAdd(lines) {
     r.data = data;
   }
   const byKey = new Map();
-  for (const r of rows) { const k = statKey(r); if (!byKey.has(k)) byKey.set(k, []); byKey.get(k).push(r); }
+  for (const r of rows) {
+    const k = statKey(r);
+    if (!byKey.has(k)) byKey.set(k, []);
+    byKey.get(k).push(r);
+  }
   await run(['lines', 'stats'], 'readwrite', (store, stats) => {
     for (const r of rows) store.add(r);
     const meta = stats.get(META);
@@ -119,7 +143,11 @@ export async function devLogAdd(lines) {
       if (!meta.result || meta.result.agg !== AGG) return;
       for (const [k, mine] of byKey) {
         const r = stats.get(k);
-        r.onsuccess = () => { const s = r.result || emptyStat(k); for (const l of mine) fold(s, l); stats.put(s); };
+        r.onsuccess = () => {
+          const s = r.result || emptyStat(k);
+          for (const l of mine) fold(s, l);
+          stats.put(s);
+        };
       }
     };
   });
@@ -127,11 +155,16 @@ export async function devLogAdd(lines) {
     await run('answers', 'readwrite', (answers) => {
       for (const x of texts) answers.put(x);
       const keys = answers.getAllKeys();
-      keys.onsuccess = () => { for (const k of keys.result.slice(0, -ANSWERS_KEPT)) answers.delete(k); };
+      keys.onsuccess = () => {
+        for (const k of keys.result.slice(0, -ANSWERS_KEPT)) answers.delete(k);
+      };
     });
   }
   added += lines.length;
-  if (added >= 500) { added = 0; await devLogPrune(); }
+  if (added >= 500) {
+    added = 0;
+    await devLogPrune();
+  }
   return lines.length;
 }
 
@@ -142,14 +175,21 @@ function eachChunk(store, before, each, done) {
   last.onsuccess = () => {
     if (started) return;
     started = true;
-    if (!last.result) { done(); return; }
+    if (!last.result) {
+      done();
+      return;
+    }
     let hi = last.result.key;
     const step = () => {
       const lo = Math.max(1, hi - CHUNK + 1);
       const range = IDBKeyRange.bound(lo, hi);
-      const k = store.getAllKeys(range), v = store.getAll(range);
+      const k = store.getAllKeys(range),
+        v = store.getAll(range);
       v.onsuccess = () => {
-        if (each(v.result, k.result) || lo === 1 || !v.result.length) { done(); return; }
+        if (each(v.result, k.result) || lo === 1 || !v.result.length) {
+          done();
+          return;
+        }
         hi = lo - 1;
         step();
       };
@@ -170,7 +210,9 @@ async function rebuildStats() {
     const done = () => {
       const kept = stats.get(HISTORY);
       stats.clear();
-      kept.onsuccess = () => { if (kept.result) stats.put(kept.result); };
+      kept.onsuccess = () => {
+        if (kept.result) stats.put(kept.result);
+      };
       for (const s of all.values()) stats.put(s);
       stats.put({ vod: META, agg: AGG });
     };
@@ -179,12 +221,18 @@ async function rebuildStats() {
     first.onsuccess = () => {
       if (started) return;
       started = true;
-      if (!first.result) { done(); return; }
+      if (!first.result) {
+        done();
+        return;
+      }
       let lo = first.result.key;
       const step = () => {
         const r = store.getAll(IDBKeyRange.bound(lo, lo + CHUNK - 1));
         r.onsuccess = () => {
-          if (!r.result.length) { done(); return; }
+          if (!r.result.length) {
+            done();
+            return;
+          }
           foldAll(r.result, all);
           lo += CHUNK;
           step();
@@ -196,18 +244,33 @@ async function rebuildStats() {
 }
 /** The log's statistics since `since`. */
 export async function devStats(since = 0) {
-  const read = () => run('stats', 'readonly', (stats, out) => { const r = stats.getAll(); r.onsuccess = () => { out.value = r.result; }; });
+  const read = () =>
+    run('stats', 'readonly', (stats, out) => {
+      const r = stats.getAll();
+      r.onsuccess = () => {
+        out.value = r.result;
+      };
+    });
   let list = await read();
   const meta = (list || []).find((s) => s.vod === META);
   if (list && (!meta || meta.agg !== AGG)) {
-    if (!building) building = rebuildStats().finally(() => { building = null; });
+    if (!building)
+      building = rebuildStats().finally(() => {
+        building = null;
+      });
     await building;
     list = await read();
   }
   return (list || []).filter((s) => s.vod !== META && s.vod !== HISTORY && s.last >= since);
 }
 /** The log's history of statistics. */
-export const devHistory = () => run('stats', 'readonly', (stats, out) => { const r = stats.get(HISTORY); r.onsuccess = () => { out.value = (r.result && r.result.days) || {}; }; });
+export const devHistory = () =>
+  run('stats', 'readonly', (stats, out) => {
+    const r = stats.get(HISTORY);
+    r.onsuccess = () => {
+      out.value = (r.result && r.result.days) || {};
+    };
+  });
 
 /** Drops the log lines, statistics and tool runs older than DEV_KEEP_DAYS. */
 export async function devLogPrune(now = Date.now()) {
@@ -220,7 +283,10 @@ export async function devLogPrune(now = Date.now()) {
       const cur = store.openCursor();
       cur.onsuccess = () => {
         const c = cur.result;
-        if (!c || (extra <= 0 && c.value.t >= cutoff)) { out.value = dropped; return; }
+        if (!c || (extra <= 0 && c.value.t >= cutoff)) {
+          out.value = dropped;
+          return;
+        }
         c.delete();
         extra--;
         dropped++;
@@ -233,11 +299,16 @@ export async function devLogPrune(now = Date.now()) {
       if (!old.length) return;
       const history = s.result.find((x) => x.vod === HISTORY) || { vod: HISTORY, days: {} };
       const sleeps = s.result.flatMap((x) => x.sleeps || []).reduce(addSleep, []);
-      for (const x of withoutSleep(old, sleeps)) { addDays(history.days, x.days); stats.delete(x.vod); }
+      for (const x of withoutSleep(old, sleeps)) {
+        addDays(history.days, x.days);
+        stats.delete(x.vod);
+      }
       stats.put(history);
     };
     const t = tools.getAll();
-    t.onsuccess = () => { for (const x of t.result.sort((a, b) => b.at - a.at).slice(TOOLS_KEPT)) tools.delete(x.id); };
+    t.onsuccess = () => {
+      for (const x of t.result.sort((a, b) => b.at - a.at).slice(TOOLS_KEPT)) tools.delete(x.id);
+    };
   });
 }
 
@@ -263,34 +334,53 @@ export function devLogRead(limit = 5000, since = 0) {
 export async function devLogQuery(f = {}) {
   const limit = Math.min(Number(f.limit) || 5000, DEV_KEEP_LINES);
   const match = matcher(f);
-  const before = Number(f.beforeId) || 0, after = Number(f.afterId) || 0;
+  const before = Number(f.beforeId) || 0,
+    after = Number(f.afterId) || 0;
   if (before === 1) return [];
-  const give = (id, l) => { const v = Object.assign({ id }, l); if (f.data === false) delete v.data; return v; };
+  const give = (id, l) => {
+    const v = Object.assign({ id }, l);
+    if (f.data === false) delete v.data;
+    return v;
+  };
   const keep = (id, l) => (!before || id < before) && id > after && match(l);
   const indexed = f.vodExact ? ['vod', [f.vodExact]] : f.traces === false ? ['level', LOG_LEVELS] : null;
-  return (await run('lines', 'readonly', (store, out) => {
-    const found = [];
-    if (indexed) {
-      const ix = store.index(indexed[0]);
-      for (const key of indexed[1]) {
-        const k = ix.getAllKeys(key), v = ix.getAll(key);
-        v.onsuccess = () => {
-          v.result.forEach((l, i) => { if (keep(k.result[i], l)) found.push(give(k.result[i], l)); });
+  return (
+    (await run('lines', 'readonly', (store, out) => {
+      const found = [];
+      if (indexed) {
+        const ix = store.index(indexed[0]);
+        for (const key of indexed[1]) {
+          const k = ix.getAllKeys(key),
+            v = ix.getAll(key);
+          v.onsuccess = () => {
+            v.result.forEach((l, i) => {
+              if (keep(k.result[i], l)) found.push(give(k.result[i], l));
+            });
+            out.value = found;
+          };
+        }
+        return;
+      }
+      out.value = found;
+      eachChunk(
+        store,
+        before,
+        (rows, keys) => {
+          for (let i = rows.length - 1; i >= 0; i--) {
+            if (found.length >= limit || keys[i] <= after) return true;
+            if (f.since && rows[i].t < f.since - 6e4) return true;
+            if (keep(keys[i], rows[i])) found.push(give(keys[i], rows[i]));
+          }
+          return found.length >= limit;
+        },
+        () => {
           out.value = found;
-        };
-      }
-      return;
-    }
-    out.value = found;
-    eachChunk(store, before, (rows, keys) => {
-      for (let i = rows.length - 1; i >= 0; i--) {
-        if (found.length >= limit || keys[i] <= after) return true;
-        if (f.since && rows[i].t < f.since - 6e4) return true;
-        if (keep(keys[i], rows[i])) found.push(give(keys[i], rows[i]));
-      }
-      return found.length >= limit;
-    }, () => { out.value = found; });
-  }) || []).sort((a, b) => a.id - b.id).slice(-limit);
+        },
+      );
+    })) || []
+  )
+    .sort((a, b) => a.id - b.id)
+    .slice(-limit);
 }
 
 /**
@@ -299,27 +389,52 @@ export async function devLogQuery(f = {}) {
  */
 export async function devRequestCounts(since = 0) {
   const out = {};
-  for (const s of await devStats(since)) if (Object.keys(s.kinds).length) out[s.vod] = { first: s.reqFirst, last: s.reqLast, kinds: s.kinds, bytes: s.bytes, handed: s.handed };
+  for (const s of await devStats(since))
+    if (Object.keys(s.kinds).length)
+      out[s.vod] = { first: s.reqFirst, last: s.reqLast, kinds: s.kinds, bytes: s.bytes, handed: s.handed };
   return out;
 }
 
 /** What the Dev page's tools are doing or found: { id, at, tool, … }. */
-export const devToolPut = (rec) => run('tools', 'readwrite', (tools) => { tools.put(rec); }).then(() => true);
+export const devToolPut = (rec) =>
+  run('tools', 'readwrite', (tools) => {
+    tools.put(rec);
+  }).then(() => true);
 /** A tool run, or null. */
-export const devToolGet = (id) => run('tools', 'readonly', (tools, out) => { const r = tools.get(id); r.onsuccess = () => { out.value = r.result || null; }; });
+export const devToolGet = (id) =>
+  run('tools', 'readonly', (tools, out) => {
+    const r = tools.get(id);
+    r.onsuccess = () => {
+      out.value = r.result || null;
+    };
+  });
 /** Every tool run. */
-export const devToolList = async () => ((await run('tools', 'readonly', (tools, out) => { const r = tools.getAll(); r.onsuccess = () => { out.value = r.result; }; })) || []).sort((a, b) => a.at - b.at);
+export const devToolList = async () =>
+  (
+    (await run('tools', 'readonly', (tools, out) => {
+      const r = tools.getAll();
+      r.onsuccess = () => {
+        out.value = r.result;
+      };
+    })) || []
+  ).sort((a, b) => a.at - b.at);
 
 /** How much the log holds (its size from a sample of the newest lines). */
 export function devLogSize() {
   return run('lines', 'readonly', (store, out) => {
     const n = store.count();
-    let sample = 0, bytes = 0;
-    n.onsuccess = () => { out.value = { lines: n.result, bytes: 0 }; };
+    let sample = 0,
+      bytes = 0;
+    n.onsuccess = () => {
+      out.value = { lines: n.result, bytes: 0 };
+    };
     const cur = store.openCursor(null, 'prev');
     cur.onsuccess = () => {
       const c = cur.result;
-      if (!c || sample >= 400) { out.value = { lines: n.result, bytes: sample ? Math.round((bytes / sample) * n.result) : 0 }; return; }
+      if (!c || sample >= 400) {
+        out.value = { lines: n.result, bytes: sample ? Math.round((bytes / sample) * n.result) : 0 };
+        return;
+      }
       sample++;
       bytes += JSON.stringify(c.value).length;
       c.continue();
@@ -328,12 +443,28 @@ export function devLogSize() {
 }
 
 /** The text of answers: { id: text } (those no longer kept are left out). */
-export const devAnswers = (ids) => run('answers', 'readonly', (answers, out) => {
-  out.value = {};
-  for (const id of ids) { const r = answers.get(String(id)); r.onsuccess = () => { if (r.result) out.value[id] = r.result.text; }; }
-});
+export const devAnswers = (ids) =>
+  run('answers', 'readonly', (answers, out) => {
+    out.value = {};
+    for (const id of ids) {
+      const r = answers.get(String(id));
+      r.onsuccess = () => {
+        if (r.result) out.value[id] = r.result.text;
+      };
+    }
+  });
 
 /** Clears the log, its statistics, the tool runs and the kept answers. */
-export const devLogClear = () => run(['lines', 'stats', 'tools', 'answers'], 'readwrite', (store, stats, tools, answers) => { store.clear(); stats.clear(); tools.clear(); answers.clear(); stats.put({ vod: META, agg: AGG }); }).then(() => true);
+export const devLogClear = () =>
+  run(['lines', 'stats', 'tools', 'answers'], 'readwrite', (store, stats, tools, answers) => {
+    store.clear();
+    stats.clear();
+    tools.clear();
+    answers.clear();
+    stats.put({ vod: META, agg: AGG });
+  }).then(() => true);
 /** Deletes tool runs. */
-export const devToolDelete = (ids) => run('tools', 'readwrite', (tools) => { for (const id of ids) tools.delete(id); });
+export const devToolDelete = (ids) =>
+  run('tools', 'readwrite', (tools) => {
+    for (const id of ids) tools.delete(id);
+  });

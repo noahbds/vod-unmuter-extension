@@ -22,7 +22,15 @@ export function stallsIn(places, told, now) {
     const n = told.has(x) ? told.get(x) : waiting ? WAIT_FROM : 0;
     if (n >= STALL_MS.length || now - x.at < STALL_MS[n]) continue;
     told.set(x, n + 1);
-    out.push({ lane: String(lane), vod: x.vod, num: typeof x.num === 'number' ? x.num : null, step: x.step, ms: now - x.at, waiting, fault: !!x.fault });
+    out.push({
+      lane: String(lane),
+      vod: x.vod,
+      num: typeof x.num === 'number' ? x.num : null,
+      step: x.step,
+      ms: now - x.at,
+      waiting,
+      fault: !!x.fault,
+    });
   }
   return out;
 }

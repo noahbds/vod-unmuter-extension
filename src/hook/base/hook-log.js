@@ -21,14 +21,21 @@ const LOG_KEEP = 150;
 /** The last LOG_KEEP lines: { t, where, level, text }. */
 export const logLines = [];
 /** `text` with each URL cut to its last path parts, without its query (no tokens). */
-export const shortUrl = (text) => String(text).replace(/https?:\/\/[^\s"']+/g, (u) => {
-  const path = u.split(/[?#]/)[0].split('/').filter(Boolean);
-  return path.length > 3 ? '…/' + path.slice(-3).join('/') : path.slice(1).join('/') || u.split('?')[0];
-});
+export const shortUrl = (text) =>
+  String(text).replace(/https?:\/\/[^\s"']+/g, (u) => {
+    const path = u.split(/[?#]/)[0].split('/').filter(Boolean);
+    return path.length > 3 ? '…/' + path.slice(-3).join('/') : path.slice(1).join('/') || u.split('?')[0];
+  });
 /** An object or error given to log(), as text for the kept line. */
 export const describeArg = (a) => {
   if (a instanceof Error || (a && a.name && a.message)) return `${a.name}: ${a.message}`;
-  if (a && typeof a === 'object') { try { return JSON.stringify(a); } catch (e) { return String(a); } }
+  if (a && typeof a === 'object') {
+    try {
+      return JSON.stringify(a);
+    } catch (e) {
+      return String(a);
+    }
+  }
   return String(a);
 };
 
@@ -43,7 +50,9 @@ function rememberLine(where, level, text) {
  * debug ones included even with "Debug logging" off (they are not shown
  * in the console then).
  */
-const toDevLog = (where, level, text) => { if (devSink.add) devSink.add({ t: Date.now(), where, level, text }); };
+const toDevLog = (where, level, text) => {
+  if (devSink.add) devSink.add({ t: Date.now(), where, level, text });
+};
 /** Whether the dev version's log wants lines now. */
 const devWanted = () => !!(devSink.add && devSink.wanted && devSink.wanted());
 
@@ -56,9 +65,16 @@ export function log(level, ...args) {
   toDevLog(where, level, text);
   if (!shown) return;
   rememberLine(where, level, text);
-  const words = shortUrl(args.filter((a) => typeof a !== 'object' || a === null).map(String).join(' '));
+  const words = shortUrl(
+    args
+      .filter((a) => typeof a !== 'object' || a === null)
+      .map(String)
+      .join(' '),
+  );
   const objects = args.filter((a) => a && typeof a === 'object');
-  try { consoleFor(level)(...styled(where, words, level), ...objects); } catch (e) {}
+  try {
+    consoleFor(level)(...styled(where, words, level), ...objects);
+  } catch (e) {}
 }
 
 /**
@@ -71,7 +87,8 @@ export function logGroup(level, title, lines, where = WHERE) {
   const text = shortUrl(title);
   rememberLine(where, level, text);
   for (const l of lines) rememberLine(where, 'debug', '  ' + shortUrl(l));
-  if (devWanted()) toDevLog(where, level, lines.length ? text + '\n' + lines.map((l) => '  ' + shortUrl(l)).join('\n') : text);
+  if (devWanted())
+    toDevLog(where, level, lines.length ? text + '\n' + lines.map((l) => '  ' + shortUrl(l)).join('\n') : text);
   try {
     if (!lines.length || typeof console.groupCollapsed !== 'function') {
       consoleFor(level)(...styled(where, text, level));
@@ -90,7 +107,8 @@ const TOKEN_RE = /^https?:\/\//;
 /** `v` made safe and small for a trace: URL queries cut, long text and deep objects shortened. */
 export function scrub(v, depth = 0) {
   if (v == null || typeof v === 'number' || typeof v === 'boolean') return v;
-  if (typeof v === 'string') return TOKEN_RE.test(v) ? v.split(/[?#]/)[0] : v.length > 2000 ? v.slice(0, 2000) + '…' : v;
+  if (typeof v === 'string')
+    return TOKEN_RE.test(v) ? v.split(/[?#]/)[0] : v.length > 2000 ? v.slice(0, 2000) + '…' : v;
   if (typeof v === 'bigint') return Number(v);
   if (v instanceof Error || (v.name && v.message && typeof v.message === 'string')) return `${v.name}: ${v.message}`;
   if (ArrayBuffer.isView(v) || v instanceof ArrayBuffer) return { bytes: v.byteLength };
@@ -104,7 +122,8 @@ export function scrub(v, depth = 0) {
   }
   if (typeof v === 'object') {
     const out = {};
-    for (const [k, x] of Object.entries(v)) if (x !== undefined && typeof x !== 'function' && k !== 'job') out[k] = scrub(x, depth + 1);
+    for (const [k, x] of Object.entries(v))
+      if (x !== undefined && typeof x !== 'function' && k !== 'job') out[k] = scrub(x, depth + 1);
     return out;
   }
   return String(v);
@@ -126,14 +145,20 @@ export function trace(stage, about, text, data, where = WHERE) {
   if (!devWanted()) return;
   const line = { t: Date.now(), where, level: 'trace', stage, text: shortUrl(text) };
   const job = about && (about.job || (about.vodKey ? about : null));
-  if (job) { line.vod = job.vodKey; line.q = job.dir; if (job.run && typeof job.run !== 'object') line.run = String(job.run); }
+  if (job) {
+    line.vod = job.vodKey;
+    line.q = job.dir;
+    if (job.run && typeof job.run !== 'object') line.run = String(job.run);
+  }
   if (about && typeof about.num === 'number') line.seg = about.num;
   if (data !== undefined) {
     let d = scrub(data);
     try {
       const json = JSON.stringify(d);
       if (json.length > TRACE_MAX_JSON) d = { truncated: true, json: json.slice(0, TRACE_MAX_JSON) };
-    } catch (e) { d = { unserializable: String(e) }; }
+    } catch (e) {
+      d = { unserializable: String(e) };
+    }
     line.data = d;
   }
   devSink.add(line);

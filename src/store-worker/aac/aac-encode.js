@@ -20,12 +20,14 @@ import { unlessStuck } from './codec-watchdog.js';
 const delays = new Map();
 
 /** Which encoder makes AAC here, for the logs. */
-export const encoderName = async (kbps) => ((await pickAacConfig(48000, 2, kbps)) ? 'WebCodecs AudioEncoder' : wasmAvailable() ? 'FFmpeg (WebAssembly)' : 'none');
+export const encoderName = async (kbps) =>
+  (await pickAacConfig(48000, 2, kbps)) ? 'WebCodecs AudioEncoder' : wasmAvailable() ? 'FFmpeg (WebAssembly)' : 'none';
 
 /** Decodes AAC frames to PCM channels with WebCodecs (a decoder already closed is fine). */
 export async function decodeFrames(frames, info) {
   const out = Array.from({ length: info.channels }, () => []);
-  let failed = null, heard = 0;
+  let failed = null,
+    heard = 0;
   const dec = new scope.AudioDecoder({
     output: (a) => {
       heard++;
@@ -36,18 +38,35 @@ export async function decodeFrames(frames, info) {
       }
       a.close();
     },
-    error: (e) => { failed = e; },
+    error: (e) => {
+      failed = e;
+    },
   });
   dec.configure({ codec: 'mp4a.40.2', sampleRate: info.sampleRate, numberOfChannels: info.channels });
-  frames.forEach((f, i) => dec.decode(new scope.EncodedAudioChunk({
-    type: 'key', timestamp: Math.round((i * 1024 * 1e6) / info.sampleRate), data: f,
-  })));
-  try { await unlessStuck(dec.flush(), 'the audio decoder', () => heard); } finally { try { dec.close(); } catch (e) {} }
+  frames.forEach((f, i) =>
+    dec.decode(
+      new scope.EncodedAudioChunk({
+        type: 'key',
+        timestamp: Math.round((i * 1024 * 1e6) / info.sampleRate),
+        data: f,
+      }),
+    ),
+  );
+  try {
+    await unlessStuck(dec.flush(), 'the audio decoder', () => heard);
+  } finally {
+    try {
+      dec.close();
+    } catch (e) {}
+  }
   if (failed) throw failed;
   return out.map((parts) => {
     const ch = new Float32Array(parts.reduce((n, b) => n + b.length, 0));
     let w = 0;
-    for (const b of parts) { ch.set(b, w); w += b.length; }
+    for (const b of parts) {
+      ch.set(b, w);
+      w += b.length;
+    }
     return ch;
   });
 }
@@ -72,19 +91,30 @@ async function encodePcm(chans, info, kbps) {
       const frame = picked.raw && !hasAdts ? wrapAdts(b, info.sampleRate, info.channels) : b;
       if (frame) frames.push(frame);
     },
-    error: (e) => { failed = e; },
+    error: (e) => {
+      failed = e;
+    },
   });
   enc.configure(picked.cfg);
   const n = chans[0].length;
   const planar = new Float32Array(n * info.channels);
   chans.forEach((c, i) => planar.set(c, i * n));
-  const data = new scope.AudioData({ format: 'f32-planar', sampleRate: info.sampleRate, numberOfFrames: n, numberOfChannels: info.channels, timestamp: 0, data: planar });
+  const data = new scope.AudioData({
+    format: 'f32-planar',
+    sampleRate: info.sampleRate,
+    numberOfFrames: n,
+    numberOfChannels: info.channels,
+    timestamp: 0,
+    data: planar,
+  });
   try {
     enc.encode(data);
     await unlessStuck(enc.flush(), 'the AAC encoder', () => frames.length);
   } finally {
     data.close();
-    try { enc.close(); } catch (e) {}
+    try {
+      enc.close();
+    } catch (e) {}
   }
   if (failed) throw failed;
   return frames;
@@ -102,7 +132,8 @@ async function encodePcm(chans, info, kbps) {
 export async function encoderDelay(info, kbps) {
   const key = info.sampleRate + '|' + info.channels + '|' + kbps;
   if (delays.has(key)) return delays.get(key);
-  let delay = null, picked = null;
+  let delay = null,
+    picked = null;
   try {
     picked = await pickAacConfig(info.sampleRate, info.channels, kbps);
     const dcfg = { codec: 'mp4a.40.2', sampleRate: info.sampleRate, numberOfChannels: info.channels };
@@ -116,17 +147,33 @@ export async function encoderDelay(info, kbps) {
         noise[i] = y;
       }
       const out = (await decodeFrames(await encodePcm(Array(info.channels).fill(noise), info, kbps), info))[0];
-      let best = -1, bestLag = 0;
-      const from = 8192, to = Math.min(from + 16384, noise.length - 8192);
+      let best = -1,
+        bestLag = 0;
+      const from = 8192,
+        to = Math.min(from + 16384, noise.length - 8192);
       for (let lag = 0; lag < 6144; lag++) {
-        let c = 0, a = 0, b = 0;
-        for (let i = from; i < to; i += 2) { const x = noise[i], y = out[i + lag] || 0; c += x * y; a += x * x; b += y * y; }
+        let c = 0,
+          a = 0,
+          b = 0;
+        for (let i = from; i < to; i += 2) {
+          const x = noise[i],
+            y = out[i + lag] || 0;
+          c += x * y;
+          a += x * x;
+          b += y * y;
+        }
         const r = c / Math.sqrt(a * b || 1);
-        if (r > best) { best = r; bestLag = lag; }
+        if (r > best) {
+          best = r;
+          bestLag = lag;
+        }
       }
       if (best > 0.8) delay = bestLag;
     }
-  } catch (e) { if (e && e.stuck) throw e; delay = null; }
+  } catch (e) {
+    if (e && e.stuck) throw e;
+    delay = null;
+  }
   if (delay !== null || picked || !wasmAvailable()) delays.set(key, delay);
   return delay;
 }
@@ -139,15 +186,25 @@ const CLAMP = 16;
  * what was found: { samples, bad, clamped, peak }.
  */
 export function cleanPcm(chans) {
-  let bad = 0, clamped = 0, peak = 0, samples = 0;
+  let bad = 0,
+    clamped = 0,
+    peak = 0,
+    samples = 0;
   for (const ch of chans) {
     samples += ch.length;
     for (let i = 0; i < ch.length; i++) {
       const v = ch[i];
-      if (v !== v || v === Infinity || v === -Infinity) { ch[i] = 0; bad++; continue; }
+      if (v !== v || v === Infinity || v === -Infinity) {
+        ch[i] = 0;
+        bad++;
+        continue;
+      }
       const a = v < 0 ? -v : v;
       if (a > peak) peak = a;
-      if (a > CLAMP) { ch[i] = v < 0 ? -1 : 1; clamped++; }
+      if (a > CLAMP) {
+        ch[i] = v < 0 ? -1 : 1;
+        clamped++;
+      }
     }
   }
   return { samples, bad, clamped, peak: Math.round(peak * 1000) / 1000 };
@@ -185,7 +242,9 @@ export async function reencode(prevTail, cur, info, kbps, delay, frameCount, nex
   });
   const seen = cleanPcm(input);
   let frames;
-  try { frames = await encodePcm(input, info, kbps); } catch (e) {
+  try {
+    frames = await encodePcm(input, info, kbps);
+  } catch (e) {
     if (e && typeof e === 'object') e.input = seen;
     throw e;
   }

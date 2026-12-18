@@ -13,7 +13,9 @@ import { readMp4Init } from './mp4-read.js';
 export function mp4AudioToAdts(audio) {
   if (!audio || !audio.config || audio.config.length !== 4) return null;
   const asc = parseInt(audio.config, 16);
-  const objectType = asc >> 11, rate = (asc >> 7) & 0xf, channels = (asc >> 3) & 0xf;
+  const objectType = asc >> 11,
+    rate = (asc >> 7) & 0xf,
+    channels = (asc >> 3) & 0xf;
   const sampleRate = ADTS_RATES[rate];
   if (!sampleRate || objectType < 1 || objectType > 4 || channels < 1 || channels > 7) return null;
   return audio.samples.map((s) => wrapAdts(s.bytes, sampleRate, channels, objectType));
@@ -21,7 +23,9 @@ export function mp4AudioToAdts(audio) {
 
 /** The AAC settings of an ADTS frame, written like an MP4 init file's ("1190"). */
 export function adtsConfig(frame) {
-  const objectType = (frame[2] >> 6) + 1, rate = (frame[2] >> 2) & 0xf, channels = ((frame[2] & 1) << 2) | (frame[3] >> 6);
+  const objectType = (frame[2] >> 6) + 1,
+    rate = (frame[2] >> 2) & 0xf,
+    channels = ((frame[2] & 1) << 2) | (frame[3] >> 6);
   return ((objectType << 11) | (rate << 7) | (channels << 3)).toString(16).padStart(4, '0');
 }
 
@@ -38,8 +42,14 @@ export function adtsToMp4Audio(frames, pts90k, initBytes) {
   const per = (1024 * ts) / adtsInfo(frames[0]).sampleRate;
   const start = Math.round((pts90k * ts) / 90000);
   const samples = frames.map((f, i) => {
-    const head = (f[1] & 1) ? 7 : 9;
-    return { time: start + Math.round(i * per), duration: Math.round((i + 1) * per) - Math.round(i * per), flags: null, cto: 0, bytes: f.subarray(head) };
+    const head = f[1] & 1 ? 7 : 9;
+    return {
+      time: start + Math.round(i * per),
+      duration: Math.round((i + 1) * per) - Math.round(i * per),
+      flags: null,
+      cto: 0,
+      bytes: f.subarray(head),
+    };
   });
   return { timescale: ts, config: init.audio.config, start, samples };
 }

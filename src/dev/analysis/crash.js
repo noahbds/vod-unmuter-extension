@@ -11,9 +11,17 @@ const NETWORK = /failed to fetch|networkerror|load failed|aborted|AbortError/i;
  * file, line, stack } or null when it isn't worth noting.
  */
 export function crashOf(error, ev) {
-  const message = error && error.message ? `${error.name || 'Error'}: ${error.message}` : String((ev && ev.message) || error || 'unknown error');
+  const message =
+    error && error.message
+      ? `${error.name || 'Error'}: ${error.message}`
+      : String((ev && ev.message) || error || 'unknown error');
   if (NETWORK.test(message) || (error && error.name === 'AbortError')) return null;
   const stack = String((error && error.stack) || '');
   const m = /((?:blob:|https?:|(?:chrome|moz|safari-web)-extension:)[^\s()]+?):(\d+):(\d+)/.exec(stack);
-  return { message: message.slice(0, 400), file: m ? m[1] : (ev && ev.filename) || '', line: m ? +m[2] : (ev && ev.lineno) || 0, stack: stack.slice(0, 3000) };
+  return {
+    message: message.slice(0, 400),
+    file: m ? m[1] : (ev && ev.filename) || '',
+    line: m ? +m[2] : (ev && ev.lineno) || 0,
+    stack: stack.slice(0, 3000),
+  };
 }

@@ -23,7 +23,14 @@ test('scanTs reads the PTS after an adaptation field (afc = 3)', () => {
   const es = new Uint8Array([...adtsFrame(400), ...adtsFrame(400)]);
   const audio = pesPackets(0x101, 777000, es, 0, { firstAdaptation: 7 });
   assert.equal((audio[0][3] >> 4) & 3, 3);
-  const bytes = join([pat(0x1000), pmt(0x1000, [{ type: 0x1b, pid: 0x100 }, { type: 0x0f, pid: 0x101 }]), ...audio]);
+  const bytes = join([
+    pat(0x1000),
+    pmt(0x1000, [
+      { type: 0x1b, pid: 0x100 },
+      { type: 0x0f, pid: 0x101 },
+    ]),
+    ...audio,
+  ]);
   assert.equal(scanTs(bytes).pts, 777000);
 });
 
@@ -46,7 +53,12 @@ test('scanTs: a broken adaptation field length does not throw (behaviour locked,
   b[o + 4] = 250; // longer than the packet
   assert.doesNotThrow(() => scanTs(b));
   // Also guard truncated PES headers near packet boundary so they never read into the next packet.
-  const lone = join([pat(0x1000), pmt(0x1000, [{ type: 0x0f, pid: 0x101 }]), pesPackets(0x101, 900000, adtsFrame(40))[0], pat(0x1000)]);
+  const lone = join([
+    pat(0x1000),
+    pmt(0x1000, [{ type: 0x0f, pid: 0x101 }]),
+    pesPackets(0x101, 900000, adtsFrame(40))[0],
+    pat(0x1000),
+  ]);
   lone[PKT * 2 + 3] = 0x30;
   lone[PKT * 2 + 4] = 176; // leaves only 7 bytes (< 14 needed for PES PTS)
   assert.equal(scanTs(lone).pts, -1);
@@ -69,7 +81,11 @@ test('spliceAudio swaps the audio and keeps everything else byte for byte', () =
   const pkts = packetsOf(out);
   const others = pkts.filter((p, i) => pidOf(out, i * PKT) !== 0x101);
   const kept = packetsOf(target.bytes).filter((p, i) => pidOf(target.bytes, i * PKT) !== 0x101);
-  assert.deepEqual(others.map((p) => [...p]), kept.map((p) => [...p]), 'PAT, PMT and video unchanged, same order');
+  assert.deepEqual(
+    others.map((p) => [...p]),
+    kept.map((p) => [...p]),
+    'PAT, PMT and video unchanged, same order',
+  );
   // Audio: the donor's bytes, renumbered to the target's PID and continuity counters.
   const audio = pkts.filter((p, i) => pidOf(out, i * PKT) === 0x101);
   assert.equal(audio.length, donor.audioPackets.length);
@@ -93,14 +109,21 @@ test('spliceAudio works when the donor has more or fewer audio packets', () => {
     const out = spliceAudio(target.bytes, extractAudio(donor.bytes));
     const audio = packetsOf(out).filter((p, i) => pidOf(out, i * PKT) === 0x101);
     assert.equal(audio.length, donor.audioPackets.length, `${frames} frames`);
-    assert.equal(out.length, (target.bytes.length / PKT - target.audioPackets.length + donor.audioPackets.length) * PKT);
+    assert.equal(
+      out.length,
+      (target.bytes.length / PKT - target.audioPackets.length + donor.audioPackets.length) * PKT,
+    );
   }
 });
 
 test('spliceAudio refuses audio that does not fit', () => {
   const target = segment({ pts: 900000 });
   assert.equal(spliceAudio(target.bytes, extractAudio(segment({ audioType: 0x11 }).bytes)), null, 'other audio type');
-  assert.equal(spliceAudio(target.bytes, extractAudio(segment({ pts: 900000 + 9001 }).bytes)), null, 'more than 0.1 s apart');
+  assert.equal(
+    spliceAudio(target.bytes, extractAudio(segment({ pts: 900000 + 9001 }).bytes)),
+    null,
+    'more than 0.1 s apart',
+  );
   assert.ok(spliceAudio(target.bytes, extractAudio(segment({ pts: 900000 - 9000 }).bytes)), '0.1 s apart is fine');
   assert.equal(spliceAudio(target.bytes, null), null);
   assert.equal(spliceAudio(target.bytes, { type: 0x0f, pts: 900000, packets: new Uint8Array(0) }), null, 'no packets');
@@ -108,7 +131,14 @@ test('spliceAudio refuses audio that does not fit', () => {
 });
 
 test('spliceAudio puts audio into a segment that had none of its packets left', () => {
-  const t = join([pat(0x1000), pmt(0x1000, [{ type: 0x1b, pid: 0x100 }, { type: 0x0f, pid: 0x101 }]), ...videoPackets(0x100, 5)]);
+  const t = join([
+    pat(0x1000),
+    pmt(0x1000, [
+      { type: 0x1b, pid: 0x100 },
+      { type: 0x0f, pid: 0x101 },
+    ]),
+    ...videoPackets(0x100, 5),
+  ]);
   const donor = segment();
   const out = spliceAudio(t, extractAudio(donor.bytes));
   assert.equal(packetsOf(out).filter((p, i) => pidOf(out, i * PKT) === 0x101).length, donor.audioPackets.length);

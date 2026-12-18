@@ -38,7 +38,7 @@ test('vodInfo reads the channel and stream time from a VOD folder name', () => {
   assert.deepEqual(vodInfo('justahash'), { channel: '', streamedAt: null });
 });
 
-test('putRecord keeps each VOD\'s segment count and bytes right', async () => {
+test("putRecord keeps each VOD's segment count and bytes right", async () => {
   await reset();
   await seed();
   const a = await info(VOD_A);
@@ -59,7 +59,7 @@ test('putRecord keeps each VOD\'s segment count and bytes right', async () => {
   const c = await info(VOD_A);
   assert.equal(c.segments, 2);
   assert.equal(c.bytes, b.bytes - recBytes(records.deflate));
-  assert.deepEqual([...await saved.loadSavedNums(VOD_A)].sort(), [10, 12]);
+  assert.deepEqual([...(await saved.loadSavedNums(VOD_A))].sort(), [10, 12]);
 });
 
 test('a VOD with no part left only remembers a position: hidden from the list', async () => {
@@ -74,12 +74,27 @@ test('a VOD with no part left only remembers a position: hidden from the list', 
 
 test('recordToAudio reads all three formats', async () => {
   assert.equal(await saved.recordToAudio(records.adts), null, 'no ADTS frame in it');
-  assert.equal(await saved.recordToAudio({ type: 0x0f, pts: 5, packets: bytes(188, 0) }), null, '1.x\'s uncompressed format: not read anymore');
+  assert.equal(
+    await saved.recordToAudio({ type: 0x0f, pts: 5, packets: bytes(188, 0) }),
+    null,
+    "1.x's uncompressed format: not read anymore",
+  );
   const raw = await saved.recordToAudio({ fmt: 'deflate', type: 0x0f, pts: 5, data: bytes(10, 0), packed: false });
   assert.deepEqual(raw.packets, bytes(10, 0));
-  const packed = new Uint8Array(await new Response(new Blob([bytes(564, 7)]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer());
-  assert.deepEqual((await saved.recordToAudio({ fmt: 'deflate', type: 0x0f, pts: 5, data: packed, packed: true })).packets, bytes(564, 7));
-  assert.equal(await saved.recordToAudio({ fmt: 'aac', type: 0x0f, pts: 5, data: bytes(20, 0) }), null, 'no ADTS frame in it');
+  const packed = new Uint8Array(
+    await new Response(
+      new Blob([bytes(564, 7)]).stream().pipeThrough(new CompressionStream('deflate-raw')),
+    ).arrayBuffer(),
+  );
+  assert.deepEqual(
+    (await saved.recordToAudio({ fmt: 'deflate', type: 0x0f, pts: 5, data: packed, packed: true })).packets,
+    bytes(564, 7),
+  );
+  assert.equal(
+    await saved.recordToAudio({ fmt: 'aac', type: 0x0f, pts: 5, data: bytes(20, 0) }),
+    null,
+    'no ADTS frame in it',
+  );
   assert.equal(await saved.recordToAudio(null), null);
 });
 
@@ -91,12 +106,16 @@ test('expireSaved deletes old saves, except pinned ones', async () => {
   await saved.expireSaved(0);
   assert.equal((await saved.listSaved()).length, 2, '0 = keep forever');
   await saved.expireSaved(5);
-  assert.deepEqual((await saved.listSaved()).map((v) => v.vod), [VOD_B]);
+  assert.deepEqual(
+    (await saved.listSaved()).map((v) => v.vod),
+    [VOD_B],
+  );
 });
 
 test('export: a VOD of more than one batch comes back whole', async () => {
   await reset();
-  for (let n = 1; n <= 95; n++) await saved.putRecord(VOD_A, n, { ...records.aac, data: bytes(50 + n, n), lead: bytes(5, n) }, false);
+  for (let n = 1; n <= 95; n++)
+    await saved.putRecord(VOD_A, n, { ...records.aac, data: bytes(50 + n, n), lead: bytes(5, n) }, false);
   const out = await backup.exportSaved([VOD_A]);
   assert.equal(out.segments, 95);
   await reset();
@@ -137,10 +156,16 @@ test('export -> import gives back the same records and totals', async () => {
   await reset();
   posted.length = 0;
   let progress = null;
-  const r = await backup.importSaved(asFile(out.blob), (done, total) => { progress = [done, total]; });
+  const r = await backup.importSaved(asFile(out.blob), (done, total) => {
+    progress = [done, total];
+  });
   assert.deepEqual(r, { vods: 2, added: 4, skipped: 0, bytes: out.bytes, vodKeys: [VOD_A, VOD_B].sort() });
   assert.deepEqual(progress, [4, 4]);
-  for (const [num, rec] of [[10, records.adts], [11, records.deflate], [12, records.aac]]) {
+  for (const [num, rec] of [
+    [10, records.adts],
+    [11, records.deflate],
+    [12, records.aac],
+  ]) {
     assert.deepEqual(await saved.loadRecord(VOD_A, num), rec, `segment ${num}`);
   }
   const after = await saved.listSaved();
@@ -176,16 +201,33 @@ test('import refuses files that are not backups, and skips bad entries', async (
   };
   await assert.rejects(backup.readBackupHeader(make({ format: 2, vods: [], audio: [] })), /newer version/);
   await assert.rejects(backup.readBackupHeader(make({ format: 1, vods: [] })), /newer version/);
-  await assert.rejects(backup.importSaved(make({ format: 1, vods: [], audio: [{ key: VOD_A + '|1', rec: { data: { $bin: [0, 100] } } }] }, new Uint8Array(10))), /incomplete/);
+  await assert.rejects(
+    backup.importSaved(
+      make(
+        { format: 1, vods: [], audio: [{ key: VOD_A + '|1', rec: { data: { $bin: [0, 100] } } }] },
+        new Uint8Array(10),
+      ),
+    ),
+    /incomplete/,
+  );
 
   await reset();
-  const r = await backup.importSaved(make({ format: 1, vods: [], audio: [
-    { key: 'bad key|1', rec: { data: { $bin: [0, 4] } } },
-    { key: VOD_A + '|1', rec: { type: 15 } }, // no audio bytes
-    { key: VOD_A + '|2', rec: null },
-    { key: VOD_A + '|3', rec: { fmt: 'deflate', type: 15, pts: 0, packed: false, data: { $bin: [0, 4] } } },
-    { key: VOD_A + '|4', rec: { type: 15, pts: 0, packets: { $bin: [0, 4] } } }, // 1.x's uncompressed format
-  ] }, new Uint8Array([1, 2, 3, 4])));
+  const r = await backup.importSaved(
+    make(
+      {
+        format: 1,
+        vods: [],
+        audio: [
+          { key: 'bad key|1', rec: { data: { $bin: [0, 4] } } },
+          { key: VOD_A + '|1', rec: { type: 15 } }, // no audio bytes
+          { key: VOD_A + '|2', rec: null },
+          { key: VOD_A + '|3', rec: { fmt: 'deflate', type: 15, pts: 0, packed: false, data: { $bin: [0, 4] } } },
+          { key: VOD_A + '|4', rec: { type: 15, pts: 0, packets: { $bin: [0, 4] } } }, // 1.x's uncompressed format
+        ],
+      },
+      new Uint8Array([1, 2, 3, 4]),
+    ),
+  );
   assert.deepEqual(r, { vods: 1, added: 1, skipped: 4, bytes: 4, vodKeys: [VOD_A] });
 });
 
@@ -206,26 +248,49 @@ test('saveRecord deletes the oldest unpinned saves to stay under the limit, then
   await reset();
   await seed(); // A: 3 parts, B: 1 part
   await saved.updateVodInfo(VOD_B, { savedAt: 1 });
-  const a = await info(VOD_A), b = await info(VOD_B);
+  const a = await info(VOD_A),
+    b = await info(VOD_B);
   state.updateSettings({ maxStorageMB: (a.bytes + b.bytes + 50) / 1e6 });
   const part = (n, seed) => ({ fmt: 'aac', type: 0x0f, pts: 0, kbps: 96, data: bytes(n, seed) });
   const job = { vodKey: VOD_A };
   assert.ok((await saved.saveRecord(job, 20, part(10, 4))).record, 'fits');
   assert.equal((await saved.listSaved()).length, 2);
   assert.ok((await saved.saveRecord(job, 21, part(100, 5))).record, 'fits once B is deleted');
-  assert.deepEqual((await saved.listSaved()).map((v) => v.vod), [VOD_A]);
+  assert.deepEqual(
+    (await saved.listSaved()).map((v) => v.vod),
+    [VOD_A],
+  );
   assert.equal((await saved.saveRecord(job, 22, part(1e6, 6))).limitReached, true, 'this VOD alone does not fit');
-  assert.deepEqual([...await saved.loadSavedNums(VOD_A)].sort((x, y) => x - y), [10, 11, 12, 20, 21], 'nothing written past the limit');
+  assert.deepEqual(
+    [...(await saved.loadSavedNums(VOD_A))].sort((x, y) => x - y),
+    [10, 11, 12, 20, 21],
+    'nothing written past the limit',
+  );
   state.updateSettings({ maxStorageMB: 1000 });
 });
 
 test('the page exposes the store the popup, ui.js and the tests use', () => {
   // (The dev version adds its own dev* requests.)
-  assert.deepEqual(Object.keys(globalThis.scope.__vodUnmuterStore).filter((k) => !k.startsWith('dev')).sort(),
-    ['clearGone', 'compressSaved', 'expire', 'exportSaved', 'importSaved', 'list', 'pin', 'readBackupHeader', 'remove', 'removeMany']);
+  assert.deepEqual(
+    Object.keys(globalThis.scope.__vodUnmuterStore)
+      .filter((k) => !k.startsWith('dev'))
+      .sort(),
+    [
+      'clearGone',
+      'compressSaved',
+      'expire',
+      'exportSaved',
+      'importSaved',
+      'list',
+      'pin',
+      'readBackupHeader',
+      'remove',
+      'removeMany',
+    ],
+  );
 });
 
-test('a full storage while writing a VOD\'s info (its position, every second) is said once, not on every write', async () => {
+test("a full storage while writing a VOD's info (its position, every second) is said once, not on every write", async () => {
   await reset();
   await seed();
   indexedDB.quotaBytes = 10;
@@ -250,7 +315,9 @@ test('a VOD first saved after its check gets its totals, so the menu can say "N 
   assert.equal(v.muted, 3);
   assert.equal(v.restorable, 2);
 });
-async function info_(vod) { return (await saved.listSaved(true)).find((v) => v.vod === vod); }
+async function info_(vod) {
+  return (await saved.listSaved(true)).find((v) => v.vod === vod);
+}
 
 test('packLossless strips MPEG-TS framing into fmt "adts" (smaller, bit-exact ADTS frames)', async () => {
   const { segment } = await import('../helpers/ts.mjs');
@@ -266,12 +333,18 @@ test('packLossless strips MPEG-TS framing into fmt "adts" (smaller, bit-exact AD
   assert.equal(rec.fmt, 'adts');
   assert.equal(rec.type, 0x0f);
   assert.equal(rec.pts, 900000);
-  assert.ok(rec.data.byteLength < tsPacked.data.byteLength, `ADTS-stripped (${rec.data.byteLength} B) < TS-wrapped (${tsPacked.data.byteLength} B)`);
+  assert.ok(
+    rec.data.byteLength < tsPacked.data.byteLength,
+    `ADTS-stripped (${rec.data.byteLength} B) < TS-wrapped (${tsPacked.data.byteLength} B)`,
+  );
 
   const restored = await saved.recordToAudio(rec);
   assert.ok(restored);
   assert.equal(restored.pts, 900000);
-  assert.deepEqual(splitAdts(packetsToAdts(restored.packets)).map((f) => [...f]), splitAdts(seg.es).map((f) => [...f]));
+  assert.deepEqual(
+    splitAdts(packetsToAdts(restored.packets)).map((f) => [...f]),
+    splitAdts(seg.es).map((f) => [...f]),
+  );
 });
 
 test('export and import preserve VOD id, title and totals, and stop cleanly if storage fills up', async () => {
@@ -280,8 +353,11 @@ test('export and import preserve VOD id, title and totals, and stop cleanly if s
   await saved.putRecord(VOD_A, 1, records.deflate, false);
   await saved.putRecord(VOD_B, 2, records.deflate, false);
   scan.noteVodTotals({
-    vodKey: VOD_A, vodId: '2937494566', title: 'Big Stream',
-    segs: [{ source: '.ts' }, { source: null }], saved: new Set([1]),
+    vodKey: VOD_A,
+    vodId: '2937494566',
+    title: 'Big Stream',
+    segs: [{ source: '.ts' }, { source: null }],
+    saved: new Set([1]),
   });
   await new Promise((r) => setTimeout(r, 20));
   const beforeA = await info_(VOD_A);
@@ -320,7 +396,10 @@ test('export and import preserve pinned status, optional settings + autoChannels
   await saved.putRecord(VOD_A, 5, adtsRec, false);
   await saved.updateVodInfo(VOD_A, { pinned: true });
 
-  const out = await backup.exportSaved([VOD_A], { settings: { saveQuality: 'small', skipMuted: true }, autoChannels: ['squeezie', 'lirik'] });
+  const out = await backup.exportSaved([VOD_A], {
+    settings: { saveQuality: 'small', skipMuted: true },
+    autoChannels: ['squeezie', 'lirik'],
+  });
   const { head } = await backup.readBackupHeader(asFile(out.blob));
   assert.deepEqual(head.settings, { saveQuality: 'small', skipMuted: true });
   assert.deepEqual(head.autoChannels, ['squeezie', 'lirik']);
@@ -352,4 +431,3 @@ test('export and import preserve pinned status, optional settings + autoChannels
   delete globalThis.scope.AudioEncoder;
   delete globalThis.scope.AudioDecoder;
 });
-

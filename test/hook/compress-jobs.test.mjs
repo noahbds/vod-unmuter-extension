@@ -19,7 +19,12 @@ delete globalThis.scope.AudioDecoder;
 // A job whose runs are counted (runCompress starts with compressDone = 0).
 function job(parts) {
   const j = { vodKey: 'vod-' + Math.random(), saved: new Set(parts), savedAdds: parts.length, segs: [], runs: 0 };
-  Object.defineProperty(j, 'compressDone', { get: () => 0, set(v) { if (v === 0) j.runs++; } });
+  Object.defineProperty(j, 'compressDone', {
+    get: () => 0,
+    set(v) {
+      if (v === 0) j.runs++;
+    },
+  });
   return j;
 }
 
@@ -59,7 +64,15 @@ test('the panel is told about saves as they go, however fast they come', async (
   const { scheduleResult } = await import(src('hook/recovery/ui-updates.js'));
   let sent = 0;
   // sendResult goes through the job's parts each time it runs.
-  const j = { saved: new Set(), segs: { [Symbol.iterator]() { sent++; return [][Symbol.iterator](); } } };
+  const j = {
+    saved: new Set(),
+    segs: {
+      [Symbol.iterator]() {
+        sent++;
+        return [][Symbol.iterator]();
+      },
+    },
+  };
   const saves = setInterval(() => scheduleResult(j), 100);
   await new Promise((r) => setTimeout(r, 950));
   clearInterval(saves);
@@ -73,14 +86,21 @@ test('auto-save: what a run saved is marked, then compressed once, after it; a m
   state.updateSettings({ saveAudio: true, saveQuality: 'high' });
   const rec = () => ({ fmt: 'adts', type: 0x0f, pts: 0, data: new Uint8Array(1000) });
   for (const vod of ['va', 'vb', 'vc']) for (const n of [1, 2]) await putRecord(vod, n, rec());
-  const marked = async () => (await listSaved()).filter((v) => v.toCompress).map((v) => v.vod).sort();
+  const marked = async () =>
+    (await listSaved())
+      .filter((v) => v.toCompress)
+      .map((v) => v.vod)
+      .sort();
   await markToCompress({ vodKey: 'va', savedAdds: 2 });
   await markToCompress({ vodKey: 'vb', savedAdds: 2 });
   await markToCompress({ vodKey: 'vc', savedAdds: 0 }); // nothing new saved: nothing to do
   assert.deepEqual(await marked(), ['va', 'vb']);
   const seen = [];
   // Two runs ending together: the second finds nothing left.
-  await Promise.all([compressPending({ onProgress: (p) => seen.push(p) }), compressPending({ onProgress: () => assert.fail('compressed twice') })]);
+  await Promise.all([
+    compressPending({ onProgress: (p) => seen.push(p) }),
+    compressPending({ onProgress: () => assert.fail('compressed twice') }),
+  ]);
   const { done, total, vods } = seen[0];
   assert.deepEqual({ done, total, vods }, { done: 0, total: 4, vods: 2 });
   assert.deepEqual(await marked(), []);

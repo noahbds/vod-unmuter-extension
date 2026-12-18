@@ -15,7 +15,8 @@ export const mono = (chans) => {
   return out;
 };
 /** Whether two ADTS frames have the same sample rate and channels. */
-const sameKind = (a, b) => !!a && !!b && adtsInfo(a).sampleRate === adtsInfo(b).sampleRate && adtsInfo(a).channels === adtsInfo(b).channels;
+const sameKind = (a, b) =>
+  !!a && !!b && adtsInfo(a).sampleRate === adtsInfo(b).sampleRate && adtsInfo(a).channels === adtsInfo(b).channels;
 /** Frames decoded before a part, so it starts as it does in the player */
 const LEAD = 8;
 /** A part's frames, with the end of what plays before it. */
@@ -33,11 +34,14 @@ async function partFrames(vod, num) {
  */
 export async function devPart(vod, num, join) {
   const p = await partFrames(vod, num);
-  if (!p) return { error: 'this part isn\'t saved, or can\'t be read' };
-  let frames = p.lead.concat(p.frames), from = p.lead.length * 1024, to = frames.length * 1024, at = null;
+  if (!p) return { error: "this part isn't saved, or can't be read" };
+  let frames = p.lead.concat(p.frames),
+    from = p.lead.length * 1024,
+    to = frames.length * 1024,
+    at = null;
   if (join) {
     const next = await framesOf(await loadRecord(vod, num + 1));
-    if (!sameKind(next[0], p.frames[0])) return { error: 'the next part isn\'t saved' };
+    if (!sameKind(next[0], p.frames[0])) return { error: "the next part isn't saved" };
     const side = Math.ceil((3 * p.info.sampleRate) / 1024);
     const left = p.frames.slice(-(side + LEAD));
     frames = left.concat(next.slice(0, side));
@@ -49,8 +53,19 @@ export async function devPart(vod, num, join) {
   to = Math.min(to, chans[0].length);
   const m = mono(chans).subarray(from, to);
   return {
-    num, join: !!join, rate: p.info.sampleRate, channels: p.info.channels, seconds: (to - from) / p.info.sampleRate, joinAt: at === null ? null : at / p.info.sampleRate,
-    hole: at === null ? null : holeAt(m, at + 512, p.info.sampleRate), fmt: p.rec.fmt, kbps: p.rec.kbps || null, bytes: partEntry(p.rec).bytes, peaks: peaks(m), loudness: rms(m), pcm: toPcm16(chans, from, to),
+    num,
+    join: !!join,
+    rate: p.info.sampleRate,
+    channels: p.info.channels,
+    seconds: (to - from) / p.info.sampleRate,
+    joinAt: at === null ? null : at / p.info.sampleRate,
+    hole: at === null ? null : holeAt(m, at + 512, p.info.sampleRate),
+    fmt: p.rec.fmt,
+    kbps: p.rec.kbps || null,
+    bytes: partEntry(p.rec).bytes,
+    peaks: peaks(m),
+    loudness: rms(m),
+    pcm: toPcm16(chans, from, to),
   };
 }
 /**
@@ -59,14 +74,28 @@ export async function devPart(vod, num, join) {
  * speech have holes of their own, so the same question is asked in the
  * middle of the parts (`elsewhere`): only a difference means something.
  */
-export const newCheck = (vod, parts) => ({ vod, parts, unreadable: [], silent: [], gaps: [], holes: [], joins: 0, joinKinds: {}, elsewhere: { tested: 0, holes: 0 }, formats: {} });
+export const newCheck = (vod, parts) => ({
+  vod,
+  parts,
+  unreadable: [],
+  silent: [],
+  gaps: [],
+  holes: [],
+  joins: 0,
+  joinKinds: {},
+  elsewhere: { tested: 0, holes: 0 },
+  formats: {},
+});
 /** One part, added to `out`; `prev`: what this gave for the part before it. */
 export async function checkPart(out, vod, num, prev) {
   const rec = await loadRecord(vod, num);
   const frames = await framesOf(rec);
   const kind = rec ? rec.fmt + (rec.kbps ? ` ${rec.kbps} kbps` : '') : '';
   if (rec) out.formats[kind] = (out.formats[kind] || 0) + 1;
-  if (!frames.length) { out.unreadable.push(num); return null; }
+  if (!frames.length) {
+    out.unreadable.push(num);
+    return null;
+  }
   const info = adtsInfo(frames[0]);
   const follows = prev && prev.num === num - 1 && sameKind(prev.frames[0], frames[0]);
   const lead = follows ? prev.frames.slice(-40) : [];
@@ -84,17 +113,24 @@ export async function checkPart(out, vod, num, prev) {
       out.joins++;
       const gapMs = (rec.pts - prev.pts) / 90 - (prev.frames.length * 1024 * 1000) / info.sampleRate;
       if (rec.pts >= 0 && prev.pts >= 0 && Math.abs(gapMs) > 45) out.gaps.push({ num, ms: Math.round(gapMs) });
-      const pair = out.joinKinds[`${prev.kind} → ${kind}`] || (out.joinKinds[`${prev.kind} → ${kind}`] = { joins: 0, holes: 0 });
+      const pair =
+        out.joinKinds[`${prev.kind} → ${kind}`] || (out.joinKinds[`${prev.kind} → ${kind}`] = { joins: 0, holes: 0 });
       pair.joins++;
-      if (holeAt(x, start + 512, info.sampleRate)) { out.holes.push(num); pair.holes++; }
+      if (holeAt(x, start + 512, info.sampleRate)) {
+        out.holes.push(num);
+        pair.holes++;
+      }
     }
-  } catch (e) { out.unreadable.push(num); }
+  } catch (e) {
+    out.unreadable.push(num);
+  }
   return { num, frames, kind, pts: rec.pts };
 }
 /** Decodes a VOD's saved parts and checks their sound and joins. */
 export async function devSoundCheck(vod, onProgress) {
-  const nums = [...await loadSavedNums(vod)].sort((a, b) => a - b);
-  const t0 = Date.now(), out = newCheck(vod, nums.length);
+  const nums = [...(await loadSavedNums(vod))].sort((a, b) => a - b);
+  const t0 = Date.now(),
+    out = newCheck(vod, nums.length);
   let prev = null;
   for (const [i, num] of nums.entries()) {
     prev = await checkPart(out, vod, num, prev);
@@ -111,5 +147,8 @@ export async function devCompareSound(vod, num, adts) {
   if (!sameKind(other[0], p.frames[0])) return { error: 'another sample rate or number of channels' };
   const a = mono(await decodeFrames(p.lead.concat(p.frames), p.info)).subarray(p.lead.length * 1024);
   const b = mono(await decodeFrames(other, p.info));
-  return Object.assign({ num, rate: p.info.sampleRate, frames: [p.frames.length, other.length], peaks: [peaks(a), peaks(b)] }, compareSound(a, b) || { error: 'too short to compare' });
+  return Object.assign(
+    { num, rate: p.info.sampleRate, frames: [p.frames.length, other.length], peaks: [peaks(a), peaks(b)] },
+    compareSound(a, b) || { error: 'too short to compare' },
+  );
 }

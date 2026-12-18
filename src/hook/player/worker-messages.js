@@ -1,11 +1,33 @@
 // What the hook instances, the UI and the other tabs tell each other over the
 // BroadcastChannel (common/messages.js, section 4).
 
-import { channel, devSink, IS_PAGE, mp4Dirs, ORIGIN, post, renditions, RESTRICTED, saveMode, settings, TAB, updateSettings, vodIdsByBase, WHERE } from '../base/hook-state.js';
+import {
+  channel,
+  devSink,
+  IS_PAGE,
+  mp4Dirs,
+  ORIGIN,
+  post,
+  renditions,
+  RESTRICTED,
+  saveMode,
+  settings,
+  TAB,
+  updateSettings,
+  vodIdsByBase,
+  WHERE,
+} from '../base/hook-state.js';
 import { log, logLines } from '../base/hook-log.js';
 import { aacSupported } from '../base/aac-support.js';
 import { callStore, storeStatus } from '../saved-audio/store-client.js';
-import { deleteSavedVod, expireSaved, invalidateSavedTotal, loadSavedNums, storageFull, updateVodInfo } from '../saved-audio/saved-parts.js';
+import {
+  deleteSavedVod,
+  expireSaved,
+  invalidateSavedTotal,
+  loadSavedNums,
+  storageFull,
+  updateVodInfo,
+} from '../saved-audio/saved-parts.js';
 import { setResult } from '../recovery/sound-sources.js';
 import { currentJob, isCurrent, jobs } from '../recovery/recovery-state.js';
 import { countReasons, scheduleResult, sendResult, sendState } from '../recovery/ui-updates.js';
@@ -45,18 +67,26 @@ function onMaster(m) {
 function onSettings(m) {
   const before = updateSettings(m.settings);
   if (devSink.flush) devSink.flush();
-  const changed = Object.keys(settings).filter((k) => k in before && JSON.stringify(settings[k]) !== JSON.stringify(before[k]));
+  const changed = Object.keys(settings).filter(
+    (k) => k in before && JSON.stringify(settings[k]) !== JSON.stringify(before[k]),
+  );
   const show = JSON.stringify;
   if (changed.length) {
-    log('debug', settingsLoaded
-      ? `settings changed: ${changed.map((k) => `${k} ${show(before[k])} → ${show(settings[k])}`).join(', ')}`
-      : `settings loaded: ${changed.map((k) => `${k} ${show(settings[k])} (default ${show(before[k])})`).join(', ')}`);
+    log(
+      'debug',
+      settingsLoaded
+        ? `settings changed: ${changed.map((k) => `${k} ${show(before[k])} → ${show(settings[k])}`).join(', ')}`
+        : `settings loaded: ${changed.map((k) => `${k} ${show(settings[k])} (default ${show(before[k])})`).join(', ')}`,
+    );
   }
   settingsLoaded = true;
   if (IS_PAGE) expireSaved(Number(settings.keepDays) || 0).catch(() => {});
   for (const job of jobs) {
     if (settings.saveAudio && !before.saveAudio) job.savedAll = false;
-    if (Number(settings.maxStorageMB) !== Number(before.maxStorageMB)) { job.limitReached = false; job.savedAll = false; }
+    if (Number(settings.maxStorageMB) !== Number(before.maxStorageMB)) {
+      job.limitReached = false;
+      job.savedAll = false;
+    }
     if (job.finished && isCurrent(job)) {
       sendResult(job);
       maybeSaveAll(job);
@@ -84,7 +114,11 @@ async function onDeleteSaved(m) {
   }
   if (IS_PAGE) {
     log('info', `deleting the saved sound of VOD ${m.vodKey} (asked from the menu)`);
-    try { await deleteSavedVod(m.vodKey); } catch (e) { log('warn', `could not delete the saved sound of VOD ${m.vodKey}`, e); }
+    try {
+      await deleteSavedVod(m.vodKey);
+    } catch (e) {
+      log('warn', `could not delete the saved sound of VOD ${m.vodKey}`, e);
+    }
   }
   for (const job of jobs) if (job.vodKey === m.vodKey) recheckSaved(job, job.segs);
   for (const job of jobs) if (job.vodKey === m.vodKey && job.finished) sendResult(job);
@@ -98,10 +132,20 @@ function onPosition(m) {
   const job = currentJob;
   if (!job || job.auto) return;
   let metaChanged = false;
-  if (typeof m.vodId === 'string' && m.vodId && job.vodId !== m.vodId) { job.vodId = m.vodId; metaChanged = true; }
-  if (typeof m.title === 'string' && m.title && job.title !== m.title) { job.title = m.title; metaChanged = true; }
+  if (typeof m.vodId === 'string' && m.vodId && job.vodId !== m.vodId) {
+    job.vodId = m.vodId;
+    metaChanged = true;
+  }
+  if (typeof m.title === 'string' && m.title && job.title !== m.title) {
+    job.title = m.title;
+    metaChanged = true;
+  }
   if (metaChanged) {
-    for (const j of jobs) if (j.vodKey === job.vodKey) { if (job.vodId) j.vodId = job.vodId; if (job.title) j.title = job.title; }
+    for (const j of jobs)
+      if (j.vodKey === job.vodKey) {
+        if (job.vodId) j.vodId = job.vodId;
+        if (job.title) j.title = job.title;
+      }
     if (job.saved.size) noteVodTotals(job);
   }
   const prev = job.position;
@@ -131,7 +175,10 @@ async function onPlayed(m) {
     s.played = true;
     done.push(s);
   }
-  const run = job.playStretch && Math.abs(m.from - job.playStretch.end) <= 1.5 ? job.playStretch : (job.playStretch = { start: m.from, end: m.from });
+  const run =
+    job.playStretch && Math.abs(m.from - job.playStretch.end) <= 1.5
+      ? job.playStretch
+      : (job.playStretch = { start: m.from, end: m.from });
   run.end = m.to;
   if (run.end - run.start >= AHEAD_MIN_PLAY) {
     const pos = run.end - AHEAD_MIN_PLAY;
@@ -146,14 +193,33 @@ async function onPlayed(m) {
 /** diag-request: the diagnostic report (ui.js) asks for this instance's log and self-check. */
 async function onDiagRequest(m) {
   let idbOk = null;
-  try { idbOk = !!(await callStore('available')); } catch (e) { idbOk = false; }
+  try {
+    idbOk = !!(await callStore('available'));
+  } catch (e) {
+    idbOk = false;
+  }
   post({
-    type: 'diag-reply', id: m.id, where: WHERE, origin: ORIGIN, logs: logLines.slice(-60),
+    type: 'diag-reply',
+    id: m.id,
+    where: WHERE,
+    origin: ORIGIN,
+    logs: logLines.slice(-60),
     info: {
-      idb: idbOk, store: storeStatus(), aac: aacSupported, restricted: RESTRICTED, storageFull,
+      idb: idbOk,
+      store: storeStatus(),
+      aac: aacSupported,
+      restricted: RESTRICTED,
+      storageFull,
       jobs: jobs.map((j) => ({
-        name: jobName(j), auto: !!j.auto, current: isCurrent(j), paused: !!j.paused, finished: j.finished, live: !!j.live,
-        muted: j.segs.length, saved: j.saved.size, limitReached: !!j.limitReached,
+        name: jobName(j),
+        auto: !!j.auto,
+        current: isCurrent(j),
+        paused: !!j.paused,
+        finished: j.finished,
+        live: !!j.live,
+        muted: j.segs.length,
+        saved: j.saved.size,
+        limitReached: !!j.limitReached,
         reasons: countReasons(j.segs),
       })),
     },
@@ -206,7 +272,8 @@ async function onChannelMessage(ev) {
   if (m.type === 'settings' && m.settings) onSettings(m);
   else if (m.type === 'deleteSaved' && m.vodKey) await onDeleteSaved(m);
   else if (m.type === 'position' && m.tab === TAB && typeof m.t === 'number') onPosition(m);
-  else if (m.type === 'played' && m.tab === TAB && typeof m.from === 'number' && typeof m.to === 'number') await onPlayed(m);
+  else if (m.type === 'played' && m.tab === TAB && typeof m.from === 'number' && typeof m.to === 'number')
+    await onPlayed(m);
   else if (m.type === 'diag-request' && m.id) await onDiagRequest(m);
   else if (m.type === 'savedChanged' && m.vodKey) await onSavedChanged(m);
   else if (m.type === 'saveNow' && m.vodKey) onSaveNow(m);

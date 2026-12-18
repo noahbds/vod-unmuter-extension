@@ -14,7 +14,9 @@ export function bgLines(d, f) {
   const v = vodExact && d.vodByKey && d.vodByKey.get(vodExact);
   const ids = [vodExact, v && v.vodId].filter(Boolean);
   const match = matcher(rest);
-  return d.bg.concat(d.answers || []).filter((l) => match(l) && (!vodExact || ids.some((id) => JSON.stringify(l.data || l.text).includes(id))));
+  return d.bg
+    .concat(d.answers || [])
+    .filter((l) => match(l) && (!vodExact || ids.some((id) => JSON.stringify(l.data || l.text).includes(id))));
 }
 /** Sorts lines newest first. */
 export const newest = (a, b) => b.t - a.t || (b.id || 0) - (a.id || 0);
@@ -35,14 +37,54 @@ export function setStats(d, stats) {
  */
 export function fromParts(x) {
   const lines = x.allLines;
-  const d = Object.assign({ live: false, page: true, dev: true, error: '', tools: [], selections: [], muteWatch: {}, autoState: {}, settings: null, requests: {}, life: {}, history: {}, watched: {}, archive: {}, space: [], awake: [], snapshots: [], lastExport: null, liveState: null }, x, {
-    lines: lines.filter((l) => l.level !== 'trace'), stats: withoutSleep([...foldAll(lines).values()]),
-  });
-  const traces = markSleep(lines.filter((l) => l.level === 'trace'), sleepsOf(d)).sort(newest);
+  const d = Object.assign(
+    {
+      live: false,
+      page: true,
+      dev: true,
+      error: '',
+      tools: [],
+      selections: [],
+      muteWatch: {},
+      autoState: {},
+      settings: null,
+      requests: {},
+      life: {},
+      history: {},
+      watched: {},
+      archive: {},
+      space: [],
+      awake: [],
+      snapshots: [],
+      lastExport: null,
+      liveState: null,
+    },
+    x,
+    {
+      lines: lines.filter((l) => l.level !== 'trace'),
+      stats: withoutSleep([...foldAll(lines).values()]),
+    },
+  );
+  const traces = markSleep(
+    lines.filter((l) => l.level === 'trace'),
+    sleepsOf(d),
+  ).sort(newest);
   d.query = async (f) => {
-    const limit = f.limit || 5000, match = matcher(f), out = [];
-    for (const l of traces) { if (match(l)) out.push(l); if (out.length > limit) break; }
-    return { lines: bgLines(d, Object.assign({ traces: true }, f)).concat(out.slice(0, limit)).sort(newest).slice(0, limit), more: out.length > limit, error: '' };
+    const limit = f.limit || 5000,
+      match = matcher(f),
+      out = [];
+    for (const l of traces) {
+      if (match(l)) out.push(l);
+      if (out.length > limit) break;
+    }
+    return {
+      lines: bgLines(d, Object.assign({ traces: true }, f))
+        .concat(out.slice(0, limit))
+        .sort(newest)
+        .slice(0, limit),
+      more: out.length > limit,
+      error: '',
+    };
   };
   d.traces = traces;
   d.answerTexts = async () => ({});

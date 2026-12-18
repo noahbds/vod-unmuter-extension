@@ -20,7 +20,8 @@ const SILENT_MS = 30000;
  * so that counts only when `alone` (auto-save's own tab, at work till closed).
  */
 export function sleepBetween(a, b, alone) {
-  const wall = b.wall - a.wall, slept = wall - (b.mono - a.mono);
+  const wall = b.wall - a.wall,
+    slept = wall - (b.mono - a.mono);
   if (slept >= SLEPT_MS) return { from: Math.round(b.wall - slept), to: b.wall };
   return alone && wall >= SILENT_MS ? { from: a.wall, to: b.wall } : null;
 }
@@ -30,11 +31,17 @@ export function sleepBetween(a, b, alone) {
  * one: those that overlap are one.
  */
 export function addSleep(list, { from, to }) {
-  const apart = list.filter((s) => s.to < from || s.from > to), same = list.filter((s) => !(s.to < from || s.from > to));
-  return apart.concat({ from: Math.min(from, ...same.map((s) => s.from)), to: Math.max(to, ...same.map((s) => s.to)) }).sort((a, b) => a.from - b.from);
+  const apart = list.filter((s) => s.to < from || s.from > to),
+    same = list.filter((s) => !(s.to < from || s.from > to));
+  return apart
+    .concat({ from: Math.min(from, ...same.map((s) => s.from)), to: Math.max(to, ...same.map((s) => s.to)) })
+    .sort((a, b) => a.from - b.from);
 }
 
 /** The sleeps between two times, cut to them; and how long they are. */
-export const sleepsIn = (sleeps, from, to) => sleeps.filter((s) => s.to > from && s.from < to).map((s) => ({ from: Math.max(s.from, from), to: Math.min(s.to, to) }));
+export const sleepsIn = (sleeps, from, to) =>
+  sleeps
+    .filter((s) => s.to > from && s.from < to)
+    .map((s) => ({ from: Math.max(s.from, from), to: Math.min(s.to, to) }));
 /** How long the computer slept between `from` and `to` (ms). */
 export const asleepMs = (sleeps, from, to) => sleepsIn(sleeps, from, to).reduce((n, s) => n + s.to - s.from, 0);

@@ -24,7 +24,11 @@ export function log(level, ...args) {
 /** An object logged after the words: an error's name and message, or JSON. */
 const describe = (o) => {
   if (o instanceof Error || (o && o.name && o.message)) return `${o.name}: ${o.message}`;
-  try { return JSON.stringify(o); } catch (e) { return String(o); }
+  try {
+    return JSON.stringify(o);
+  } catch (e) {
+    return String(o);
+  }
 };
 
 // Dev version.
@@ -35,7 +39,13 @@ const describe = (o) => {
 // type is known wait, then are kept or dropped.
 export const DEV_BG_LINES = 5000;
 export const DEV_RUNS = 1000;
-export const VERSION = (() => { try { return api.runtime.getManifest().version; } catch (e) { return ''; } })();
+export const VERSION = (() => {
+  try {
+    return api.runtime.getManifest().version;
+  } catch (e) {
+    return '';
+  }
+})();
 /**
  * On log lines: the build ("2.2.1+1a2b3c4d"), as the page's lines have it, so
  * two builds of one version are told apart (dev/analysis/perf.js byVersion).
@@ -55,13 +65,22 @@ export function setDevMode(on) {
 /** Keeps a log line for the dev version's log (written every 500 ms). */
 function devLine(level, text, extra) {
   if (devMode === false) return;
-  devLines.push(Object.assign({ t: Date.now(), where: 'background', level, text }, LOG_VERSION ? { ver: LOG_VERSION } : null, extra));
+  devLines.push(
+    Object.assign(
+      { t: Date.now(), where: 'background', level, text },
+      LOG_VERSION ? { ver: LOG_VERSION } : null,
+      extra,
+    ),
+  );
   if (devLines.length > 500) devLines.splice(0, devLines.length - 500);
   if (devMode && !devTimer) devTimer = setTimeout(flushDevLines, 500);
 }
 /** Drops the dev log lines not yet written. */
 export function clearDevBuffer() {
-  if (devTimer) { clearTimeout(devTimer); devTimer = null; }
+  if (devTimer) {
+    clearTimeout(devTimer);
+    devTimer = null;
+  }
   devLines = [];
 }
 let devWrite = Promise.resolve();
@@ -71,11 +90,13 @@ function flushDevLines() {
   if (!devMode || !devLines.length) return devWrite;
   const add = devLines;
   devLines = [];
-  devWrite = devWrite.then(async () => {
-    const { devBgLog } = await api.storage.local.get({ devBgLog: [] });
-    const all = devBgLog.concat(add);
-    await api.storage.local.set({ devBgLog: all.slice(-DEV_BG_LINES) });
-  }).catch(() => {});
+  devWrite = devWrite
+    .then(async () => {
+      const { devBgLog } = await api.storage.local.get({ devBgLog: [] });
+      const all = devBgLog.concat(add);
+      await api.storage.local.set({ devBgLog: all.slice(-DEV_BG_LINES) });
+    })
+    .catch(() => {});
   return devWrite;
 }
 /**
@@ -86,30 +107,38 @@ function flushDevLines() {
 export function devTrace(stage, text, data) {
   if (devMode === false) return;
   let d = data;
-  try { if (JSON.stringify(d).length > 20000) d = { truncated: true, json: JSON.stringify(d).slice(0, 20000) }; } catch (e) { d = String(e); }
+  try {
+    if (JSON.stringify(d).length > 20000) d = { truncated: true, json: JSON.stringify(d).slice(0, 20000) };
+  } catch (e) {
+    d = String(e);
+  }
   devLine('trace', text, { stage, data: d });
 }
 
 /** One auto-save run (or a browser start, an install): { at, kind, ... }. */
 export function devRun(entry) {
   if (!devMode) return Promise.resolve();
-  devWrite = devWrite.then(async () => {
-    const { devRuns } = await api.storage.local.get({ devRuns: [] });
-    devRuns.push(entry);
-    await api.storage.local.set({ devRuns: devRuns.slice(-DEV_RUNS) });
-  }).catch(() => {});
+  devWrite = devWrite
+    .then(async () => {
+      const { devRuns } = await api.storage.local.get({ devRuns: [] });
+      devRuns.push(entry);
+      await api.storage.local.set({ devRuns: devRuns.slice(-DEV_RUNS) });
+    })
+    .catch(() => {});
   return devWrite;
 }
 /** Adds to a run already noted: `change(entry)`. */
 export function devRunUpdate(id, change) {
   if (!devMode || !id) return Promise.resolve();
-  devWrite = devWrite.then(async () => {
-    const { devRuns } = await api.storage.local.get({ devRuns: [] });
-    const entry = devRuns.find((r) => r.id === id);
-    if (!entry) return;
-    change(entry);
-    await api.storage.local.set({ devRuns });
-  }).catch(() => {});
+  devWrite = devWrite
+    .then(async () => {
+      const { devRuns } = await api.storage.local.get({ devRuns: [] });
+      const entry = devRuns.find((r) => r.id === id);
+      if (!entry) return;
+      change(entry);
+      await api.storage.local.set({ devRuns });
+    })
+    .catch(() => {});
   return devWrite;
 }
 /** How many runs keep their selection (dev version). */
@@ -120,11 +149,24 @@ const DEV_SELECTIONS = 12;
  */
 export function devSelection(run, decisions) {
   if (!devMode || !run) return;
-  const list = decisions.map((d) => ({ channel: d.channel, vodId: d.vodId, live: d.live, endedAt: d.endedAt, muted: d.mutedSecondsApi, why: d.decision, saved: d.rec.saved, restorable: d.rec.restorable }));
-  devWrite = devWrite.then(async () => {
-    const { devSelections } = await api.storage.local.get({ devSelections: [] });
-    await api.storage.local.set({ devSelections: devSelections.concat({ run, at: Date.now(), decisions: list }).slice(-DEV_SELECTIONS) });
-  }).catch(() => {});
+  const list = decisions.map((d) => ({
+    channel: d.channel,
+    vodId: d.vodId,
+    live: d.live,
+    endedAt: d.endedAt,
+    muted: d.mutedSecondsApi,
+    why: d.decision,
+    saved: d.rec.saved,
+    restorable: d.rec.restorable,
+  }));
+  devWrite = devWrite
+    .then(async () => {
+      const { devSelections } = await api.storage.local.get({ devSelections: [] });
+      await api.storage.local.set({
+        devSelections: devSelections.concat({ run, at: Date.now(), decisions: list }).slice(-DEV_SELECTIONS),
+      });
+    })
+    .catch(() => {});
 }
 /** The dev version's recent runs. */
 export const devLastRuns = async () => (await api.storage.local.get({ devRuns: [] })).devRuns;

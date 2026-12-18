@@ -19,15 +19,9 @@
   },
   "background": {
     "service_worker": "background.js",
-    "scripts": [
-      "background.js"
-    ]
+    "scripts": ["background.js"]
   },
-  "permissions": [
-    "notifications",
-    "storage",
-    "alarms"
-  ],
+  "permissions": ["notifications", "storage", "alarms"],
   "host_permissions": [
     "https://www.twitch.tv/*",
     "https://m.twitch.tv/*",
@@ -36,58 +30,34 @@
   ],
   "web_accessible_resources": [
     {
-      "resources": [
-        "aac-encoder.js"
-      ],
-      "matches": [
-        "https://www.twitch.tv/*"
-      ]
+      "resources": ["aac-encoder.js"],
+      "matches": ["https://www.twitch.tv/*"]
     }
   ],
   "content_scripts": [
     {
-      "matches": [
-        "https://www.twitch.tv/*",
-        "https://m.twitch.tv/*"
-      ],
-      "js": [
-        "hook.js",
-        "ui.js"
-      ],
+      "matches": ["https://www.twitch.tv/*", "https://m.twitch.tv/*"],
+      "js": ["hook.js", "ui.js"],
       "run_at": "document_start",
       "world": "MAIN",
       "all_frames": false
     },
     {
-      "matches": [
-        "https://player.twitch.tv/*"
-      ],
-      "js": [
-        "hook.js",
-        "ui.js"
-      ],
+      "matches": ["https://player.twitch.tv/*"],
+      "js": ["hook.js", "ui.js"],
       "run_at": "document_start",
       "world": "MAIN",
       "all_frames": true
     },
     {
-      "matches": [
-        "https://www.twitch.tv/*",
-        "https://m.twitch.tv/*"
-      ],
-      "js": [
-        "bridge.js"
-      ],
+      "matches": ["https://www.twitch.tv/*", "https://m.twitch.tv/*"],
+      "js": ["bridge.js"],
       "run_at": "document_start",
       "all_frames": false
     },
     {
-      "matches": [
-        "https://player.twitch.tv/*"
-      ],
-      "js": [
-        "bridge.js"
-      ],
+      "matches": ["https://player.twitch.tv/*"],
+      "js": ["bridge.js"],
       "run_at": "document_start",
       "all_frames": true
     }
@@ -97,9 +67,7 @@
       "id": "twitch-vod-unmuter@local",
       "strict_min_version": "140.0",
       "data_collection_permissions": {
-        "required": [
-          "none"
-        ]
+        "required": ["none"]
       }
     },
     "gecko_android": {

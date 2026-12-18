@@ -7,20 +7,28 @@ import path from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
 import { adtsInfo } from '../../src/media/adts-muxer.js';
-import { setAacEncoder, setAacWorkerFactory, wasmAvailable, wasmEncodePcm } from '../../src/store-worker/aac/aac-wasm.js';
+import {
+  setAacEncoder,
+  setAacWorkerFactory,
+  wasmAvailable,
+  wasmEncodePcm,
+} from '../../src/store-worker/aac/aac-wasm.js';
 import { reencode } from '../../src/store-worker/aac/aac-encode.js';
 import { canEncodeAac } from '../../src/common/aac-config.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const FILE = path.join(ROOT, 'node_modules/@mediabunny/aac-encoder/dist/bundles/mediabunny-aac-encoder.worker.js');
 const workers = [];
-const useNodeWorker = () => setAacWorkerFactory(async () => {
-  const w = new Worker(FILE);
-  w.unref();
-  workers.push(w);
-  return w;
-}, 'test:encoder');
-test.after(() => { for (const w of workers) w.terminate(); });
+const useNodeWorker = () =>
+  setAacWorkerFactory(async () => {
+    const w = new Worker(FILE);
+    w.unref();
+    workers.push(w);
+    return w;
+  }, 'test:encoder');
+test.after(() => {
+  for (const w of workers) w.terminate();
+});
 
 const info = { sampleRate: 48000, channels: 2 };
 const tone = (n, f = 440, from = 0) => {
@@ -30,7 +38,7 @@ const tone = (n, f = 440, from = 0) => {
 };
 const bytes = (frames) => frames.reduce((s, f) => s + f.length, 0);
 
-test('only the extension\'s own encoder file is accepted', () => {
+test("only the extension's own encoder file is accepted", () => {
   assert.equal(setAacEncoder('https://evil.example/src/aac-encoder.js'), false);
   assert.equal(setAacEncoder('moz-extension://abc/src/other.js'), false);
   assert.equal(wasmAvailable(), false);
@@ -51,7 +59,10 @@ test('encodes PCM to ADTS frames at the asked bitrate, reusing its encoder', asy
   assert.ok(kbps > 80 && kbps < 110, `about 96 kbps (${kbps.toFixed(1)})`);
   // The same input again (flush reset the encoder): the same output.
   const again = await wasmEncodePcm([tone(n), tone(n, 660)], info, 96);
-  assert.deepEqual(again.map((f) => [...f]), frames.map((f) => [...f]));
+  assert.deepEqual(
+    again.map((f) => [...f]),
+    frames.map((f) => [...f]),
+  );
   // 64 kbps ("Small"): smaller.
   const small = await wasmEncodePcm([tone(n), tone(n, 660)], info, 64);
   assert.ok(bytes(small) < bytes(frames) * 0.8);
@@ -65,33 +76,48 @@ test('encodes asked at once go one at a time, each as if alone', async () => {
   const n = 48000;
   const alone = await wasmEncodePcm([tone(n), tone(n)], info, 96);
   const other = await wasmEncodePcm([tone(n, 300), tone(n, 300)], info, 96);
-  const [a, b] = await Promise.all([wasmEncodePcm([tone(n), tone(n)], info, 96), wasmEncodePcm([tone(n, 300), tone(n, 300)], info, 96)]);
-  assert.deepEqual(a.map((f) => [...f]), alone.map((f) => [...f]));
-  assert.deepEqual(b.map((f) => [...f]), other.map((f) => [...f]));
+  const [a, b] = await Promise.all([
+    wasmEncodePcm([tone(n), tone(n)], info, 96),
+    wasmEncodePcm([tone(n, 300), tone(n, 300)], info, 96),
+  ]);
+  assert.deepEqual(
+    a.map((f) => [...f]),
+    alone.map((f) => [...f]),
+  );
+  assert.deepEqual(
+    b.map((f) => [...f]),
+    other.map((f) => [...f]),
+  );
 });
 
 test('an encoder that fails to start: an error, and the next encode tries again', async () => {
   let starts = 0;
-  setAacWorkerFactory(async () => { starts++; throw new Error('blocked'); }, 'test:encoder');
+  setAacWorkerFactory(async () => {
+    starts++;
+    throw new Error('blocked');
+  }, 'test:encoder');
   await assert.rejects(wasmEncodePcm([tone(1024)], { sampleRate: 48000, channels: 1 }, 64), /blocked/);
   await assert.rejects(wasmEncodePcm([tone(1024)], { sampleRate: 48000, channels: 1 }, 64), /blocked/);
   assert.equal(starts, 2);
 });
 
-test('reencode without WebCodecs uses it: frameCount frames, the next part\'s start only changes the end', async () => {
+test("reencode without WebCodecs uses it: frameCount frames, the next part's start only changes the end", async () => {
   useNodeWorker();
-  const fc = 30, n = fc * 1024, delay = 1024; // FFmpeg's encoder delay
+  const fc = 30,
+    n = fc * 1024,
+    delay = 1024; // FFmpeg's encoder delay
   const cur = [tone(n, 440, 8192), tone(n, 440, 8192)];
   const prev = [tone(8192), tone(8192)];
   const next = [tone(3072, 440, 8192 + n), tone(3072, 440, 8192 + n)];
   const plain = await reencode(prev, cur, info, 96, delay, fc);
   const withNext = await reencode(prev, cur, info, 96, delay, fc, next);
   const { splitAdts } = await import('../../src/media/adts-muxer.js');
-  const a = splitAdts(plain), b = splitAdts(withNext);
+  const a = splitAdts(plain),
+    b = splitAdts(withNext);
   assert.equal(a.length, fc);
   assert.equal(b.length, fc);
   assert.deepEqual([...b[0]], [...a[0]], 'the start is the same');
-  assert.notDeepEqual([...b[fc - 1]], [...a[fc - 1]], 'the last frame carries the next part\'s start, not silence');
+  assert.notDeepEqual([...b[fc - 1]], [...a[fc - 1]], "the last frame carries the next part's start, not silence");
 });
 
 test('canEncodeAac: WebCodecs, or WebAssembly with an AAC decoder', async () => {
@@ -105,7 +131,7 @@ test('canEncodeAac: WebCodecs, or WebAssembly with an AAC decoder', async () => 
   s.AudioEncoder.isConfigSupported = async () => ({ supported: false }); // Firefox
   assert.equal(await canEncodeAac(), true, 'Firefox: the WebAssembly encoder');
   s.AudioDecoder.isConfigSupported = async () => ({ supported: false });
-  assert.equal(await canEncodeAac(), false, 'no AAC decoder: compressing can\'t decode the saved parts');
+  assert.equal(await canEncodeAac(), false, "no AAC decoder: compressing can't decode the saved parts");
   delete s.AudioEncoder;
   delete s.AudioDecoder;
 });

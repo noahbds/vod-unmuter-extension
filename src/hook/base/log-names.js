@@ -36,8 +36,14 @@ export const partStretches = (segs, max = 6) => {
   const runs = [];
   for (const s of segs.slice().sort((a, b) => a.start - b.start)) {
     const last = runs[runs.length - 1];
-    if (last && Math.abs(last.end - s.start) < 0.5) { last.end = s.start + s.duration; last.n++; } else runs.push({ start: s.start, end: s.start + s.duration, n: 1 });
+    if (last && Math.abs(last.end - s.start) < 0.5) {
+      last.end = s.start + s.duration;
+      last.n++;
+    } else runs.push({ start: s.start, end: s.start + s.duration, n: 1 });
   }
-  const text = runs.slice(0, max).map((r) => `${clock(r.start)}–${clock(r.end)} (${r.n} part${r.n > 1 ? 's' : ''})`).join(', ');
+  const text = runs
+    .slice(0, max)
+    .map((r) => `${clock(r.start)}–${clock(r.end)} (${r.n} part${r.n > 1 ? 's' : ''})`)
+    .join(', ');
   return runs.length > max ? `${text} and ${runs.length - max} more stretches` : text;
 };

@@ -125,7 +125,8 @@ function copyInto(target, bundles, dev) {
     files.push(rel);
   };
   const wanted = (rel) => dev || !DEV_ONLY.includes(rel);
-  for (const rel of sourceFiles()) if (!isModule(rel) && wanted(distPath(rel))) write(distPath(rel), fs.readFileSync(path.join(ROOT, rel)));
+  for (const rel of sourceFiles())
+    if (!isModule(rel) && wanted(distPath(rel))) write(distPath(rel), fs.readFileSync(path.join(ROOT, rel)));
   for (const [rel, code] of Object.entries(bundles)) if (wanted(rel)) write(rel, code);
   for (const [rel, from] of Object.entries(VENDOR)) write(rel, fs.readFileSync(path.join(ROOT, from)));
   return files;
@@ -205,7 +206,8 @@ function zip(dir, names, outFile) {
  * Runs `code` once per global: a second copy (another frame's injection, an
  * already hooked worker) sees the flag and stops.
  */
-const guard = (flag, code) => `(() => {\n  'use strict';\n  if (globalThis.${flag}) return;\n  globalThis.${flag} = true;\n${code.trimEnd()}\n})();\n`;
+const guard = (flag, code) =>
+  `(() => {\n  'use strict';\n  if (globalThis.${flag}) return;\n  globalThis.${flag} = true;\n${code.trimEnd()}\n})();\n`;
 
 /**
  * The dev version's tools come in through these modules, imported only for
@@ -214,7 +216,12 @@ const guard = (flag, code) => `(() => {\n  'use strict';\n  if (globalThis.${fla
  */
 const noDevTools = {
   name: 'no-dev-tools',
-  setup(b) { b.onLoad({ filter: /[\\/]src[\\/]dev[\\/]collect[\\/][\w-]+[\\/][\w-]+-tools\.js$/ }, () => ({ contents: '', loader: 'js' })); },
+  setup(b) {
+    b.onLoad({ filter: /[\\/]src[\\/]dev[\\/]collect[\\/][\w-]+[\\/][\w-]+-tools\.js$/ }, () => ({
+      contents: '',
+      loader: 'js',
+    }));
+  },
 };
 /** Every one of them has this text in its code: none may be in a release. */
 const DEV_MARK = 'vod-unmuter dev tools';
@@ -225,7 +232,8 @@ const DEV_MARK = 'vod-unmuter dev tools';
  */
 function buildId() {
   const hash = createHash('sha256');
-  for (const f of sourceFiles().concat('manifest.json', 'tools/build.mjs').sort()) hash.update(f + '\0').update(fs.readFileSync(path.join(ROOT, f)));
+  for (const f of sourceFiles().concat('manifest.json', 'tools/build.mjs').sort())
+    hash.update(f + '\0').update(fs.readFileSync(path.join(ROOT, f)));
   return `${JSON.parse(readText('manifest.json')).version}+${hash.digest('hex').slice(0, 8)}`;
 }
 
@@ -262,14 +270,31 @@ async function bundle(entry, define = {}, dev) {
  * sources that could be one, as a pattern ([file, line, pattern]).
  */
 function stringsOf(code) {
-  const out = [], esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  let i = 0, before = '';
-  const quoted = (q) => { const at = i++; let text = ''; for (; i < code.length && code[i] !== q && code[i] !== '\n'; i++) { if (code[i] === '\\') i++; text += code[i]; } i++; out.push({ at, pattern: esc(text), words: text }); };
+  const out = [],
+    esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  let i = 0,
+    before = '';
+  const quoted = (q) => {
+    const at = i++;
+    let text = '';
+    for (; i < code.length && code[i] !== q && code[i] !== '\n'; i++) {
+      if (code[i] === '\\') i++;
+      text += code[i];
+    }
+    i++;
+    out.push({ at, pattern: esc(text), words: text });
+  };
   const template = () => {
     const at = i++;
-    let pattern = '', words = '';
+    let pattern = '',
+      words = '';
     while (i < code.length && code[i] !== '`') {
-      if (code[i] === '$' && code[i + 1] === '{') { i += 2; scan('}'); pattern += pattern.endsWith('.*') ? '' : '.*'; continue; }
+      if (code[i] === '$' && code[i + 1] === '{') {
+        i += 2;
+        scan('}');
+        pattern += pattern.endsWith('.*') ? '' : '.*';
+        continue;
+      }
       if (code[i] === '\\') i++;
       pattern += esc(code[i]);
       words += code[i++];
@@ -280,13 +305,41 @@ function stringsOf(code) {
   function scan(end) {
     for (let deep = 0; i < code.length;) {
       const c = code[i];
-      if (c === '/' && code[i + 1] === '/') { while (i < code.length && code[i] !== '\n') i++; continue; }
-      if (c === '/' && code[i + 1] === '*') { i = code.indexOf('*/', i) + 2; continue; }
-      if (c === '\'' || c === '"') { quoted(c); before = 'x'; continue; }
-      if (c === '`') { template(); before = 'x'; continue; }
-      if (c === '/' && (!before || /[(,=:[!&|?{};>+]/.test(before) || /\breturn\s*$/.test(code.slice(i - 8, i)))) { for (let set = false, k = ++i; k < code.length; k++, i = k) { if (code[k] === '\\') k++; else if (code[k] === '[') set = true; else if (code[k] === ']') set = false; else if ((code[k] === '/' && !set) || code[k] === '\n') break; } i++; before = 'x'; continue; }
+      if (c === '/' && code[i + 1] === '/') {
+        while (i < code.length && code[i] !== '\n') i++;
+        continue;
+      }
+      if (c === '/' && code[i + 1] === '*') {
+        i = code.indexOf('*/', i) + 2;
+        continue;
+      }
+      if (c === "'" || c === '"') {
+        quoted(c);
+        before = 'x';
+        continue;
+      }
+      if (c === '`') {
+        template();
+        before = 'x';
+        continue;
+      }
+      if (c === '/' && (!before || /[(,=:[!&|?{};>+]/.test(before) || /\breturn\s*$/.test(code.slice(i - 8, i)))) {
+        for (let set = false, k = ++i; k < code.length; k++, i = k) {
+          if (code[k] === '\\') k++;
+          else if (code[k] === '[') set = true;
+          else if (code[k] === ']') set = false;
+          else if ((code[k] === '/' && !set) || code[k] === '\n') break;
+        }
+        i++;
+        before = 'x';
+        continue;
+      }
       if (end && c === '{') deep++;
-      if (end && c === '}' && deep-- === 0) { i++; before = 'x'; return; }
+      if (end && c === '}' && deep-- === 0) {
+        i++;
+        before = 'x';
+        return;
+      }
       if (!/\s/.test(c)) before = c;
       i++;
     }
@@ -297,9 +350,13 @@ function stringsOf(code) {
 /** For the Dev page's Log and trace tab: every function of src/ and where it is. */
 function codeMap() {
   const out = [];
-  for (const file of listFiles(path.join(ROOT, 'src')).map((f) => path.relative(ROOT, f).split(path.sep).join('/')).filter((f) => f.endsWith('.js'))) {
+  for (const file of listFiles(path.join(ROOT, 'src'))
+    .map((f) => path.relative(ROOT, f).split(path.sep).join('/'))
+    .filter((f) => f.endsWith('.js'))) {
     const code = readText(file);
-    for (const x of stringsOf(code)) if (/\s/.test(x.words) && x.words.replace(/[^a-z]/gi, '').length >= 5 && !/[<>{};]/.test(x.words)) out.push([file, code.slice(0, x.at).split('\n').length, x.pattern]);
+    for (const x of stringsOf(code))
+      if (/\s/.test(x.words) && x.words.replace(/[^a-z]/gi, '').length >= 5 && !/[<>{};]/.test(x.words))
+        out.push([file, code.slice(0, x.at).split('\n').length, x.pattern]);
   }
   return out;
 }
@@ -333,9 +390,16 @@ export async function buildBundles(dev) {
   let workerCode = guard('__vodUnmuterHooked', worker.code);
   workerCode = workerCode.replace('"__VU_HOOK_LINES__"', String(workerCode.split('\n').length + 1));
   const store = await bundle('src/store-worker/store-worker.js', {}, dev);
-  const page = await bundle('src/hook/hook-page.js', { __VU_WORKER_HOOK__: JSON.stringify(workerCode), __VU_STORE_WORKER__: JSON.stringify(store.code) }, dev);
+  const page = await bundle(
+    'src/hook/hook-page.js',
+    { __VU_WORKER_HOOK__: JSON.stringify(workerCode), __VU_STORE_WORKER__: JSON.stringify(store.code) },
+    dev,
+  );
   const dbInPage = page.inputs.filter((f) => f.startsWith('src/store-worker/'));
-  if (dbInPage.length) throw new Error(`the page's hook must reach saved audio through hook/saved-audio/store-client.js, not import ${dbInPage.join(', ')}`);
+  if (dbInPage.length)
+    throw new Error(
+      `the page's hook must reach saved audio through hook/saved-audio/store-client.js, not import ${dbInPage.join(', ')}`,
+    );
   const hookCode = guard('__vodUnmuterLoaded', `  globalThis.__vodUnmuterHooked = true;\n${page.code}`);
   const ui = await bundle('src/ui/ui.js');
   const uiCode = guard('__vodUnmuterUI', ui.code);
@@ -343,7 +407,14 @@ export async function buildBundles(dev) {
   const inputs = { worker: worker.inputs, page: page.inputs, ui: ui.inputs, store: store.inputs };
   for (const [rel, entry] of Object.entries(SCRIPTS)) {
     if (dev === false && DEV_ONLY.includes(rel)) continue;
-    const b = await bundle(entry, Object.assign(dev === undefined ? {} : { __VU_DEV_BUILD__: String(dev) }, rel === 'pages/dev/dev.js' ? { __VU_CODE_MAP__: JSON.stringify(codeMap()) } : null), dev);
+    const b = await bundle(
+      entry,
+      Object.assign(
+        dev === undefined ? {} : { __VU_DEV_BUILD__: String(dev) },
+        rel === 'pages/dev/dev.js' ? { __VU_CODE_MAP__: JSON.stringify(codeMap()) } : null,
+      ),
+      dev,
+    );
     out[rel] = b.code;
     inputs[rel] = b.inputs;
   }
@@ -362,18 +433,27 @@ function checkAllBundled(inputs) {
 
 /** A release must hold none of the dev version's files or tools. */
 function checkNoDevTools(dir, files) {
-  const bad = files.filter((f) => DEV_ONLY.includes(f) || /(^|\/)dev[/.-]/.test(f) || (f.endsWith('.js') && fs.readFileSync(path.join(dir, f), 'utf8').includes(DEV_MARK)));
+  const bad = files.filter(
+    (f) =>
+      DEV_ONLY.includes(f) ||
+      /(^|\/)dev[/.-]/.test(f) ||
+      (f.endsWith('.js') && fs.readFileSync(path.join(dir, f), 'utf8').includes(DEV_MARK)),
+  );
   if (bad.length) throw new Error(`the release build contains the dev version's tools: ${bad.join(', ')}`);
 }
 
 /** Source code for addons.mozilla.org's review: every file tracked by git. */
 function sourceZip(outFile) {
   let names;
-  try { names = execFileSync('git', ['ls-files'], { cwd: ROOT, encoding: 'utf8' }).split('\n').filter(Boolean); } catch (e) {
+  try {
+    names = execFileSync('git', ['ls-files'], { cwd: ROOT, encoding: 'utf8' }).split('\n').filter(Boolean);
+  } catch (e) {
     console.warn('source   skipped: git is not available');
     return;
   }
-  names = names.filter((n) => !/^(dist|assets\/art)\//.test(n) && !n.endsWith('.DS_Store') && fs.existsSync(path.join(ROOT, n)));
+  names = names.filter(
+    (n) => !/^(dist|assets\/art)\//.test(n) && !n.endsWith('.DS_Store') && fs.existsSync(path.join(ROOT, n)),
+  );
   zip(ROOT, names, outFile);
 }
 
@@ -387,7 +467,9 @@ function sourceZip(outFile) {
 function checkSources() {
   const base = JSON.parse(readText('manifest.json'));
   if (base.description.length > 132) {
-    throw new Error(`manifest.json: description is ${base.description.length} characters; the Chrome Web Store allows 132.`);
+    throw new Error(
+      `manifest.json: description is ${base.description.length} characters; the Chrome Web Store allows 132.`,
+    );
   }
   for (const rel of sourceFiles()) {
     if (!/\.(js|html|css|json)$/.test(rel)) continue;
@@ -396,7 +478,10 @@ function checkSources() {
       const c = ch.codePointAt(0);
       return (c >= 0xfdd0 && c <= 0xfdef) || (c & 0xfffe) === 0xfffe;
     });
-    if (bad >= 0) throw new Error(`${rel}: contains a Unicode non-character (Chrome won't load it). Use an escape like '\\uffff' instead.`);
+    if (bad >= 0)
+      throw new Error(
+        `${rel}: contains a Unicode non-character (Chrome won't load it). Use an escape like '\\uffff' instead.`,
+      );
   }
   return base;
 }
@@ -406,7 +491,11 @@ function checkSyntax(files, bundles) {
   for (const rel of files) {
     if (!rel.endsWith('.js')) continue;
     const code = bundles[rel] ?? readText(rel);
-    try { new vm.Script(code, { filename: rel }); } catch (e) { throw new Error(`${rel}: ${e.message}`); }
+    try {
+      new vm.Script(code, { filename: rel });
+    } catch (e) {
+      throw new Error(`${rel}: ${e.message}`);
+    }
   }
 }
 
@@ -432,19 +521,27 @@ async function main() {
   const { workerCode, inputs, build, ...bundles } = await buildBundles(false);
   const { workerCode: _w, inputs: devInputs, build: _b, ...devBundles } = await buildBundles(true);
   checkAllBundled(devInputs);
-  checkSyntax(sourceFiles().filter((f) => !isModule(f)).concat(Object.keys(bundles)), bundles);
+  checkSyntax(
+    sourceFiles()
+      .filter((f) => !isModule(f))
+      .concat(Object.keys(bundles)),
+    bundles,
+  );
   checkSyntax(Object.keys(devBundles), devBundles);
   await sandboxCheck(devBundles[HOOK]);
   for (const [rel, from] of Object.entries(VENDOR)) {
     if (!fs.existsSync(path.join(ROOT, from))) throw new Error(`${from} is missing: run npm ci`);
     if (rel.endsWith('.js')) checkSyntax([rel], { [rel]: readText(from) });
   }
-  if (!(base.web_accessible_resources || []).some((w) => w.resources.includes('aac-encoder.js'))) throw new Error('manifest.json: aac-encoder.js must be web-accessible (the storage worker fetches it)');
+  if (!(base.web_accessible_resources || []).some((w) => w.resources.includes('aac-encoder.js')))
+    throw new Error('manifest.json: aac-encoder.js must be web-accessible (the storage worker fetches it)');
   await sandboxCheck(bundles[HOOK]);
   await uiSandboxCheck(bundles[UI]);
   const kb = (code) => (code.length / 1024).toFixed(0) + ' KB';
   console.log(`build    ${build}`);
-  console.log(`hook     ${HOOK} from ${inputs.page.length} modules (${kb(bundles[HOOK])}, of which the player worker's copy ${kb(workerCode)}): checked (page + worker sandbox)`);
+  console.log(
+    `hook     ${HOOK} from ${inputs.page.length} modules (${kb(bundles[HOOK])}, of which the player worker's copy ${kb(workerCode)}): checked (page + worker sandbox)`,
+  );
   console.log(`ui       ${UI} from ${inputs.ui.length} modules (${kb(bundles[UI])}): checked (page sandbox)`);
 
   const manifests = {
@@ -468,7 +565,8 @@ async function main() {
   const devManifest = (m) => {
     m.name += ' (dev)';
     m.action.default_title = m.name;
-    if (m.browser_specific_settings && m.browser_specific_settings.gecko) m.browser_specific_settings.gecko.id = m.browser_specific_settings.gecko.id.replace('@', '-dev@');
+    if (m.browser_specific_settings && m.browser_specific_settings.gecko)
+      m.browser_specific_settings.gecko.id = m.browser_specific_settings.gecko.id.replace('@', '-dev@');
     return m;
   };
   for (const dev of [false, true]) {
@@ -476,7 +574,10 @@ async function main() {
       const name = browser + (dev ? '-dev' : '');
       const dir = path.join(DIST, name);
       const files = copyInto(dir, dev ? devBundles : bundles, dev);
-      fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(dev ? devManifest(makeManifest()) : makeManifest(), null, 2) + '\n');
+      fs.writeFileSync(
+        path.join(dir, 'manifest.json'),
+        JSON.stringify(dev ? devManifest(makeManifest()) : makeManifest(), null, 2) + '\n',
+      );
       files.push('manifest.json');
       if (!dev) checkNoDevTools(dir, files);
       const zipName = `twitch-vod-unmuter-${browser}-${base.version}${dev ? '-dev' : ''}.zip`;
@@ -491,5 +592,8 @@ async function main() {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  main().catch((e) => { console.error(e.message); process.exit(1); });
+  main().catch((e) => {
+    console.error(e.message);
+    process.exit(1);
+  });
 }

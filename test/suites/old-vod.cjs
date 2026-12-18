@@ -1,7 +1,9 @@
 // A VOD whose originals were deleted days ago: answered in seconds, with a
 // verdict explaining why, reasons on each part, and an auto-save offer.
 module.exports = {
-  name: 'old-vod', needs: ['old'], quick: true,
+  name: 'old-vod',
+  needs: ['old'],
+  quick: true,
   async run(t) {
     const b = await t.launch();
     const t0 = Date.now();
@@ -16,7 +18,10 @@ module.exports = {
       if (i) await t.sleep(500);
       panel = await b.page.evaluate(() => (document.querySelector('.vu-panel') || {}).textContent || '');
     }
-    t.ok(/Twitch deleted the original sound of \d+ parts: the stream ended/.test(panel), 'verdict explains the deletion');
+    t.ok(
+      /Twitch deleted the original sound of \d+ parts: the stream ended/.test(panel),
+      'verdict explains the deletion',
+    );
     t.ok(/Why\?/.test(panel) && /Auto-save .*next VODs/.test(panel), 'offers "Why?" and auto-save');
     t.ok(/deleted by Twitch/.test(panel), 'each part says "deleted by Twitch"');
   },

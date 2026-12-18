@@ -5,7 +5,13 @@ import { askPlaybackToken, usherPlaylistUrl } from '../../src/common/twitch-vod-
 
 test('askPlaybackToken asks with the given platform and login', async () => {
   let sent;
-  await askPlaybackToken(123, '_', { token: 'abc', fetchImpl: async (url, init) => { sent = { url, init }; return new Response('{}'); } });
+  await askPlaybackToken(123, '_', {
+    token: 'abc',
+    fetchImpl: async (url, init) => {
+      sent = { url, init };
+      return new Response('{}');
+    },
+  });
   assert.equal(sent.url, 'https://gql.twitch.tv/gql');
   assert.equal(sent.init.headers.Authorization, 'OAuth abc');
   const body = JSON.parse(sent.init.body);

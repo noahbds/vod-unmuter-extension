@@ -7,7 +7,15 @@ import { buildBundles } from '../../tools/build.mjs';
 import { uiSandboxCheck } from '../../tools/verify-bundles.mjs';
 import { applyUiSettings, ui } from '../../src/ui/ui-state.js';
 import { browserName } from '../../src/ui/diagnostics.js';
-import { checkingText, explainSource, mainReason, reasonText, savedCopyText, unreachableMessage, verdictLines } from '../../src/ui/explanations.js';
+import {
+  checkingText,
+  explainSource,
+  mainReason,
+  reasonText,
+  savedCopyText,
+  unreachableMessage,
+  verdictLines,
+} from '../../src/ui/explanations.js';
 import { findMutedRangeToSkip, maybeSkipMuted } from '../../src/ui/skip-muted.js';
 import { dotColor, renderBadge } from '../../src/ui/counter-panel.js';
 import { parseChannelLogin } from '../../src/pages/page-parts/channel-input.js';
@@ -15,7 +23,14 @@ import { cleanVodTitle, currentVodId } from '../../src/ui/twitch-page.js';
 
 test('the bundled ui.js is a plain script that boots in the page sandbox', async () => {
   const { 'ui.js': code, inputs } = await buildBundles();
-  for (const m of ['ui/twitch-page.js', 'ui/ui-state.js', 'ui/diagnostics.js', 'ui/explanations.js', 'ui/counter-panel.js', 'ui/seekbar.js']) {
+  for (const m of [
+    'ui/twitch-page.js',
+    'ui/ui-state.js',
+    'ui/diagnostics.js',
+    'ui/explanations.js',
+    'ui/counter-panel.js',
+    'ui/seekbar.js',
+  ]) {
     assert.ok(inputs.ui.includes(`src/${m}`), m);
   }
   assert.doesNotThrow(() => new vm.Script(code));
@@ -29,10 +44,31 @@ test('the bundled ui.js is a plain script that boots in the page sandbox', async
   const sendToUi = (data) => {
     for (const ch of page.rec.channels) for (const fn of ch.listeners) fn({ data });
   };
-  sendToUi({ type: 'result', vodId: '2940013635', quality: 'Source', restored: 0, muted: 55, reasons: { gone: 55 }, total: 3600, ranges: [] });
+  sendToUi({
+    type: 'result',
+    vodId: '2940013635',
+    quality: 'Source',
+    restored: 0,
+    muted: 55,
+    reasons: { gone: 55 },
+    total: 3600,
+    ranges: [],
+  });
   // A stale message from an earlier VOD's worker is ignored.
-  sendToUi({ type: 'result', vodId: '2938655753', quality: 'Source', restored: 60, muted: 408, reasons: { gone: 348 }, total: 37936, ranges: [] });
-  assert.ok(page.rec.posted.some((m) => m.type === 'hello' && m.vodId === '2940013635'), 'UI re-requests state for the new VOD');
+  sendToUi({
+    type: 'result',
+    vodId: '2938655753',
+    quality: 'Source',
+    restored: 60,
+    muted: 408,
+    reasons: { gone: 348 },
+    total: 37936,
+    ranges: [],
+  });
+  assert.ok(
+    page.rec.posted.some((m) => m.type === 'hello' && m.vodId === '2940013635'),
+    'UI re-requests state for the new VOD',
+  );
   const diag = await page.global.__vodUnmuterDiag();
   assert.match(diag.text, /Page: www\.twitch\.tv · VOD 2940013635/);
   assert.match(diag.text, /Result: Source · 0\/55 unmuted · gone 55/);
@@ -50,8 +86,14 @@ test('currentVodId and cleanVodTitle parse Twitch VOD URLs and page titles', () 
 });
 
 test('browserName names the browser and system from the user agent', () => {
-  assert.equal(browserName('Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15) Gecko/20100101 Firefox/140.0'), 'Firefox 140 (macOS)');
-  assert.equal(browserName('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/142.0.0.0 Edg/142.0.0.0'), 'Edge 142 (Windows)');
+  assert.equal(
+    browserName('Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15) Gecko/20100101 Firefox/140.0'),
+    'Firefox 140 (macOS)',
+  );
+  assert.equal(
+    browserName('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/142.0.0.0 Edg/142.0.0.0'),
+    'Edge 142 (Windows)',
+  );
 });
 
 test('reasonText, verdictLines, explainSource, checkingText and savedCopyText', () => {
@@ -79,23 +121,42 @@ test('reasonText, verdictLines, explainSource, checkingText and savedCopyText', 
   assert.equal(explainSource({ kind: 'other', quality: 'audio_only' }, st).name, 'Sound from the audio-only version');
   assert.match(explainSource({ kind: 'other', quality: '360p30' }, st).name, /lower sound quality/);
 
-  assert.match(checkingText({ done: 6, muted: 20, found: 3 }, { size: 6, done: 6, found: 3 }), /Early estimate: about 50%/);
-  assert.match(checkingText({ done: 6, muted: 20, found: 0 }, { size: 6, done: 6, found: 0 }), /original sound looks deleted/);
+  assert.match(
+    checkingText({ done: 6, muted: 20, found: 3 }, { size: 6, done: 6, found: 3 }),
+    /Early estimate: about 50%/,
+  );
+  assert.match(
+    checkingText({ done: 6, muted: 20, found: 0 }, { size: 6, done: 6, found: 0 }),
+    /original sound looks deleted/,
+  );
 
   assert.equal(savedCopyText({ segments: 4, saved: 4 }, st), 'yes');
-  assert.equal(savedCopyText({ segments: 4, saved: 2, removedBehind: 2 }, st), '2 of 4 segments, 2 removed (behind where you are)');
+  assert.equal(
+    savedCopyText({ segments: 4, saved: 2, removedBehind: 2 }, st),
+    '2 of 4 segments, 2 removed (behind where you are)',
+  );
   assert.equal(savedCopyText({ segments: 4, saved: 0, removedWatched: 4 }, st), 'removed after you watched it');
-  assert.equal(savedCopyText({ kind: 'pending', segments: 4, saved: 0 }, st), null, 'unchecked pending range does not claim Saved copy: none');
-  assert.match(unreachableMessage(true), /player, but it has not identified muted parts.*playlist format may have changed/i);
-  assert.match(unreachableMessage(false), /couldn't reach Twitch's player.*another extension may be starting the player/i);
+  assert.equal(
+    savedCopyText({ kind: 'pending', segments: 4, saved: 0 }, st),
+    null,
+    'unchecked pending range does not claim Saved copy: none',
+  );
+  assert.match(
+    unreachableMessage(true),
+    /player, but it has not identified muted parts.*playlist format may have changed/i,
+  );
+  assert.match(
+    unreachableMessage(false),
+    /couldn't reach Twitch's player.*another extension may be starting the player/i,
+  );
 });
 
 test('findMutedRangeToSkip and maybeSkipMuted jump past confirmed still-muted stretches', () => {
   const ranges = [
     { start: 10, end: 30, restored: true, kind: 'ok' },
-    { start: 40, end: 60, restored: false, kind: 'wait' },    // network retry pending: don't skip
+    { start: 40, end: 60, restored: false, kind: 'wait' }, // network retry pending: don't skip
     { start: 70, end: 90, restored: false, kind: 'pending' }, // still checking: don't skip
-    { start: 100, end: 130, restored: false, kind: 'no' },    // confirmed deleted: skip!
+    { start: 100, end: 130, restored: false, kind: 'no' }, // confirmed deleted: skip!
   ];
   assert.equal(findMutedRangeToSkip(ranges, 15, -1), null, 'restored range is not skipped');
   assert.equal(findMutedRangeToSkip(ranges, 45, -1), null, 'waiting-for-retry range is not skipped');
@@ -155,16 +216,45 @@ test('parseChannelLogin', () => {
 
 test('renderBadge keeps .vu-btn and .vu-spin mounted across checking progress ticks so the spin animation never resets', () => {
   class MiniNode {
-    constructor(tag) { this.tagName = String(tag || '').toUpperCase(); this.children = []; this.className = ''; this.style = { cssText: '' }; this.attrs = {}; this.textContent = ''; }
-    setAttribute(k, v) { this.attrs[k] = String(v); }
+    constructor(tag) {
+      this.tagName = String(tag || '').toUpperCase();
+      this.children = [];
+      this.className = '';
+      this.style = { cssText: '' };
+      this.attrs = {};
+      this.textContent = '';
+    }
+    setAttribute(k, v) {
+      this.attrs[k] = String(v);
+    }
     addEventListener() {}
-    append(...nodes) { for (const n of nodes) if (n instanceof MiniNode) this.children.push(n); else { const t = new MiniNode('#text'); t.textContent = String(n); this.children.push(t); } }
-    replaceChildren(...nodes) { this.children = []; this.append(...nodes); }
+    append(...nodes) {
+      for (const n of nodes)
+        if (n instanceof MiniNode) this.children.push(n);
+        else {
+          const t = new MiniNode('#text');
+          t.textContent = String(n);
+          this.children.push(t);
+        }
+    }
+    replaceChildren(...nodes) {
+      this.children = [];
+      this.append(...nodes);
+    }
     querySelector(sel) {
       const cls = sel.startsWith('.') ? sel.slice(1) : null;
       for (const c of this.children) {
-        if (cls && String(c.className || '').split(/\s+/).includes(cls)) return c;
-        if (c.querySelector) { const found = c.querySelector(sel); if (found) return found; }
+        if (
+          cls &&
+          String(c.className || '')
+            .split(/\s+/)
+            .includes(cls)
+        )
+          return c;
+        if (c.querySelector) {
+          const found = c.querySelector(sel);
+          if (found) return found;
+        }
       }
       return null;
     }
@@ -173,10 +263,23 @@ test('renderBadge keeps .vu-btn and .vu-spin mounted across checking progress ti
   globalThis.document = {
     createElement: (t) => new MiniNode(t),
     createElementNS: (_, t) => new MiniNode(t),
-    createTextNode: (t) => { const n = new MiniNode('#text'); n.textContent = String(t); return n; },
+    createTextNode: (t) => {
+      const n = new MiniNode('#text');
+      n.textContent = String(t);
+      return n;
+    },
   };
   ui.badge = new MiniNode('div');
-  ui.state = { type: 'checking', done: 10, muted: 100, found: 5, restored: 5, mutedSeconds: 1000, restoredSeconds: 50, ranges: [] };
+  ui.state = {
+    type: 'checking',
+    done: 10,
+    muted: 100,
+    found: 5,
+    restored: 5,
+    mutedSeconds: 1000,
+    restoredSeconds: 50,
+    ranges: [],
+  };
   ui.version = 1;
   renderBadge();
   const btn1 = ui.badge.querySelector('.vu-btn');
@@ -193,7 +296,7 @@ test('renderBadge keeps .vu-btn and .vu-spin mounted across checking progress ti
   assert.equal(ui.badge.querySelector('.vu-pct').textContent, '29%', 'percentage text updated in place');
 });
 
-test('a part\'s dot turns purple once all of it is saved, even while it plays from Twitch\'s original', () => {
+test("a part's dot turns purple once all of it is saved, even while it plays from Twitch's original", () => {
   const r = { kind: 'ok', restored: true, segments: 18, saved: 0, sources: [{ kind: 'original', segments: 18 }] };
   assert.equal(dotColor(r), '#22c55e');
   assert.equal(dotColor({ ...r, saved: 17 }), '#22c55e', 'not all of it yet');

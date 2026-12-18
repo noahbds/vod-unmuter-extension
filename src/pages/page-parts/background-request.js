@@ -17,5 +17,7 @@ export async function askBackground(action, extra, open = true) {
   try {
     const reply = await api.runtime.sendMessage({ vu: VU_MENU, open, request: Object.assign({ action }, extra || {}) });
     return reply || { error: true };
-  } catch (e) { return { error: true }; }
+  } catch (e) {
+    return { error: true };
+  }
 }

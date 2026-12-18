@@ -26,7 +26,9 @@ export const INSTANCE = Math.random().toString(36).slice(2, 10);
  * to open the VOD on www.twitch.tv instead.
  */
 export let ORIGIN = '';
-try { ORIGIN = scope.location.origin; } catch (e) {}
+try {
+  ORIGIN = scope.location.origin;
+} catch (e) {}
 export const RESTRICTED = /^https:\/\/(player|m)\.twitch\.tv$/.test(ORIGIN);
 
 export const realFetch = scope.fetch;
@@ -50,14 +52,20 @@ export function updateSettings(patch) {
 
 export let channel = null;
 // Unsupported
-try { channel = new BroadcastChannel(CHANNEL); } catch (e) {}
+try {
+  channel = new BroadcastChannel(CHANNEL);
+} catch (e) {}
 /**
  * The channel is shared by every twitch.tv tab: each message says which
  * tab it comes from, so a tab's counter only shows its own VOD.
  */
 export const TAB = scope.__vodUnmuterTab || '';
 /** Posts on this instance's BroadcastChannel, marked with this tab's id. */
-export const post = (msg) => { try { channel && channel.postMessage(Object.assign({ tab: TAB }, msg)); } catch (e) {} };
+export const post = (msg) => {
+  try {
+    channel && channel.postMessage(Object.assign({ tab: TAB }, msg));
+  } catch (e) {}
+};
 
 /** File URL -> true (exists) / false (gone) */
 export const known = new Map();

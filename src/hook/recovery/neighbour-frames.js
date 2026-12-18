@@ -23,8 +23,18 @@ import { describeFrames } from '../../dev/collect/hook/trace-info.js';
  * null when no quality has it.
  */
 const NEIGHBOR = {
-  lead: { delta: -1, take: (f) => f.slice(-8), what: 'last 8 AAC frames', why: 'the encoder needs the frames before a muted stretch to join it seamlessly when compressing (AAC priming)' },
-  trail: { delta: 1, take: (f) => f.slice(0, 3), what: 'first 3 AAC frames', why: 'the encoder needs the start of the part after a muted stretch to end it seamlessly when compressing (AAC frames overlap)' },
+  lead: {
+    delta: -1,
+    take: (f) => f.slice(-8),
+    what: 'last 8 AAC frames',
+    why: 'the encoder needs the frames before a muted stretch to join it seamlessly when compressing (AAC priming)',
+  },
+  trail: {
+    delta: 1,
+    take: (f) => f.slice(0, 3),
+    what: 'first 3 AAC frames',
+    why: 'the encoder needs the start of the part after a muted stretch to end it seamlessly when compressing (AAC frames overlap)',
+  },
 };
 /**
  * The `side` ('lead' or 'trail') frames of the part next to `num`, from the
@@ -40,7 +50,12 @@ export async function fetchNeighbor(job, num, side, query = '') {
   for (const dir of saveDirs(job)) {
     try {
       const ext = await renditionExt(job, dir);
-      const { bytes } = await downloadPatient(saveLimited, job.vodBase + dir + '/' + other + ext + query, undefined, side);
+      const { bytes } = await downloadPatient(
+        saveLimited,
+        job.vodBase + dir + '/' + other + ext + query,
+        undefined,
+        side,
+      );
       if (!bytes) continue;
       let frames = null;
       if (ext === '.mp4') {
@@ -51,18 +66,28 @@ export async function fetchNeighbor(job, num, side, query = '') {
         frames = audio && splitAdts(packetsToAdts(audio.packets));
       }
       if (frames && frames.length) {
-        trace('save', { job, num }, `${side} for part ${num}: ${what} of part ${other} from ${dir}`, { from: dir, part: other, frames: describeFrames(take(frames)), why });
+        trace('save', { job, num }, `${side} for part ${num}: ${what} of part ${other} from ${dir}`, {
+          from: dir,
+          part: other,
+          frames: describeFrames(take(frames)),
+          why,
+        });
         return concat(take(frames));
       }
-      trace('save', { job, num }, `${side} for part ${num}: ${dir} answered but had no AAC frames`, { from: dir, bytes: bytes.length });
-    } catch (e) { trace('save', { job, num }, `${side} for part ${num}: ${dir} failed`, { from: dir, error: e }); }
+      trace('save', { job, num }, `${side} for part ${num}: ${dir} answered but had no AAC frames`, {
+        from: dir,
+        bytes: bytes.length,
+      });
+    } catch (e) {
+      trace('save', { job, num }, `${side} for part ${num}: ${dir} failed`, { from: dir, error: e });
+    }
   }
   trace('save', { job, num }, `${side} for part ${num}: no quality had part ${other}, saved without a ${side}`, null);
   return null;
 }
 /**
- * Muted parts next to it (the part before / after isn't muted: it plays from Twitch). 
- * Whether part `num` is muted in this VOD. 
+ * Muted parts next to it (the part before / after isn't muted: it plays from Twitch).
+ * Whether part `num` is muted in this VOD.
  */
 const mutedPart = (job, num) => (job.byNum && job.byNum.has(num)) || job.segs.some((s) => s.num === num);
 /** Whether part `num` starts a muted stretch. */

@@ -8,10 +8,20 @@ const requests = [];
 const answers = new Map(); // URL -> status
 setupHookEnv({
   page: false, // the player worker
-  fetch: async (url) => { requests.push(url); return new Response('', { status: answers.get(url) || 404 }); },
+  fetch: async (url) => {
+    requests.push(url);
+    return new Response('', { status: answers.get(url) || 404 });
+  },
 });
-const rs = { ...await import(src('hook/recovery/recovery-state.js')), ...await import(src('hook/recovery/ui-updates.js')) };
-const probe = { ...(await import(src('hook/recovery/request-limits.js'))), ...(await import(src('hook/recovery/quality-order.js'))), ...(await import(src('hook/recovery/sound-sources.js'))) };
+const rs = {
+  ...(await import(src('hook/recovery/recovery-state.js'))),
+  ...(await import(src('hook/recovery/ui-updates.js'))),
+};
+const probe = {
+  ...(await import(src('hook/recovery/request-limits.js'))),
+  ...(await import(src('hook/recovery/quality-order.js'))),
+  ...(await import(src('hook/recovery/sound-sources.js'))),
+};
 const gone = await import(src('hook/saved-audio/deleted-files.js'));
 const { shortUrl, describeArg, logLines, log, logGroup } = await import(src('hook/base/hook-log.js'));
 const { jobName, partName, fileLabel, partStretches } = await import(src('hook/base/log-names.js'));
@@ -23,11 +33,37 @@ const state = await import(src('hook/base/hook-state.js'));
 
 const VOD = 'https://d1m7jfoe9zdc1j.cloudfront.net/abc123_chan_name_555_1700000000/';
 function makeJob(dir = 'chunked', extra = {}) {
-  return Object.assign({ vodKey: 'abc123_chan_name_555_1700000000', vodBase: VOD, base: VOD + dir + '/', dir, segs: [], saved: new Set(), live: false }, extra);
+  return Object.assign(
+    {
+      vodKey: 'abc123_chan_name_555_1700000000',
+      vodBase: VOD,
+      base: VOD + dir + '/',
+      dir,
+      segs: [],
+      saved: new Set(),
+      live: false,
+    },
+    extra,
+  );
 }
 function seg(job, num, extra = {}) {
-  const s = Object.assign({ job, num, query: '', start: num * 10, duration: 10, source: undefined, confirmed: false,
-    urls: { '.ts': `${job.base}${num}.ts`, '-unmuted.ts': `${job.base}${num}-unmuted.ts`, muted: `${job.base}${num}-muted.ts` } }, extra);
+  const s = Object.assign(
+    {
+      job,
+      num,
+      query: '',
+      start: num * 10,
+      duration: 10,
+      source: undefined,
+      confirmed: false,
+      urls: {
+        '.ts': `${job.base}${num}.ts`,
+        '-unmuted.ts': `${job.base}${num}-unmuted.ts`,
+        muted: `${job.base}${num}-muted.ts`,
+      },
+    },
+    extra,
+  );
   job.segs.push(s);
   return s;
 }
@@ -38,7 +74,7 @@ test('the player worker copy knows where it runs', () => {
   assert.equal(state.TAB, 'testtab1');
 });
 
-test('soundSourceOf says where a segment\'s sound comes from', () => {
+test("soundSourceOf says where a segment's sound comes from", () => {
   const job = makeJob('chunked');
   const d = (source) => rs.soundSourceOf({ job, source });
   assert.deepEqual(d('.ts'), { kind: 'original', quality: 'Source' });
@@ -68,9 +104,20 @@ test('buildRanges merges neighbouring segments of the same kind', () => {
   seg(job, 7, { source: '.ts', removedAfterWatch: 'behind' }); // not next to 5: a new range
   job.saved = new Set([0, 1, 7]);
   const r = rs.buildRanges(job.segs);
-  assert.deepEqual(r.map((x) => [x.kind, x.start, x.end, x.segments]), [
-    ['ok', 0, 30, 3], ['no', 30, 40, 1], ['wait', 40, 50, 1], ['pending', 50, 60, 1], ['ok', 70, 80, 1]]);
-  assert.deepEqual(r[0].sources, [{ kind: 'other', quality: 'audio_only', segments: 2 }, { kind: 'original', quality: 'Source', segments: 1 }]);
+  assert.deepEqual(
+    r.map((x) => [x.kind, x.start, x.end, x.segments]),
+    [
+      ['ok', 0, 30, 3],
+      ['no', 30, 40, 1],
+      ['wait', 40, 50, 1],
+      ['pending', 50, 60, 1],
+      ['ok', 70, 80, 1],
+    ],
+  );
+  assert.deepEqual(r[0].sources, [
+    { kind: 'other', quality: 'audio_only', segments: 2 },
+    { kind: 'original', quality: 'Source', segments: 1 },
+  ]);
   assert.equal(r[0].saved, 2);
   assert.equal(r[0].removedWatched, 1);
   assert.equal(r[4].removedBehind, 1);
@@ -81,34 +128,66 @@ test('buildRanges merges neighbouring segments of the same kind', () => {
 test('saveDirs: audio_only, then 480p and up from the smallest, then the low qualities', () => {
   const job = makeJob('720p60');
   state.renditions.set(VOD, ['chunked', '1080p60', '720p60', '480p30', '360p30', '160p30', 'audio_only']);
-  assert.deepEqual(probe.saveDirs(job), ['audio_only', '480p30', '720p60', '1080p60', 'chunked', '360p30'], '160p never has what the others lost');
+  assert.deepEqual(
+    probe.saveDirs(job),
+    ['audio_only', '480p30', '720p60', '1080p60', 'chunked', '360p30'],
+    '160p never has what the others lost',
+  );
   assert.deepEqual(probe.donorDirs(job), ['audio_only', '480p30', '1080p60', 'chunked', '360p30']);
   assert.ok(!probe.checkedDirs(job).includes('160p30'), 'nor is it listed as checked');
   const source = makeJob('chunked');
-  assert.deepEqual(probe.donorDirs(source), ['audio_only', '720p60', '1080p60', '360p30'], 'after Source, 480p never has the part');
+  assert.deepEqual(
+    probe.donorDirs(source),
+    ['audio_only', '720p60', '1080p60', '360p30'],
+    'after Source, 480p never has the part',
+  );
   assert.deepEqual(probe.checkedDirs(source), ['chunked', '1080p60', '720p60', '360p30', 'audio_only']);
   assert.ok(probe.saveDirs(source).includes('480p30'), 'but saving still downloads it: small, with the same sound');
   assert.ok(probe.saveDirs(makeJob('160p30')).includes('160p30'), 'watched in 160p: its own files still count');
   state.renditions.delete(VOD);
-  assert.deepEqual(probe.allDirs(job), ['chunked', '1080p60', '1080p30', '720p60', '720p30', '480p30', '360p30', '160p30'], 'master playlist not seen');
+  assert.deepEqual(
+    probe.allDirs(job),
+    ['chunked', '1080p60', '1080p30', '720p60', '720p30', '480p30', '360p30', '160p30'],
+    'master playlist not seen',
+  );
 });
 
 test('saveOrder: smaller qualities worth a try, then the file the check found, then saveDirs (both suffixes each), never twice', () => {
   const job = makeJob('chunked');
   job.vodBase = VOD + 'saveorder/';
   const dirs = ['audio_only', '720p60', 'chunked'];
-  const all = [['audio_only', '.ts'], ['audio_only', '-unmuted.ts'], ['720p60', '.ts'], ['720p60', '-unmuted.ts'], ['chunked', '.ts'], ['chunked', '-unmuted.ts']];
+  const all = [
+    ['audio_only', '.ts'],
+    ['audio_only', '-unmuted.ts'],
+    ['720p60', '.ts'],
+    ['720p60', '-unmuted.ts'],
+    ['chunked', '.ts'],
+    ['chunked', '-unmuted.ts'],
+  ];
   const ids = (list) => list.map(([d, x, sm]) => d + '/' + x + (sm ? ' (smaller)' : ''));
   // Found in Source's "-unmuted" backup: the smaller qualities' backups
   // first, while untried (the originals are likely gone too).
   const own = probe.saveOrder({ job, source: '-unmuted.ts' }, dirs);
-  assert.deepEqual(ids(own).slice(0, 3), ['audio_only/-unmuted.ts (smaller)', '720p60/-unmuted.ts (smaller)', 'chunked/-unmuted.ts']);
+  assert.deepEqual(ids(own).slice(0, 3), [
+    'audio_only/-unmuted.ts (smaller)',
+    '720p60/-unmuted.ts (smaller)',
+    'chunked/-unmuted.ts',
+  ]);
   assert.equal(own.length, all.length, 'never twice');
   // Found as an original: the smaller qualities' originals.
-  assert.deepEqual(ids(probe.saveOrder({ job, source: '.ts' }, dirs)).slice(0, 4), ['audio_only/-unmuted.ts (smaller)', 'audio_only/.ts (smaller)', '720p60/.ts (smaller)', 'chunked/.ts']);
+  assert.deepEqual(ids(probe.saveOrder({ job, source: '.ts' }, dirs)).slice(0, 4), [
+    'audio_only/-unmuted.ts (smaller)',
+    'audio_only/.ts (smaller)',
+    '720p60/.ts (smaller)',
+    'chunked/.ts',
+  ]);
   // Found in 720p60: only audio_only is smaller.
   const other = probe.saveOrder({ job, source: '720p60/.ts' }, dirs);
-  assert.deepEqual(ids(other).slice(0, 3), ['audio_only/-unmuted.ts (smaller)', 'audio_only/.ts (smaller)', '720p60/.ts']);
+  assert.deepEqual(ids(other).slice(0, 3), [
+    'audio_only/-unmuted.ts (smaller)',
+    'audio_only/.ts (smaller)',
+    '720p60/.ts',
+  ]);
   assert.equal(other.length, all.length);
   // Nothing known (or only a saved copy): the plain order.
   assert.deepEqual(probe.saveOrder({ job, source: undefined }, dirs), all);
@@ -117,15 +196,31 @@ test('saveOrder: smaller qualities worth a try, then the file the check found, t
   assert.deepEqual(probe.saveOrder({ job, source: '1080p60/.ts' }, dirs), all);
   // audio_only tried 3 times (reserved), deleted each time: no longer tried.
   // 720p60 found once in 3: still worth it (≥ 25%).
-  for (let i = 0; i < 3; i++) { probe.saveOrder({ job, source: '.ts' }, dirs, true); probe.noteSmallerSkip(job, 'audio_only/-unmuted.ts'); }
-  for (let i = 0; i < 3; i++) { probe.noteSmallerAnswer(job, 'audio_only', false); probe.noteSmallerAnswer(job, '720p60', i === 0); }
-  assert.deepEqual(ids(probe.saveOrder({ job, source: '.ts' }, dirs)).slice(0, 3), ['audio_only/-unmuted.ts (smaller)', '720p60/.ts (smaller)', 'chunked/.ts']);
+  for (let i = 0; i < 3; i++) {
+    probe.saveOrder({ job, source: '.ts' }, dirs, true);
+    probe.noteSmallerSkip(job, 'audio_only/-unmuted.ts');
+  }
+  for (let i = 0; i < 3; i++) {
+    probe.noteSmallerAnswer(job, 'audio_only', false);
+    probe.noteSmallerAnswer(job, '720p60', i === 0);
+  }
+  assert.deepEqual(ids(probe.saveOrder({ job, source: '.ts' }, dirs)).slice(0, 3), [
+    'audio_only/-unmuted.ts (smaller)',
+    '720p60/.ts (smaller)',
+    'chunked/.ts',
+  ]);
   probe.noteSmallerAnswer(job, '720p60', false); // 1 in 4: still 25%
   probe.noteSmallerAnswer(job, '720p60', false); // 1 in 5: below
-  assert.deepEqual(ids(probe.saveOrder({ job, source: '.ts' }, dirs)).slice(0, 2), ['audio_only/-unmuted.ts (smaller)', 'chunked/.ts']);
+  assert.deepEqual(ids(probe.saveOrder({ job, source: '.ts' }, dirs)).slice(0, 2), [
+    'audio_only/-unmuted.ts (smaller)',
+    'chunked/.ts',
+  ]);
   // The "-unmuted" backups' odds are their own: the originals' misses
   // don't stop them.
-  assert.deepEqual(ids(probe.saveOrder({ job, source: '-unmuted.ts' }, dirs)).slice(0, 2), ['audio_only/-unmuted.ts (smaller)', '720p60/-unmuted.ts (smaller)']);
+  assert.deepEqual(ids(probe.saveOrder({ job, source: '-unmuted.ts' }, dirs)).slice(0, 2), [
+    'audio_only/-unmuted.ts (smaller)',
+    '720p60/-unmuted.ts (smaller)',
+  ]);
   for (let i = 0; i < 3; i++) probe.noteSmallerAnswer(job, '720p60/-unmuted.ts', true);
   assert.ok(probe.smallerPromising(job, '720p60/-unmuted.ts', true), 'proven for the hand-off');
   assert.ok(!probe.smallerPromising(job, '720p60', true), 'the original stays unproven');
@@ -145,7 +240,10 @@ test('auto-save asks for the audio_only files first, and stops when a VOD has no
     await probe.tryAudioFirst(job, segs);
     for (const s of segs) await probe.resolveSegment(s);
     assert.equal(new Set(requests).size, requests.length, 'nothing asked twice');
-    return { sources: new Set(segs.map((s) => s.source)), asked: requests.map((u) => u.slice(base.length).replace(/\d+/, 'N')) };
+    return {
+      sources: new Set(segs.map((s) => s.source)),
+      asked: requests.map((u) => u.slice(base.length).replace(/\d+/, 'N')),
+    };
   };
   const count = (list, f) => list.filter((x) => x === f).length;
   // Backups: one request a part, no Source file (but for the first 3's originals).
@@ -185,13 +283,21 @@ test('a kind of file Twitch refused 10 times in a VOD and never had is asked onl
   const count = (list, f) => list.filter((x) => x === f).length;
   // Source's files all gone, audio_only's backup there for every part.
   let r = await run('deadkinds', () => ['audio_only/N-unmuted.ts']);
-  assert.ok(r.segs.every((s) => s.source === 'audio_only/-unmuted.ts'), 'every part still restorable');
+  assert.ok(
+    r.segs.every((s) => s.source === 'audio_only/-unmuted.ts'),
+    'every part still restorable',
+  );
   assert.equal(count(r.asked, 'chunked/N.ts'), 10 + 3, '10 refusals, then 1 part in 8 of the other 30');
   assert.equal(count(r.asked, 'chunked/N-unmuted.ts'), 10 + 3);
   assert.equal(count(r.asked, 'audio_only/N-unmuted.ts'), 40);
   // Source's originals back from part 13: found at the next part still asked (18), then asked for every part.
-  r = await run('comesback', (n) => (n >= 13 ? ['chunked/N.ts', 'audio_only/N-unmuted.ts'] : ['audio_only/N-unmuted.ts']));
-  assert.deepEqual(r.segs.filter((s) => s.source === '.ts').map((s) => s.num), Array.from({ length: 23 }, (_, i) => i + 18));
+  r = await run('comesback', (n) =>
+    n >= 13 ? ['chunked/N.ts', 'audio_only/N-unmuted.ts'] : ['audio_only/N-unmuted.ts'],
+  );
+  assert.deepEqual(
+    r.segs.filter((s) => s.source === '.ts').map((s) => s.num),
+    Array.from({ length: 23 }, (_, i) => i + 18),
+  );
   // Scattered: Source's original found once early, then refused 30 times: still asked for every part.
   r = await run('scattered', (n) => (n === 2 || n === 40 ? ['chunked/N.ts'] : ['audio_only/N-unmuted.ts']));
   assert.equal(count(r.asked, 'chunked/N.ts'), 40);
@@ -212,7 +318,9 @@ test('resolveSegment: a saved copy is enough (no request), else same quality fir
   const job = makeJob('chunked');
   rs.jobs.push(job);
   state.renditions.set(VOD, ['chunked', '720p60', 'audio_only']);
-  const a = seg(job, 1), b = seg(job, 2), c = seg(job, 3);
+  const a = seg(job, 1),
+    b = seg(job, 2),
+    c = seg(job, 3);
   answers.set(a.urls['-unmuted.ts'], 200);
   job.saved = new Set([2]);
   answers.set(VOD + 'audio_only/3.ts', 404);
@@ -224,8 +332,19 @@ test('resolveSegment: a saved copy is enough (no request), else same quality fir
   assert.equal(a.source, '-unmuted.ts');
   assert.equal(b.source, 'saved');
   assert.equal(c.source, '720p60/.ts');
-  assert.deepEqual(requests, [a.urls['.ts'], a.urls['-unmuted.ts'],
-    c.urls['.ts'], c.urls['-unmuted.ts'], VOD + 'audio_only/3-unmuted.ts', VOD + 'audio_only/3.ts', VOD + '720p60/3.ts'], 'saved part not asked; audio_only (its "-unmuted" backup first) before 720p60, stops at the first found');
+  assert.deepEqual(
+    requests,
+    [
+      a.urls['.ts'],
+      a.urls['-unmuted.ts'],
+      c.urls['.ts'],
+      c.urls['-unmuted.ts'],
+      VOD + 'audio_only/3-unmuted.ts',
+      VOD + 'audio_only/3.ts',
+      VOD + '720p60/3.ts',
+    ],
+    'saved part not asked; audio_only (its "-unmuted" backup first) before 720p60, stops at the first found',
+  );
 
   // Answers are remembered; "not found" also goes to the deleted-files cache.
   requests.length = 0;
@@ -239,11 +358,20 @@ test('resolveSegment: a saved copy is enough (no request), else same quality fir
 test('a server error is "unknown", never remembered as deleted', async () => {
   const url = VOD + 'chunked/500.ts';
   answers.set(url, 503);
-  const s = { job: makeJob(), num: 500, query: '', urls: { '.ts': url, '-unmuted.ts': VOD + 'chunked/500-unmuted.ts' } };
+  const s = {
+    job: makeJob(),
+    num: 500,
+    query: '',
+    urls: { '.ts': url, '-unmuted.ts': VOD + 'chunked/500-unmuted.ts' },
+  };
   // probeOnce waits between its 3 tries: fake time runs here.
   const realSetTimeout = globalThis.setTimeout;
   globalThis.setTimeout = (fn) => realSetTimeout(fn, 0);
-  try { assert.equal(await probe.findOwn(s), null); } finally { globalThis.setTimeout = realSetTimeout; }
+  try {
+    assert.equal(await probe.findOwn(s), null);
+  } finally {
+    globalThis.setTimeout = realSetTimeout;
+  }
   assert.equal(s.unknown, true);
   assert.equal(state.known.has(url), false);
 });
@@ -268,7 +396,11 @@ test('jobOf + markMissing remember deleted files per VOD, loadGone reads them ba
   assert.equal(state.known.get(VOD + '720p60/9-unmuted.ts'), false);
 
   // A VOD still recording: its newest files may not be everywhere yet.
-  const live = makeJob('chunked', { live: true, vodKey: 'live_x_1_1700000000', vodBase: 'https://cdn/live_x_1_1700000000/' });
+  const live = makeJob('chunked', {
+    live: true,
+    vodKey: 'live_x_1_1700000000',
+    vodBase: 'https://cdn/live_x_1_1700000000/',
+  });
   gone.markMissing('https://cdn/live_x_1_1700000000/chunked/1.ts', live);
   await gone.flushGone();
   assert.equal(await gone.loadGone(Object.assign(live, { segs: [{ num: 1, query: '' }] })), 0);
@@ -277,15 +409,18 @@ test('jobOf + markMissing remember deleted files per VOD, loadGone reads them ba
 
 test('makeLimiter runs at most N tasks at once, in order', async () => {
   const limited = probe.makeLimiter(2);
-  let running = 0, most = 0;
+  let running = 0,
+    most = 0;
   const order = [];
-  const task = (i) => limited(async () => {
-    running++; most = Math.max(most, running);
-    await new Promise((r) => setImmediate(r));
-    order.push(i);
-    running--;
-    return i;
-  });
+  const task = (i) =>
+    limited(async () => {
+      running++;
+      most = Math.max(most, running);
+      await new Promise((r) => setImmediate(r));
+      order.push(i);
+      running--;
+      return i;
+    });
   assert.deepEqual(await Promise.all([1, 2, 3, 4, 5].map(task)), [1, 2, 3, 4, 5]);
   assert.equal(most, 2);
   assert.deepEqual(order, [1, 2, 3, 4, 5]);
@@ -293,12 +428,24 @@ test('makeLimiter runs at most N tasks at once, in order', async () => {
 
 test('makeBytesGate: at most so many bytes at once, in order; a bigger file goes alone', async () => {
   const gate = probe.makeBytesGate(100);
-  const order = [], back = {};
-  for (const [name, n] of [['a', 60], ['b', 30], ['c', 20], ['huge', 500], ['d', 5]]) gate.take(n).then((g) => { order.push(name); back[name] = g; });
+  const order = [],
+    back = {};
+  for (const [name, n] of [
+    ['a', 60],
+    ['b', 30],
+    ['c', 20],
+    ['huge', 500],
+    ['d', 5],
+  ])
+    gate.take(n).then((g) => {
+      order.push(name);
+      back[name] = g;
+    });
   const tick = () => new Promise((r) => setTimeout(r, 0));
   await tick();
   assert.deepEqual(order, ['a', 'b'], 'c would go past it');
-  back.b(); back.b(); // given back once, however often it is called
+  back.b();
+  back.b(); // given back once, however often it is called
   await tick();
   assert.deepEqual([order.join(), gate.held()], ['a,b,c', 80]);
   back.a();
@@ -320,11 +467,19 @@ test('makeBytesGate: at most so many bytes at once, in order; a bigger file goes
 test('makeLimiter.tryRun takes a task only while at most one round waits', async () => {
   const limited = probe.makeLimiter(2);
   let release;
-  const gate = new Promise((r) => { release = r; });
+  const gate = new Promise((r) => {
+    release = r;
+  });
   let ran = 0;
-  const task = () => async () => { ran++; await gate; };
+  const task = () => async () => {
+    ran++;
+    await gate;
+  };
   // 2 run at once, 2 more may wait: the 5th is refused (the caller goes on without it).
-  assert.deepEqual([1, 2, 3, 4, 5].map(() => limited.tryRun(task())), [true, true, true, true, false]);
+  assert.deepEqual(
+    [1, 2, 3, 4, 5].map(() => limited.tryRun(task())),
+    [true, true, true, true, false],
+  );
   await new Promise((r) => setImmediate(r));
   assert.equal(ran, 2);
   release();
@@ -338,14 +493,25 @@ test('makeLimiter slows down when Twitch is busy, and is back to full speed once
   assert.equal(limited.limit(), 8);
   assert.equal(limited.slowDown(), true);
   assert.equal(limited.limit(), 4);
-  limited.slowDown(); limited.slowDown();
+  limited.slowDown();
+  limited.slowDown();
   assert.equal(limited.limit(), 1);
   assert.equal(limited.slowDown(), false, 'already one at a time');
   limited.calm();
   assert.equal(limited.limit(), 1, 'not while Twitch was busy moments ago');
   // At 1, tasks really run one at a time.
-  let running = 0, most = 0;
-  await Promise.all([1, 2, 3].map(() => limited(async () => { running++; most = Math.max(most, running); await new Promise((r) => setImmediate(r)); running--; })));
+  let running = 0,
+    most = 0;
+  await Promise.all(
+    [1, 2, 3].map(() =>
+      limited(async () => {
+        running++;
+        most = Math.max(most, running);
+        await new Promise((r) => setImmediate(r));
+        running--;
+      }),
+    ),
+  );
   assert.equal(most, 1);
   await new Promise((r) => setTimeout(r, 60));
   limited.calm();
@@ -362,7 +528,10 @@ test('a 429 or 503 answer is retried after a back-off, not taken as "deleted"', 
 });
 
 test('shortUrl strips queries (tokens) and keeps the last path parts', () => {
-  assert.equal(shortUrl('GET https://usher.ttvnw.net/vod/123.m3u8?sig=SECRET&token=SECRET done'), 'GET …/usher.ttvnw.net/vod/123.m3u8 done');
+  assert.equal(
+    shortUrl('GET https://usher.ttvnw.net/vod/123.m3u8?sig=SECRET&token=SECRET done'),
+    'GET …/usher.ttvnw.net/vod/123.m3u8 done',
+  );
   assert.equal(shortUrl('https://cdn.example/x.ts?token=SECRET'), 'cdn.example/x.ts');
   assert.equal(shortUrl('https://cdn.example/a/b/c/d/e.ts?x=1'), '…/c/d/e.ts');
   assert.equal(shortUrl('no url here'), 'no url here');
@@ -417,15 +586,27 @@ test('each checked part is logged with its place, verdict and every file asked',
   const line = logLines[logLines.length - 1];
   assert.equal(line.where, 'player');
   assert.equal(line.level, 'debug');
-  assert.match(line.text, /^chan_name 2023-11-14 · Source: part 300 \(50:00–50:10\): restored: sound from the 720p60 original file, spliced into the Source video · asked: Source original file: deleted \(remembered\), Source "-unmuted" backup: deleted \(404\), audio_only "-unmuted" backup: deleted \(404\), audio_only original file: deleted \(404\), 720p60 original file: found \(200\) · took \d+ ms$/);
+  assert.match(
+    line.text,
+    /^chan_name 2023-11-14 · Source: part 300 \(50:00–50:10\): restored: sound from the 720p60 original file, spliced into the Source video · asked: Source original file: deleted \(remembered\), Source "-unmuted" backup: deleted \(404\), audio_only "-unmuted" backup: deleted \(404\), audio_only original file: deleted \(404\), 720p60 original file: found \(200\) · took \d+ ms$/,
+  );
 
   const g = seg(job, 301, { source: null });
   assert.equal(probe.checkVerdict(g), 'stays muted: Twitch deleted the original in every quality');
-  assert.match(probe.checkVerdict(seg(job, 302, { source: null, unknown: true })), /could not be checked .* will retry/);
+  assert.match(
+    probe.checkVerdict(seg(job, 302, { source: null, unknown: true })),
+    /could not be checked .* will retry/,
+  );
   assert.equal(probe.checkVerdict(seg(job, 303, { source: 'saved' })), 'will play the copy saved on this computer');
-  assert.equal(probe.checkVerdict(seg(job, 304, { source: '.ts', confirmed: true })), 'restored: plays the Source original file (already settled by playback)');
+  assert.equal(
+    probe.checkVerdict(seg(job, 304, { source: '.ts', confirmed: true })),
+    'restored: plays the Source original file (already settled by playback)',
+  );
   assert.equal(probe.describeTried(job, []), 'nothing (answered by the saved copy or playback)');
-  assert.equal(probe.describeTried(job, [{ source: '.ts', found: null, remembered: false, tries: [503, 'network error', 503] }]), 'Source original file: no answer (503, network error, 503)');
+  assert.equal(
+    probe.describeTried(job, [{ source: '.ts', found: null, remembered: false, tries: [503, 'network error', 503] }]),
+    'Source original file: no answer (503, network error, 503)',
+  );
   rs.jobs.length = 0;
   state.renditions.delete(VOD);
 });
@@ -436,18 +617,29 @@ test('the end of a check says what can be unmuted, from where, and why not the r
   seg(job, 3, { source: '720p60/.ts' });
   seg(job, 4, { source: null });
   seg(job, 5, { source: null, unknown: true });
-  assert.equal(scan.checkSummary(job, 4, 1, 1),
+  assert.equal(
+    scan.checkSummary(job, 4, 1, 1),
     '4/6 muted parts can be unmuted (3 from original files, 1 from other qualities) · 1:00 muted in a 8:13:20 VOD' +
-    ' · 1 stay muted, deleted by Twitch in every quality: 0:40–0:50 (1 part) · 1 not checked yet (network or server errors), retried in 30 s: 0:50–1:00 (1 part)' +
-    ' · 12 files already known as deleted (no request)');
+      ' · 1 stay muted, deleted by Twitch in every quality: 0:40–0:50 (1 part) · 1 not checked yet (network or server errors), retried in 30 s: 0:50–1:00 (1 part)' +
+      ' · 12 files already known as deleted (no request)',
+  );
 });
 
 test('per-part lines: neighbours with the same answers share a line, in VOD order', () => {
   const job = makeJob('chunked');
-  const e = (num, verdict, asked, ms = 50, requestMs = 40) => ({ seg: seg(job, num, { start: num * 10, duration: 10 }), verdict, asked, ms, requestMs });
+  const e = (num, verdict, asked, ms = 50, requestMs = 40) => ({
+    seg: seg(job, num, { start: num * 10, duration: 10 }),
+    verdict,
+    asked,
+    ms,
+    requestMs,
+  });
   const lines = probe.describeChecks([
-    e(12, 'restored', 'A: found (200)', 1800, 60), e(10, 'restored', 'A: found (200)', 80, 70), e(11, 'restored', 'A: found (200)', 1200, 50),
-    e(13, 'stays muted', 'A: deleted (404)'), e(15, 'restored', 'A: found (200)'),
+    e(12, 'restored', 'A: found (200)', 1800, 60),
+    e(10, 'restored', 'A: found (200)', 80, 70),
+    e(11, 'restored', 'A: found (200)', 1200, 50),
+    e(13, 'stays muted', 'A: deleted (404)'),
+    e(15, 'restored', 'A: found (200)'),
   ]);
   assert.deepEqual(lines, [
     'parts 10–12 (1:40–2:10, 3 parts): restored · asked: A: found (200) · took 80 ms–1.8 s (mostly waiting for a free request slot: 48 at a time)',
@@ -465,7 +657,8 @@ test('partStretches lists where parts are in the VOD', () => {
 
 test('the console gets a styled badge, the text as %s (a "%" stays), and objects as they are', () => {
   globalThis.__raw = [];
-  const realLog = console.log, realWarn = console.warn;
+  const realLog = console.log,
+    realWarn = console.warn;
   console.log = (...a) => globalThis.__raw.push(a);
   console.warn = (...a) => globalThis.__raw.push(a);
   try {
@@ -477,8 +670,15 @@ test('the console gets a styled badge, the text as %s (a "%" stays), and objects
     assert.equal(where, 'player');
     assert.equal(text, 'saving failed at 50%');
     assert.equal(obj, err, 'the error itself, so the console shows its stack');
-    assert.equal(logLines[logLines.length - 1].text, 'saving failed at 50% TypeError: boom', 'the report gets it as text');
-  } finally { console.log = realLog; console.warn = realWarn; }
+    assert.equal(
+      logLines[logLines.length - 1].text,
+      'saving failed at 50% TypeError: boom',
+      'the report gets it as text',
+    );
+  } finally {
+    console.log = realLog;
+    console.warn = realWarn;
+  }
 });
 
 test('logGroup: a collapsed group in the console, title then lines in the report', () => {
@@ -490,10 +690,20 @@ test('logGroup: a collapsed group in the console, title then lines in the report
   try {
     logGroup('info', 'summary', ['line 1', 'line 2']);
     logGroup('info', 'just a line', []);
-  } finally { Object.assign(console, real); }
+  } finally {
+    Object.assign(console, real);
+  }
   assert.deepEqual(calls.slice(0, 4), [['group', 'summary'], ['log', 'line 1'], ['log', 'line 2'], ['end']]);
   assert.equal(calls[4][0], 'log', 'no details: a plain line');
-  assert.deepEqual(logLines.slice(-4).map((l) => [l.level, l.text]), [['info', 'summary'], ['debug', '  line 1'], ['debug', '  line 2'], ['info', 'just a line']]);
+  assert.deepEqual(
+    logLines.slice(-4).map((l) => [l.level, l.text]),
+    [
+      ['info', 'summary'],
+      ['debug', '  line 1'],
+      ['debug', '  line 2'],
+      ['info', 'just a line'],
+    ],
+  );
 });
 
 test('canSaveFetched: saves in whole mode, and in ahead mode once position is known and segment is ahead', async () => {
@@ -538,7 +748,13 @@ test('evictVodState frees maps for finished idle VODs without touching active sa
   rs.jobs.length = 0;
   const V1 = 'https://cdn/v1_ch_1_1700000000/';
   const V2 = 'https://cdn/v2_ch_2_1700000000/';
-  const idle = makeJob('chunked', { vodBase: V1, base: V1 + 'chunked/', finished: true, saving: false, compressing: false });
+  const idle = makeJob('chunked', {
+    vodBase: V1,
+    base: V1 + 'chunked/',
+    finished: true,
+    saving: false,
+    compressing: false,
+  });
   const busy = makeJob('chunked', { vodBase: V2, base: V2 + 'chunked/', finished: true, saving: true });
   const s1 = seg(idle, 1);
   state.segments.set(s1.urls['.ts'], s1);

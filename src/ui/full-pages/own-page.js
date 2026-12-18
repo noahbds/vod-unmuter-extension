@@ -6,6 +6,12 @@
  */
 export function isOwnPage(hash, loc) {
   const l = loc || (typeof location !== 'undefined' ? location : null);
-  return !!(l && l.hostname === 'www.twitch.tv' && l.pathname === '/robots.txt' &&
-    String(l.hash || '').startsWith(hash) && typeof window !== 'undefined' && window === window.top);
+  return !!(
+    l &&
+    l.hostname === 'www.twitch.tv' &&
+    l.pathname === '/robots.txt' &&
+    String(l.hash || '').startsWith(hash) &&
+    typeof window !== 'undefined' &&
+    window === window.top
+  );
 }

@@ -49,7 +49,12 @@ export function reasonOf(seg) {
   return 'gone';
 }
 /** How many parts are muted for each reason: { restored: 12, gone: 3, … }. */
-export const countReasons = (segs) => segs.reduce((m, x) => { const r = reasonOf(x); m[r] = (m[r] || 0) + 1; return m; }, {});
+export const countReasons = (segs) =>
+  segs.reduce((m, x) => {
+    const r = reasonOf(x);
+    m[r] = (m[r] || 0) + 1;
+    return m;
+  }, {});
 
 /** - Ranges split where the color changes: restored / waiting / muted. */
 export function buildRanges(segs) {
@@ -61,7 +66,17 @@ export function buildRanges(segs) {
     const kind = restored ? 'ok' : reason === 'checking' ? 'pending' : reason === 'network' ? 'wait' : 'no';
     const contiguous = cur && Math.abs(cur.end - s.start) < 0.5 && cur.kind === kind;
     if (!contiguous) {
-      cur = { start: s.start, end: s.start, segments: 0, restored, kind, sources: new Map(), reasons: {}, saved: 0, removedWatched: 0 };
+      cur = {
+        start: s.start,
+        end: s.start,
+        segments: 0,
+        restored,
+        kind,
+        sources: new Map(),
+        reasons: {},
+        saved: 0,
+        removedWatched: 0,
+      };
       ranges.push(cur);
     }
     cur.end = s.start + s.duration;
@@ -78,9 +93,16 @@ export function buildRanges(segs) {
     }
   }
   return ranges.map((r) => ({
-    start: r.start, end: r.end, segments: r.segments, restored: r.restored, kind: r.kind,
+    start: r.start,
+    end: r.end,
+    segments: r.segments,
+    restored: r.restored,
+    kind: r.kind,
     sources: [...r.sources.values()].sort((a, b) => b.segments - a.segments),
-    reasons: r.reasons, saved: r.saved, removedWatched: r.removedWatched, removedBehind: r.removedBehind || 0,
+    reasons: r.reasons,
+    saved: r.saved,
+    removedWatched: r.removedWatched,
+    removedBehind: r.removedBehind || 0,
   }));
 }
 
@@ -89,7 +111,13 @@ export function buildRanges(segs) {
  * seek bar and the panel fill in live).
  */
 export function sendResult(job, checking) {
-  let restored = 0, fromOther = 0, fromSaved = 0, mutedSeconds = 0, restoredSeconds = 0, saved = 0, unknown = 0;
+  let restored = 0,
+    fromOther = 0,
+    fromSaved = 0,
+    mutedSeconds = 0,
+    restoredSeconds = 0,
+    saved = 0,
+    unknown = 0;
   for (const s of job.segs) {
     mutedSeconds += s.duration;
     if (job.saved.has(s.num)) saved++;
@@ -102,22 +130,52 @@ export function sendResult(job, checking) {
   }
   if (isCurrent(job)) {
     post({
-      type: checking ? 'checking' : 'result', key: job.key, vod: job.vod, vodKey: job.vodKey, vodId: job.vodId || null,
-      instance: INSTANCE, playing: !!job.lastSegmentAt && Date.now() - job.lastSegmentAt < PLAYING_MS,
-      done: job.done, found: job.found, sample: job.sample || null, allGoneAfterH: ALL_GONE_AFTER_H,
-      quality: prettyQuality(job.dir), total: job.total,
-      muted: job.segs.length, restored, fromOther, fromSaved, mutedSeconds, restoredSeconds,
-      skipped: job.skipped || 0, unknown,
+      type: checking ? 'checking' : 'result',
+      key: job.key,
+      vod: job.vod,
+      vodKey: job.vodKey,
+      vodId: job.vodId || null,
+      instance: INSTANCE,
+      playing: !!job.lastSegmentAt && Date.now() - job.lastSegmentAt < PLAYING_MS,
+      done: job.done,
+      found: job.found,
+      sample: job.sample || null,
+      allGoneAfterH: ALL_GONE_AFTER_H,
+      quality: prettyQuality(job.dir),
+      total: job.total,
+      muted: job.segs.length,
+      restored,
+      fromOther,
+      fromSaved,
+      mutedSeconds,
+      restoredSeconds,
+      skipped: job.skipped || 0,
+      unknown,
       reasons: countReasons(job.segs),
       mp4: !!job.mp4,
-      checkedQualities: checkedDirs(job).concat(checkedDirs(job).includes('audio_only') ? [] : ['audio_only']).map(prettyQuality),
-      channel: job.channel || parseVodKey(job.vodKey).channel, endedAt: job.endedAt || null, sampleSize: job.sample ? job.sample.size : 0,
+      checkedQualities: checkedDirs(job)
+        .concat(checkedDirs(job).includes('audio_only') ? [] : ['audio_only'])
+        .map(prettyQuality),
+      channel: job.channel || parseVodKey(job.vodKey).channel,
+      endedAt: job.endedAt || null,
+      sampleSize: job.sample ? job.sample.size : 0,
       ranges: buildRanges(job.segs),
       save: {
-        enabled: !!settings.saveAudio, mode: settings.saveMode, forced: !!job.forceSave, pinned: !!job.pinned,
-        saved, savable: Math.max(restored, saved), active: job.saving,
-        bytes: job.savedBytes, savedAt: job.savedAt, paused: job.noSave,
-        quality: settings.saveQuality, aac: aacSupported, limitReached: !!job.limitReached, storageFull: !!job.storageFull, maxMB: Number(settings.maxStorageMB) || 0,
+        enabled: !!settings.saveAudio,
+        mode: settings.saveMode,
+        forced: !!job.forceSave,
+        pinned: !!job.pinned,
+        saved,
+        savable: Math.max(restored, saved),
+        active: job.saving,
+        bytes: job.savedBytes,
+        savedAt: job.savedAt,
+        paused: job.noSave,
+        quality: settings.saveQuality,
+        aac: aacSupported,
+        limitReached: !!job.limitReached,
+        storageFull: !!job.storageFull,
+        maxMB: Number(settings.maxStorageMB) || 0,
         compressing: job.compressing ? { done: job.compressDone, total: job.compressTotal } : null,
       },
     });
@@ -133,7 +191,10 @@ export function sendState(job) {
 /** sendState, at most every 250 ms. */
 export function throttledProgress(job) {
   if (job.progressTimer) return;
-  job.progressTimer = setTimeout(() => { job.progressTimer = null; if (!job.finished) sendState(job); }, 250);
+  job.progressTimer = setTimeout(() => {
+    job.progressTimer = null;
+    if (!job.finished) sendState(job);
+  }, 250);
 }
 
 /**
@@ -142,5 +203,8 @@ export function throttledProgress(job) {
  */
 export function scheduleResult(job) {
   if (job.resultTimer) return;
-  job.resultTimer = setTimeout(() => { job.resultTimer = null; sendResult(job); }, 400);
+  job.resultTimer = setTimeout(() => {
+    job.resultTimer = null;
+    sendResult(job);
+  }, 400);
 }

@@ -33,7 +33,11 @@ function within(promise, what, giveUp) {
  * AbortController, if it has one.
  */
 export async function timedFetch(url, init, ctrl = new AbortController()) {
-  const r = await within((devHooks.fetch || realFetch).call(scope, url, Object.assign({}, init, { signal: ctrl.signal })), 'no answer', () => ctrl.abort());
+  const r = await within(
+    (devHooks.fetch || realFetch).call(scope, url, Object.assign({}, init, { signal: ctrl.signal })),
+    'no answer',
+    () => ctrl.abort(),
+  );
   controllers.set(r, ctrl);
   return r;
 }
@@ -45,13 +49,18 @@ export async function timedFetch(url, init, ctrl = new AbortController()) {
  */
 export async function readBody(r) {
   const ctrl = controllers.get(r);
-  const stop = () => { if (ctrl) ctrl.abort(); };
+  const stop = () => {
+    if (ctrl) ctrl.abort();
+  };
   if (!r.body || !r.body.getReader) return new Uint8Array(await within(r.arrayBuffer(), 'no data', stop));
   const reader = r.body.getReader();
   let buf = new Uint8Array(Number(r.headers.get('content-length')) || 65536);
   let size = 0;
   for (;;) {
-    const { done, value } = await within(reader.read(), 'no new data', () => { reader.cancel().catch(() => {}); stop(); });
+    const { done, value } = await within(reader.read(), 'no new data', () => {
+      reader.cancel().catch(() => {});
+      stop();
+    });
     if (done) break;
     if (size + value.length > buf.length) {
       const bigger = new Uint8Array(Math.max(buf.length * 2, size + value.length));

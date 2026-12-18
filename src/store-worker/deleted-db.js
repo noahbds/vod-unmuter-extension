@@ -25,7 +25,9 @@ export async function goneAdd(batch) {
         };
       }
     });
-  } catch (e) { log('debug', 'could not remember deleted files (only a speed-up)', e); }
+  } catch (e) {
+    log('debug', 'could not remember deleted files (only a speed-up)', e);
+  }
 }
 
 /** A VOD's record of deleted files, or null. */
@@ -33,15 +35,22 @@ export async function goneGet(vod) {
   try {
     return await idb('gone', 'readonly', (store, out) => {
       const r = store.get(vod);
-      r.onsuccess = () => { out.value = r.result; };
+      r.onsuccess = () => {
+        out.value = r.result;
+      };
     });
-  } catch (e) { return null; }
+  } catch (e) {
+    return null;
+  }
 }
 
 /** Forgets a VOD's deleted files (every VOD's without one). */
 export async function clearGone(vod) {
   try {
-    await idb('gone', 'readwrite', (store) => { if (vod) store.delete(vod); else store.clear(); });
+    await idb('gone', 'readwrite', (store) => {
+      if (vod) store.delete(vod);
+      else store.clear();
+    });
   } catch (e) {}
 }
 

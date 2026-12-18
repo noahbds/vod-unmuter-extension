@@ -5,5 +5,9 @@ import { canEncodeAac } from '../../common/aac-config.js';
 
 export let aacSupported = null;
 (async () => {
-  try { aacSupported = await canEncodeAac(); } catch (e) { aacSupported = false; }
+  try {
+    aacSupported = await canEncodeAac();
+  } catch (e) {
+    aacSupported = false;
+  }
 })();

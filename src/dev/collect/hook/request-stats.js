@@ -20,7 +20,10 @@
 export const requestStats = new Map();
 
 /** A file URL's quality folder. */
-const folderOf = (url) => String(url).split(/[?#]/)[0].replace(/[^/]+\/[^/]+$/, '');
+const folderOf = (url) =>
+  String(url)
+    .split(/[?#]/)[0]
+    .replace(/[^/]+\/[^/]+$/, '');
 
 /**
  * `status`: the HTTP status, or 'error' (network error, aborted).
@@ -30,7 +33,10 @@ export function countRequest(url, kind, status, bytes = 0) {
   const folder = folderOf(url);
   if (!folder) return;
   let s = requestStats.get(folder);
-  if (!s) { s = { started: Date.now(), kinds: {}, bytes: 0, handed: 0 }; requestStats.set(folder, s); }
+  if (!s) {
+    s = { started: Date.now(), kinds: {}, bytes: 0, handed: 0 };
+    requestStats.set(folder, s);
+  }
   const k = s.kinds[kind] || (s.kinds[kind] = {});
   k[status] = (k[status] || 0) + 1;
   s.bytes += Number(bytes) || 0;
@@ -53,8 +59,19 @@ export function describeRequests(vodBase) {
   const order = ['check', 'probe', 'save', 'lead', 'trail', 'play'];
   const kinds = Object.keys(s.kinds).sort((a, b) => order.indexOf(a) - order.indexOf(b));
   const total = kinds.reduce((n, k) => n + Object.values(s.kinds[k]).reduce((a, b) => a + b, 0), 0);
-  return `${total} request(s): ` + kinds.map((k) => `${k} ${Object.entries(s.kinds[k]).map(([st, n]) => `${st}×${n}`).join(' ')}`).join(' · ') +
-    (s.handed ? ` · ${s.handed} saved straight from a check` : '') + ` · ${(s.bytes / 1e6).toFixed(1)} MB downloaded`;
+  return (
+    `${total} request(s): ` +
+    kinds
+      .map(
+        (k) =>
+          `${k} ${Object.entries(s.kinds[k])
+            .map(([st, n]) => `${st}×${n}`)
+            .join(' ')}`,
+      )
+      .join(' · ') +
+    (s.handed ? ` · ${s.handed} saved straight from a check` : '') +
+    ` · ${(s.bytes / 1e6).toFixed(1)} MB downloaded`
+  );
 }
 
 /** A copy, for the check history and the Dev page. */

@@ -1,11 +1,13 @@
 // The extension can't get into Twitch's player (another extension kept the
 // browser's own Worker): the counter says "Not active" and explains.
 module.exports = {
-  name: 'not-active', needs: ['recent'],
+  name: 'not-active',
+  needs: ['recent'],
   async run(t) {
     const b = await t.launch();
     await b.page.addInitScript(() => {
-      const W = window.Worker, B = window.Blob;
+      const W = window.Worker,
+        B = window.Blob;
       Object.defineProperty(window, 'Worker', { get: () => W, set: () => {}, configurable: false });
       Object.defineProperty(window, 'Blob', { get: () => B, set: () => {}, configurable: false });
     });

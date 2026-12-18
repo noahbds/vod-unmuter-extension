@@ -30,9 +30,20 @@ const traceOf = (e, stage, vod) => {
 };
 /** Older exports only have the mute watch's readable form. */
 const watchOf = (m) => ({
-  vodId: m.vodId, channel: m.channel, firstSeenAt: utc(m.firstSeen), lastAt: utc(m.lastLook), live: m.live, endedAt: utc(m.endedAt),
-  events: (m.events || []).map((e) => ({ at: utc(e.time), prevAt: utc(e.previousLook), live: e.live, mutedSec: e.mutedSec })),
-  checks: (m.checks || []).map((c) => ({ at: utc(c.time), mutedSec: c.mutedSec, result: c.result })), results: [],
+  vodId: m.vodId,
+  channel: m.channel,
+  firstSeenAt: utc(m.firstSeen),
+  lastAt: utc(m.lastLook),
+  live: m.live,
+  endedAt: utc(m.endedAt),
+  events: (m.events || []).map((e) => ({
+    at: utc(e.time),
+    prevAt: utc(e.previousLook),
+    live: e.live,
+    mutedSec: e.mutedSec,
+  })),
+  checks: (m.checks || []).map((c) => ({ at: utc(c.time), mutedSec: c.mutedSec, result: c.result })),
+  results: [],
 });
 
 /**
@@ -43,41 +54,109 @@ export const FORMAT = 2;
 /** An export's files read back as the page's data. */
 export function readExport(files, name) {
   const summaryName = [...files.keys()].find((n) => /(^|\/)summary\.json$/.test(n));
-  if (!summaryName) throw new Error('this isn\'t an export of the Dev page (no summary.json in it)');
+  if (!summaryName) throw new Error("this isn't an export of the Dev page (no summary.json in it)");
   const root = summaryName.slice(0, -'summary.json'.length);
   const text = (n) => files.get(root + n);
   const broken = [];
   /** (One file cut short doesn't keep the others from being read.) */
-  const json = (n, or) => { const t = text(n); if (t === undefined) return or; try { return JSON.parse(t); } catch (e) { if (n === 'summary.json') throw new Error(`${n} can't be read: ${e.message}`); broken.push({ what: n, why: `can't be read: ${e.message}` }); return or === undefined ? [] : or; } };
-  const summary = json('summary.json', {}), missing = (summary.missing || []).slice();
-  if (summary.format > FORMAT) missing.unshift({ what: 'A newer format', why: `this export is of format ${summary.format}, this page knows up to ${FORMAT}: some of it may be missing or wrong. Open it with version ${summary.version} or later` });
-  const x = { name, version: summary.version, userAgent: summary.userAgent, now: Date.parse(summary.exportedAt) || Date.now(), format: summary.format || 1, bg: json('background/log.json') || parseLog(text('background/log.txt')), runs: json('background/runs.json', []), allLines: json('page/log.json') || parseLog(text('page/log.txt')), vods: [], parts: {} };
+  const json = (n, or) => {
+    const t = text(n);
+    if (t === undefined) return or;
+    try {
+      return JSON.parse(t);
+    } catch (e) {
+      if (n === 'summary.json') throw new Error(`${n} can't be read: ${e.message}`);
+      broken.push({ what: n, why: `can't be read: ${e.message}` });
+      return or === undefined ? [] : or;
+    }
+  };
+  const summary = json('summary.json', {}),
+    missing = (summary.missing || []).slice();
+  if (summary.format > FORMAT)
+    missing.unshift({
+      what: 'A newer format',
+      why: `this export is of format ${summary.format}, this page knows up to ${FORMAT}: some of it may be missing or wrong. Open it with version ${summary.version} or later`,
+    });
+  const x = {
+    name,
+    version: summary.version,
+    userAgent: summary.userAgent,
+    now: Date.parse(summary.exportedAt) || Date.now(),
+    format: summary.format || 1,
+    bg: json('background/log.json') || parseLog(text('background/log.txt')),
+    runs: json('background/runs.json', []),
+    allLines: json('page/log.json') || parseLog(text('page/log.txt')),
+    vods: [],
+    parts: {},
+  };
   for (const n of files.keys()) {
     if (!n.startsWith(root) || !n.endsWith('.json')) continue;
     const path = n.slice(root.length).split('/');
     const stage = path[path.length - 1].slice(0, -5);
-    if (path[0] === 'background' && path.length === 2 && !['runs', 'log', 'mute-timeline', 'state', 'runs-detailed', 'channels', 'history', 'live-state'].includes(stage)) for (const e of json(`background/${stage}.json`)) x.bg.push(traceOf(e, stage));
+    if (
+      path[0] === 'background' &&
+      path.length === 2 &&
+      !['runs', 'log', 'mute-timeline', 'state', 'runs-detailed', 'channels', 'history', 'live-state'].includes(stage)
+    )
+      for (const e of json(`background/${stage}.json`)) x.bg.push(traceOf(e, stage));
     if (path[0] === 'other') for (const e of json(`other/${stage}.json`)) x.allLines.push(traceOf(e, stage));
     if (path[0] === 'vods' && stage === 'vod') {
       const dir = path.slice(0, 2).join('/');
       const v = json(`${dir}/vod.json`);
-      x.vods.push({ vod: v.folder, vodId: v.vodId, channel: v.channel, title: v.title, streamedAt: v.streamedAt ? Date.parse(v.streamedAt) : null, muted: v.muted, restorable: v.restorable, segments: v.savedParts, bytes: v.savedBytes, dev: { checks: v.checks || [] } });
+      x.vods.push({
+        vod: v.folder,
+        vodId: v.vodId,
+        channel: v.channel,
+        title: v.title,
+        streamedAt: v.streamedAt ? Date.parse(v.streamedAt) : null,
+        muted: v.muted,
+        restorable: v.restorable,
+        segments: v.savedParts,
+        bytes: v.savedBytes,
+        dev: { checks: v.checks || [] },
+      });
       const stored = json(`${dir}/saved-parts.json`, null);
       if (stored) x.parts[v.folder] = stored;
       for (const m of files.keys()) {
         const own = m.startsWith(`${root}${dir}/`) && m.endsWith('.json') ? m.slice(`${root}${dir}/`.length, -5) : '';
-        if (own && !['vod', 'saved-parts', 'parts', 'timeline'].includes(own)) for (const e of json(`${dir}/${own}.json`)) x.allLines.push(traceOf(e, own, v.folder));
+        if (own && !['vod', 'saved-parts', 'parts', 'timeline'].includes(own))
+          for (const e of json(`${dir}/${own}.json`)) x.allLines.push(traceOf(e, own, v.folder));
       }
     }
   }
-  for (const l of x.allLines.concat(x.bg)) if (l.stage === 'answer' && l.data && l.data.file) l.data.text = text(l.data.file);
+  for (const l of x.allLines.concat(x.bg))
+    if (l.stage === 'answer' && l.data && l.data.file) l.data.text = text(l.data.file);
   const state = json('background/state.json', {});
-  x.muteWatch = state.muteWatch || Object.fromEntries(json('background/mute-timeline.json', []).map((m) => [m.vodId, watchOf(m)]));
-  Object.assign(x, { autoState: state.autoState || {}, selections: state.selections || [], settings: state.settings || null, life: state.life || {}, history: state.history || {}, watched: state.watched || {}, liveState: json('background/live-state.json', null), tools: json('page/tools.json', []), vods: json('page/saved.json') || x.vods });
+  x.muteWatch =
+    state.muteWatch || Object.fromEntries(json('background/mute-timeline.json', []).map((m) => [m.vodId, watchOf(m)]));
+  Object.assign(x, {
+    autoState: state.autoState || {},
+    selections: state.selections || [],
+    settings: state.settings || null,
+    life: state.life || {},
+    history: state.history || {},
+    watched: state.watched || {},
+    liveState: json('background/live-state.json', null),
+    tools: json('page/tools.json', []),
+    vods: json('page/saved.json') || x.vods,
+  });
   const kept = json('background/history.json', {});
-  Object.assign(x, { archive: kept.archive || {}, space: kept.space || [], awake: kept.awake || [], snapshots: kept.snapshots || [], lastExport: kept.lastExport || null });
+  Object.assign(x, {
+    archive: kept.archive || {},
+    space: kept.space || [],
+    awake: kept.awake || [],
+    snapshots: kept.snapshots || [],
+    lastExport: kept.lastExport || null,
+  });
   missing.push(...broken);
-  Object.assign(x, { missing, note: summary.note || '', scope: summary.scope || null, safe: summary.names === 'made up', apart: summary.differentFromLive || [], notes: json('notes.json', {}) });
+  Object.assign(x, {
+    missing,
+    note: summary.note || '',
+    scope: summary.scope || null,
+    safe: summary.names === 'made up',
+    apart: summary.differentFromLive || [],
+    notes: json('notes.json', {}),
+  });
   x.allLines.sort((a, b) => a.t - b.t);
   x.bg.sort((a, b) => a.t - b.t);
   return x;
@@ -86,7 +165,8 @@ export function readExport(files, name) {
 /** A chosen or dropped ZIP, or a dropped folder (an export unzipped). */
 export async function filesOf(item) {
   if (!item.isDirectory && !item.isFile) return readZip(new Uint8Array(await item.arrayBuffer()));
-  if (item.isFile) return readZip(new Uint8Array(await (await new Promise((ok, no) => item.file(ok, no))).arrayBuffer()));
+  if (item.isFile)
+    return readZip(new Uint8Array(await (await new Promise((ok, no) => item.file(ok, no))).arrayBuffer()));
   const out = new Map();
   const walk = async (dir) => {
     const reader = dir.createReader();
@@ -95,7 +175,8 @@ export async function filesOf(item) {
       if (!list.length) return;
       for (const e of list) {
         if (e.isDirectory) await walk(e);
-        else if (!e.name.startsWith('.')) out.set(e.fullPath.slice(1), await (await new Promise((ok, no) => e.file(ok, no))).text());
+        else if (!e.name.startsWith('.'))
+          out.set(e.fullPath.slice(1), await (await new Promise((ok, no) => e.file(ok, no))).text());
       }
     }
   };

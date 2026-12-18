@@ -6,23 +6,41 @@ import { setupHookEnv, src } from '../helpers/env.mjs';
 
 let answer; // (url, init) => Response or promise
 const asked = [];
-setupHookEnv({ page: true, fetch: (url, init) => { asked.push(url); return answer(url, init); } });
+setupHookEnv({
+  page: true,
+  fetch: (url, init) => {
+    asked.push(url);
+    return answer(url, init);
+  },
+});
 const { readBody, stall, timedFetch } = await import(src('hook/base/timed-fetch.js'));
-const probe = { ...(await import(src('hook/recovery/request-limits.js'))), ...(await import(src('hook/recovery/quality-order.js'))), ...(await import(src('hook/recovery/sound-sources.js'))) };
+const probe = {
+  ...(await import(src('hook/recovery/request-limits.js'))),
+  ...(await import(src('hook/recovery/quality-order.js'))),
+  ...(await import(src('hook/recovery/sound-sources.js'))),
+};
 stall.ms = 60;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 // A body sent in chunks, `gap` ms apart; `stuckAt`: never continues from there.
-const body = (chunks, gap, stuckAt = Infinity) => new ReadableStream({
-  async start(c) {
-    for (let i = 0; i < chunks.length; i++) { if (i >= stuckAt) return; await wait(gap); c.enqueue(chunks[i]); }
-    c.close();
-  },
-});
+const body = (chunks, gap, stuckAt = Infinity) =>
+  new ReadableStream({
+    async start(c) {
+      for (let i = 0; i < chunks.length; i++) {
+        if (i >= stuckAt) return;
+        await wait(gap);
+        c.enqueue(chunks[i]);
+      }
+      c.close();
+    },
+  });
 const bytes = (n, v) => new Uint8Array(n).fill(v);
 
 test('no answer: aborted and rejected, even by a fetch that ignores the abort', async () => {
   let signal;
-  answer = (_u, init) => { signal = init.signal; return new Promise(() => {}); };
+  answer = (_u, init) => {
+    signal = init.signal;
+    return new Promise(() => {});
+  };
   await assert.rejects(timedFetch('https://x/1.ts'), /no answer for 0\.06 s/);
   assert.ok(signal.aborted);
 });

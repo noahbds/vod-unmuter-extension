@@ -13,7 +13,10 @@ test('concat joins byte arrays', () => {
 
 test('splitAdts cuts a stream into its frames, skipping junk, stopping at a cut frame', () => {
   const f = frames(3);
-  assert.deepEqual(splitAdts(concat(f)).map((x) => [...x]), f.map((x) => [...x]));
+  assert.deepEqual(
+    splitAdts(concat(f)).map((x) => [...x]),
+    f.map((x) => [...x]),
+  );
   assert.equal(splitAdts(concat([new Uint8Array([1, 2, 3]), ...f])).length, 3, 'junk before');
   const whole = concat(f);
   assert.equal(splitAdts(whole.subarray(0, whole.length - 10)).length, 2, 'last frame cut short');
@@ -24,7 +27,7 @@ test('adtsInfo reads the sample rate and channels', () => {
   assert.deepEqual(adtsInfo(adtsFrame(10, { rateIndex: 4, channels: 1 })), { sampleRate: 44100, channels: 1 });
 });
 
-test('packetsToAdts gets the frames back out of a segment\'s audio packets', () => {
+test("packetsToAdts gets the frames back out of a segment's audio packets", () => {
   const s = segment({ frames: 7 });
   assert.deepEqual(packetsToAdts(extractAudio(s.bytes).packets), s.es);
 });
@@ -35,7 +38,11 @@ test('muxAdts -> packetsToAdts -> splitAdts gives back the same frames and times
     const packets = muxAdts(f, 900000, 48000);
     assert.equal(packets.length % PKT, 0);
     for (const p of packetsOf(packets)) assert.equal(p[0], 0x47);
-    assert.deepEqual(splitAdts(packetsToAdts(packets)).map((x) => [...x]), f.map((x) => [...x]), `${n} frames`);
+    assert.deepEqual(
+      splitAdts(packetsToAdts(packets)).map((x) => [...x]),
+      f.map((x) => [...x]),
+      `${n} frames`,
+    );
     // A segment made of these packets says it starts at the same time.
     const seg = join([pat(0x1000), pmt(0x1000, [{ type: 0x0f, pid: 0x100 }]), ...packetsOf(packets)]);
     assert.equal(scanTs(seg).pts, 900000);
@@ -47,8 +54,11 @@ test('muxAdts: 4 frames per PES, timestamps 1024 samples apart, counters 0..15',
   const starts = packets.filter((p) => p[1] & 0x40);
   assert.equal(starts.length, 3);
   const ptsOf = (p) => {
-    const o = (p[3] & 0x20) ? 5 + p[4] : 4;
-    return ((p[o + 9] >> 1) & 7) * 1073741824 + ((p[o + 10] << 22) | ((p[o + 11] >> 1) << 15) | (p[o + 12] << 7) | (p[o + 13] >> 1));
+    const o = p[3] & 0x20 ? 5 + p[4] : 4;
+    return (
+      ((p[o + 9] >> 1) & 7) * 1073741824 +
+      ((p[o + 10] << 22) | ((p[o + 11] >> 1) << 15) | (p[o + 12] << 7) | (p[o + 13] >> 1))
+    );
   };
   assert.deepEqual(starts.map(ptsOf), [0, 4 * 1920, 8 * 1920]); // 1024 samples at 48 kHz = 1920 ticks
   packets.forEach((p, i) => assert.equal(p[3] & 0x0f, i % 16));
@@ -67,7 +77,10 @@ test('re-muxed audio (as saved "aac" copies are) splices into a muted segment', 
   const audio = { type: 0x0f, pts: 900000, packets: muxAdts(f, 900000, 48000) };
   const out = spliceAudio(target.bytes, audio);
   assert.ok(out);
-  assert.deepEqual(splitAdts(packetsToAdts(extractAudio(out).packets)).map((x) => [...x]), f.map((x) => [...x]));
+  assert.deepEqual(
+    splitAdts(packetsToAdts(extractAudio(out).packets)).map((x) => [...x]),
+    f.map((x) => [...x]),
+  );
 });
 
 test('splitAdts skips a stray 0xFFF inside the data instead of dropping the rest', async () => {
@@ -77,7 +90,9 @@ test('splitAdts skips a stray 0xFFF inside the data instead of dropping the rest
   // Junk with a fake sync word claiming a length past the end, then two real frames.
   const junk = new Uint8Array([0xff, 0xf1, 0x50, 0x80, 0xff, 0xff, 0xfc, 0x00]);
   const es = new Uint8Array(junk.length + a.length + b.length);
-  es.set(junk); es.set(a, junk.length); es.set(b, junk.length + a.length);
+  es.set(junk);
+  es.set(a, junk.length);
+  es.set(b, junk.length + a.length);
   const frames = splitAdts(es);
   assert.equal(frames.length, 2);
   assert.equal(frames[0].length, a.length);

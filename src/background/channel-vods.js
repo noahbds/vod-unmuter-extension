@@ -106,7 +106,6 @@ function saveFirst(a, b) {
   return (RECENT_FIRST[a.lasting] ?? 1) - (RECENT_FIRST[b.lasting] ?? 1) || b.endedAt - a.endedAt;
 }
 
-
 /**
  * VODs of the auto-save channels that may still have originals to save.
  * `saved` (vodId -> { segments, restorable, checkedAt }, from the extension's
@@ -143,18 +142,29 @@ export async function findWork(channels, state, force, saved = new Map(), runId 
   const looked = [];
   for (let start = 0; start < channels.length; start += GQL_MAX_FIELDS) {
     const batch = channels.slice(start, start + GQL_MAX_FIELDS);
-    let data = null, batchErr = null;
+    let data = null,
+      batchErr = null;
     try {
-      const fields = batch.map((login, idx) =>
-        `c${idx}: user(login: ${JSON.stringify(login)}) { displayName videos(first: 5, type: ARCHIVE, sort: TIME) { edges { node { id title createdAt lengthSeconds status muteInfo { mutedSegmentConnection { nodes { duration } } } } } } }`
-      ).join('\n');
+      const fields = batch
+        .map(
+          (login, idx) =>
+            `c${idx}: user(login: ${JSON.stringify(login)}) { displayName videos(first: 5, type: ARCHIVE, sort: TIME) { edges { node { id title createdAt lengthSeconds status muteInfo { mutedSegmentConnection { nodes { duration } } } } } } }`,
+        )
+        .join('\n');
       const tg = Date.now();
       const r = await gqlJson(`query {\n${fields}\n}`);
       data = r && r.data;
-      devTrace('auto-save', `GQL: last 5 archives of ${batch.length} channel(s) in ${Date.now() - tg} ms`, { channels: batch, ms: Date.now() - tg, errors: r && r.errors ? r.errors.map((e) => e.message) : undefined });
+      devTrace('auto-save', `GQL: last 5 archives of ${batch.length} channel(s) in ${Date.now() - tg} ms`, {
+        channels: batch,
+        ms: Date.now() - tg,
+        errors: r && r.errors ? r.errors.map((e) => e.message) : undefined,
+      });
     } catch (e) {
       batchErr = e.message || String(e);
-      devTrace('auto-save', `GQL failed for ${batch.length} channel(s): ${batchErr}`, { channels: batch, error: batchErr });
+      devTrace('auto-save', `GQL failed for ${batch.length} channel(s): ${batchErr}`, {
+        channels: batch,
+        error: batchErr,
+      });
     }
     batch.forEach((login, idx) => {
       const ch = state.channels[login] || (state.channels[login] = {});
@@ -162,7 +172,10 @@ export async function findWork(channels, state, force, saved = new Map(), runId 
       const user = data && data['c' + idx];
       if (batchErr || !user) {
         ch.error = batchErr || 'channel not found';
-        log('warn', `${login}: could not list the channel's VODs on Twitch: ${ch.error} (the menu shows it; tried again next run)`);
+        log(
+          'warn',
+          `${login}: could not list the channel's VODs on Twitch: ${ch.error} (the menu shows it; tried again next run)`,
+        );
         return;
       }
       ch.name = user.displayName || login;
@@ -172,23 +185,69 @@ export async function findWork(channels, state, force, saved = new Map(), runId 
         const live = v.status === 'RECORDING';
         const endedAt = new Date(v.createdAt).getTime() + v.lengthSeconds * 1000;
         const what = `VOD ${v.id} (${live ? 'still live' : 'ended ' + hoursAgo(endedAt)})`;
-        const note = (text) => { notes.push(text); decisions.push({ channel: login, vodId: v.id, live, endedAt: live ? null : new Date(endedAt).toISOString(), lengthSec: v.lengthSeconds, mutedSecondsApi: mutedSecondsOf(v), decision: text.slice(what.length + 2), rec: { lastRun: rec.lastRun || null, retryAfter: rec.retryAfter || null, saved: rec.saved, restorable: rec.restorable, checkedMutedSeconds: rec.checkedMutedSeconds, error: rec.error || null } }); };
+        const note = (text) => {
+          notes.push(text);
+          decisions.push({
+            channel: login,
+            vodId: v.id,
+            live,
+            endedAt: live ? null : new Date(endedAt).toISOString(),
+            lengthSec: v.lengthSeconds,
+            mutedSecondsApi: mutedSecondsOf(v),
+            decision: text.slice(what.length + 2),
+            rec: {
+              lastRun: rec.lastRun || null,
+              retryAfter: rec.retryAfter || null,
+              saved: rec.saved,
+              restorable: rec.restorable,
+              checkedMutedSeconds: rec.checkedMutedSeconds,
+              error: rec.error || null,
+            },
+          });
+        };
         if (!live && now - endedAt > WINDOW_HOURS * 36e5) continue;
         const rec = state.vods[v.id] || (state.vods[v.id] = { channel: login, createdAt: v.createdAt });
-        Object.assign(rec, { channel: login, createdAt: v.createdAt, title: v.title, live, endedAt: live ? null : endedAt, length: v.lengthSeconds });
+        Object.assign(rec, {
+          channel: login,
+          createdAt: v.createdAt,
+          title: v.title,
+          live,
+          endedAt: live ? null : endedAt,
+          length: v.lengthSeconds,
+        });
         rec.skip = leaveAlone(v.id, { deleted: state.deleted, watched, live, length: v.lengthSeconds }) || null;
         if (rec.skip) {
           Object.assign(rec, { done: true, error: null });
-          note(`${what}: done (${rec.skip === 'deleted' ? 'you deleted its saved audio' : 'you watched it whole'}: left alone)`);
+          note(
+            `${what}: done (${rec.skip === 'deleted' ? 'you deleted its saved audio' : 'you watched it whole'}: left alone)`,
+          );
           continue;
         }
         const mutedSeconds = mutedSecondsOf(v);
         const s = saved.get(String(v.id));
-        if (!rec.done && !live && s && s.restorable > 0 && s.segments >= s.restorable && s.checkedAt > endedAt && !(mutedSeconds > partsSeconds(s.muted || s.restorable))) {
-          Object.assign(rec, { done: true, saved: s.segments, restorable: s.restorable, muted: s.muted || s.restorable, error: null });
+        if (
+          !rec.done &&
+          !live &&
+          s &&
+          s.restorable > 0 &&
+          s.segments >= s.restorable &&
+          s.checkedAt > endedAt &&
+          !(mutedSeconds > partsSeconds(s.muted || s.restorable))
+        ) {
+          Object.assign(rec, {
+            done: true,
+            saved: s.segments,
+            restorable: s.restorable,
+            muted: s.muted || s.restorable,
+            error: null,
+          });
         }
-        if (rec.done && mutedSeconds > coveredSeconds(rec)) Object.assign(rec, { done: false, checkedMutedSeconds: null });
-        if (rec.done) { note(`${what}: done (${rec.saved || 0}/${rec.restorable || 0} saved)`); continue; }
+        if (rec.done && mutedSeconds > coveredSeconds(rec))
+          Object.assign(rec, { done: false, checkedMutedSeconds: null });
+        if (rec.done) {
+          note(`${what}: done (${rec.saved || 0}/${rec.restorable || 0} saved)`);
+          continue;
+        }
         rec.mutedSeconds = mutedSeconds;
         if (mutedSeconds === 0) {
           Object.assign(rec, { muted: 0, error: null });
@@ -198,27 +257,51 @@ export async function findWork(channels, state, force, saved = new Map(), runId 
           } else note(`${what}: nothing muted yet (Twitch's API; asked again next run, no Twitch tab needed)`);
           continue;
         }
-        if (mutedSeconds !== null && rec.checkedMutedSeconds === mutedSeconds && !rec.error && (rec.saved || 0) >= (rec.restorable || 0) && rec.lastRun) {
+        if (
+          mutedSeconds !== null &&
+          rec.checkedMutedSeconds === mutedSeconds &&
+          !rec.error &&
+          (rec.saved || 0) >= (rec.restorable || 0) &&
+          rec.lastRun
+        ) {
           note(`${what}: no new muted part since ${hoursAgo(rec.lastRun)} (all saved)`);
           continue;
         }
         const lastMuted = rec.runMutedSeconds ?? rec.checkedMutedSeconds;
         const newMuting = mutedSeconds !== null && lastMuted != null && mutedSeconds > lastMuted;
-        if (!force && live && mutedSeconds === null && rec.lastRun && now - rec.lastRun < LIVE_EVERY_MINUTES * 6e4) { note(`${what}: checked ${hoursAgo(rec.lastRun)}, again every ${LIVE_EVERY_MINUTES / 60} h while live`); continue; }
-        if (!force && !newMuting && !isLagging(rec) && rec.lastRun && now - rec.lastRun < RETRY_MINUTES * 6e4) { note(`${what}: tried ${hoursAgo(rec.lastRun)}, again after ${RETRY_MINUTES} min`); continue; }
-        if (!force && !newMuting && rec.retryAfter && now < rec.retryAfter) { note(`${what}: ${rec.error || 'nothing muted yet'}, checked again at ${new Date(rec.retryAfter).toLocaleTimeString()}`); continue; }
+        if (!force && live && mutedSeconds === null && rec.lastRun && now - rec.lastRun < LIVE_EVERY_MINUTES * 6e4) {
+          note(`${what}: checked ${hoursAgo(rec.lastRun)}, again every ${LIVE_EVERY_MINUTES / 60} h while live`);
+          continue;
+        }
+        if (!force && !newMuting && !isLagging(rec) && rec.lastRun && now - rec.lastRun < RETRY_MINUTES * 6e4) {
+          note(`${what}: tried ${hoursAgo(rec.lastRun)}, again after ${RETRY_MINUTES} min`);
+          continue;
+        }
+        if (!force && !newMuting && rec.retryAfter && now < rec.retryAfter) {
+          note(
+            `${what}: ${rec.error || 'nothing muted yet'}, checked again at ${new Date(rec.retryAfter).toLocaleTimeString()}`,
+          );
+          continue;
+        }
         const late = !live && now - endedAt > LATE_AFTER_HOURS * 36e5;
         candidates.push({ id: v.id, rec, mutedSeconds, late, endedAt, lasting: lastingOf(ch), what, note });
       }
       looked.push({ ch, notes });
     });
   }
-  if (preview) { looked.length = 0; }
+  if (preview) {
+    looked.length = 0;
+  }
   let lateTaken = 0;
   for (const c of candidates.sort(saveFirst)) {
-    if (c.late && force !== 'all' && lateTaken >= LATE_PER_RUN) { c.note(`${c.what}: older than ${LATE_AFTER_HOURS} h, checked in a later run (${LATE_PER_RUN} such VODs per run)`); continue; }
+    if (c.late && force !== 'all' && lateTaken >= LATE_PER_RUN) {
+      c.note(`${c.what}: older than ${LATE_AFTER_HOURS} h, checked in a later run (${LATE_PER_RUN} such VODs per run)`);
+      continue;
+    }
     if (c.late) lateTaken++;
-    c.note(`${c.what}: to save${c.late ? ' (older VOD: Twitch may have kept "-unmuted" backups)' : c.lasting === 'short' || c.lasting === 'none' ? ' (first: this channel\'s sound goes fast)' : ''}`);
+    c.note(
+      `${c.what}: to save${c.late ? ' (older VOD: Twitch may have kept "-unmuted" backups)' : c.lasting === 'short' || c.lasting === 'none' ? " (first: this channel's sound goes fast)" : ''}`,
+    );
     c.rec.runMutedSeconds = c.mutedSeconds;
     work.push(c.id);
   }
@@ -228,14 +311,29 @@ export async function findWork(channels, state, force, saved = new Map(), runId 
     else if (notes.every((n) => /: done \(/.test(n))) quiet.done++;
     else quiet.waiting++;
   }
-  if (preview) { preview(decisions); return work; }
+  if (preview) {
+    preview(decisions);
+    return work;
+  }
   const parts = [];
   if (quiet.done) parts.push(`${quiet.done} with their recent VODs done (saved, or nothing muted)`);
-  if (quiet.waiting) parts.push(`${quiet.waiting} with nothing to save right now (nothing muted yet, all saved so far, or checked a moment ago)`);
+  if (quiet.waiting)
+    parts.push(
+      `${quiet.waiting} with nothing to save right now (nothing muted yet, all saved so far, or checked a moment ago)`,
+    );
   if (quiet.none) parts.push(`${quiet.none} with no VOD in the last ${WINDOW_HOURS / 24} days`);
   if (parts.length) log('info', `other channels: ${parts.join(', ')}`);
   devSelection(runId, decisions);
-  devTrace('auto-save', `VOD selection: ${work.length} to save of ${decisions.length} recent VOD(s)`, { force: !!force, windowHours: WINDOW_HOURS, lateAfterHours: LATE_AFTER_HOURS, latePerRun: force === 'all' ? null : LATE_PER_RUN, retryMinutes: RETRY_MINUTES, liveEveryMinutes: LIVE_EVERY_MINUTES, work, decisions });
+  devTrace('auto-save', `VOD selection: ${work.length} to save of ${decisions.length} recent VOD(s)`, {
+    force: !!force,
+    windowHours: WINDOW_HOURS,
+    lateAfterHours: LATE_AFTER_HOURS,
+    latePerRun: force === 'all' ? null : LATE_PER_RUN,
+    retryMinutes: RETRY_MINUTES,
+    liveEveryMinutes: LIVE_EVERY_MINUTES,
+    work,
+    decisions,
+  });
   for (const [id, v] of Object.entries(state.vods)) {
     if (now - new Date(v.createdAt).getTime() > 61 * 864e5) delete state.vods[id];
   }

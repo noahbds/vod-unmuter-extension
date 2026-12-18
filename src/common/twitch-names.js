@@ -18,7 +18,11 @@ export const isTwitchLogin = (s) => typeof s === 'string' && /^[a-z0-9_]{2,25}$/
 export function gql(query, { variables, token, fetchImpl = fetch } = {}) {
   const headers = { 'Client-ID': CLIENT_ID };
   if (token) headers.Authorization = 'OAuth ' + token;
-  return fetchImpl('https://gql.twitch.tv/gql', { method: 'POST', headers, body: JSON.stringify(variables ? { query, variables } : { query }) });
+  return fetchImpl('https://gql.twitch.tv/gql', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(variables ? { query, variables } : { query }),
+  });
 }
 
 /**
@@ -28,7 +32,10 @@ export function gql(query, { variables, token, fetchImpl = fetch } = {}) {
 export async function gqlJson(query, options) {
   const res = await gql(query, options);
   if (!res.ok) {
-    const why = await res.json().then((j) => (j && (j.message || (j.errors && j.errors[0] && j.errors[0].message))) || '', () => '');
+    const why = await res.json().then(
+      (j) => (j && (j.message || (j.errors && j.errors[0] && j.errors[0].message))) || '',
+      () => '',
+    );
     throw new Error('Twitch answered ' + res.status + (why ? ` (${why})` : ''));
   }
   return res.json();

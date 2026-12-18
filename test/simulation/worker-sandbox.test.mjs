@@ -20,30 +20,66 @@ const VOD_MP4 = 'https://d1m7jfoe9zdc1j.cloudfront.net/def456_some_chan_777_1700
 const MASTER_V2 = 'https://usher.ttvnw.net/vod/v2/777.m3u8?sig=x&token=y';
 const MP4_OWN = new Uint8Array([0, 0, 0, 8, 0x6d, 0x6f, 0x6f, 0x66]);
 // Source: video track 1, sound track 2; 720p60 the other way round.
-const SRC_INIT = initFile([{ id: 1, kind: 'video', timescale: 90000 }, { id: 2, kind: 'audio', timescale: 48000, defaultDuration: 1024 }]);
-const P720_INIT = initFile([{ id: 2, kind: 'video', timescale: 90000 }, { id: 1, kind: 'audio', timescale: 48000, defaultDuration: 1024 }]);
-const mp4Part = (videoId, audioId, size, fill) => joinMp4(pair(3, [
-  { id: videoId, time: 20 * 90000, samples: [{ bytes: bytes(80, fill), duration: 900000 }] },
-  { id: audioId, time: 20 * 48000, samples: Array.from({ length: 469 }, () => ({ bytes: bytes(size, fill) })), sizesOnly: true },
-]));
-const MP4_PLAYLIST = '#EXTM3U\n#EXT-X-TARGETDURATION:10\n#EXT-X-MAP:URI="init-0.mp4"\n#EXTINF:10.000,\n0.mp4\n' +
+const SRC_INIT = initFile([
+  { id: 1, kind: 'video', timescale: 90000 },
+  { id: 2, kind: 'audio', timescale: 48000, defaultDuration: 1024 },
+]);
+const P720_INIT = initFile([
+  { id: 2, kind: 'video', timescale: 90000 },
+  { id: 1, kind: 'audio', timescale: 48000, defaultDuration: 1024 },
+]);
+const mp4Part = (videoId, audioId, size, fill) =>
+  joinMp4(
+    pair(3, [
+      { id: videoId, time: 20 * 90000, samples: [{ bytes: bytes(80, fill), duration: 900000 }] },
+      {
+        id: audioId,
+        time: 20 * 48000,
+        samples: Array.from({ length: 469 }, () => ({ bytes: bytes(size, fill) })),
+        sizesOnly: true,
+      },
+    ]),
+  );
+const MP4_PLAYLIST =
+  '#EXTM3U\n#EXT-X-TARGETDURATION:10\n#EXT-X-MAP:URI="init-0.mp4"\n#EXTINF:10.000,\n0.mp4\n' +
   '#EXTINF:10.000,\n1-muted.mp4\n#EXTINF:10.000,\n2-muted.mp4\n#EXTINF:10.000,\n3-muted.mp4\n#EXT-X-ENDLIST\n';
 const files = new Map([
-  [MASTER_V2, '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\n' + VOD_MP4 + 'chunked/index-dvr.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=1\n' + VOD_MP4 + '720p60/index-dvr.m3u8\n'],
+  [
+    MASTER_V2,
+    '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\n' +
+      VOD_MP4 +
+      'chunked/index-dvr.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=1\n' +
+      VOD_MP4 +
+      '720p60/index-dvr.m3u8\n',
+  ],
   [VOD_MP4 + 'chunked/index-dvr.m3u8', MP4_PLAYLIST],
   [VOD_MP4 + '720p60/index-dvr.m3u8', MP4_PLAYLIST],
   [VOD_MP4 + 'chunked/init-0.mp4', SRC_INIT],
   [VOD_MP4 + '720p60/init-0.mp4', P720_INIT],
-  [VOD_MP4 + 'chunked/1.mp4', MP4_OWN],                       // the original still exists
-  [VOD_MP4 + 'chunked/2-muted.mp4', mp4Part(1, 2, 6, 0x00)],  // silent sound
-  [VOD_MP4 + '720p60/2.mp4', mp4Part(2, 1, 300, 0x55)],       // the sound, in another quality
+  [VOD_MP4 + 'chunked/1.mp4', MP4_OWN], // the original still exists
+  [VOD_MP4 + 'chunked/2-muted.mp4', mp4Part(1, 2, 6, 0x00)], // silent sound
+  [VOD_MP4 + '720p60/2.mp4', mp4Part(2, 1, 300, 0x55)], // the sound, in another quality
   [VOD_MP4 + 'chunked/3-muted.mp4', new Uint8Array([1, 2, 3])], // deleted everywhere
-  [MASTER, '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\n' + VOD + 'chunked/index-dvr.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=1\n' +
-    VOD + '720p60/index-dvr.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=1\n' + VOD + 'audio_only/index-dvr.m3u8\n'],
-  [VOD + 'chunked/index-dvr.m3u8', '#EXTM3U\n#EXT-X-TARGETDURATION:10\n#EXTINF:10.000,\n0.ts\n#EXTINF:10.000,\n1-muted.ts\n#EXTINF:10.000,\n2-muted.ts\n#EXT-X-ENDLIST\n'],
+  [
+    MASTER,
+    '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\n' +
+      VOD +
+      'chunked/index-dvr.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=1\n' +
+      VOD +
+      '720p60/index-dvr.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=1\n' +
+      VOD +
+      'audio_only/index-dvr.m3u8\n',
+  ],
+  [
+    VOD + 'chunked/index-dvr.m3u8',
+    '#EXTM3U\n#EXT-X-TARGETDURATION:10\n#EXTINF:10.000,\n0.ts\n#EXTINF:10.000,\n1-muted.ts\n#EXTINF:10.000,\n2-muted.ts\n#EXT-X-ENDLIST\n',
+  ],
   [VOD + 'chunked/1.ts', segment({ pts: 900000 + 900000, fill: 0x21 }).bytes], // the original still exists
   [VOD + 'chunked/2-muted.ts', segment({ pts: 900000 + 1800000, fill: 0x00 }).bytes],
-  [VOD + '720p60/2.ts', segment({ pts: 900000 + 1800000, fill: 0x55, audioPid: 0x102, pmtPid: 0x1001, frames: 6 }).bytes],
+  [
+    VOD + '720p60/2.ts',
+    segment({ pts: 900000 + 1800000, fill: 0x55, audioPid: 0x102, pmtPid: 0x1001, frames: 6 }).bytes,
+  ],
 ]);
 const requests = [];
 async function fetchStub(input, init) {
@@ -65,16 +101,30 @@ const storeIdb = createFakeIndexedDB();
 globalThis.__vuScope = { indexedDB: storeIdb };
 globalThis.IDBKeyRange = FakeKeyRange;
 const { serve } = await import('../../src/store-worker/port-server.js');
-const run = await sandboxCheck(code, { fetch: fetchStub, indexedDB: createFakeIndexedDB(), IDBKeyRange: FakeKeyRange, storeHost: (port) => serve(port) });
+const run = await sandboxCheck(code, {
+  fetch: fetchStub,
+  indexedDB: createFakeIndexedDB(),
+  IDBKeyRange: FakeKeyRange,
+  storeHost: (port) => serve(port),
+});
 const { page, worker, workerCode } = run;
 
 test('the built file is a plain script, with every module in it', () => {
   assert.doesNotThrow(() => new vm.Script(code));
   assert.ok(!/^\s*(import|export)\b/m.test(code), 'no import/export left');
-  for (const m of ['hook/base/log-names.js', 'media/transport-stream.js', 'hook/page-only/backup-relay.js', 'hook/page-only/worker-injection.js', 'hook/page-only/page-bridge.js']) {
+  for (const m of [
+    'hook/base/log-names.js',
+    'media/transport-stream.js',
+    'hook/page-only/backup-relay.js',
+    'hook/page-only/worker-injection.js',
+    'hook/page-only/page-bridge.js',
+  ]) {
     assert.ok(inputs.page.includes(`src/${m}`), m);
   }
-  assert.ok(!inputs.worker.some((f) => f.startsWith('src/hook/page-only/') || f.startsWith('src/ui/')), 'the worker bundle has no page-only module');
+  assert.ok(
+    !inputs.worker.some((f) => f.startsWith('src/hook/page-only/') || f.startsWith('src/ui/')),
+    'the worker bundle has no page-only module',
+  );
 });
 
 test('the player worker gets the hook without the page-only parts', () => {
@@ -87,7 +137,8 @@ test('the player worker gets the hook without the page-only parts', () => {
 test('a muted VOD: the playlist is rewritten and every muted part is checked', async () => {
   const self = worker.global;
   // Saving off: this test is about playback.
-  for (const ch of worker.rec.channels) for (const fn of ch.listeners) await fn({ data: { type: 'settings', settings: { saveAudio: false } } });
+  for (const ch of worker.rec.channels)
+    for (const fn of ch.listeners) await fn({ data: { type: 'settings', settings: { saveAudio: false } } });
 
   await self.fetch(MASTER);
   assert.deepEqual([...self.__vodUnmuterDebug.renditions.get(VOD)], ['chunked', '720p60', 'audio_only']);
@@ -103,7 +154,10 @@ test('a muted VOD: the playlist is rewritten and every muted part is checked', a
   assert.equal(job.segs.length, 2);
   assert.ok(worker.rec.posted.some((m) => m.type === 'checking' && m.vodKey === 'abc123_some_chan_555_1700000000'));
   await job.checked;
-  assert.deepEqual(Array.from(job.segs, (s) => s.source), ['.ts', '720p60/.ts']);
+  assert.deepEqual(
+    Array.from(job.segs, (s) => s.source),
+    ['.ts', '720p60/.ts'],
+  );
   const result = worker.rec.posted.filter((m) => m.type === 'result').pop();
   assert.equal(result.restored, 2);
   assert.equal(result.muted, 2);
@@ -111,7 +165,7 @@ test('a muted VOD: the playlist is rewritten and every muted part is checked', a
   assert.equal(result.channel, 'some_chan');
 });
 
-test('playing: own original first, else another quality\'s audio spliced in', async () => {
+test("playing: own original first, else another quality's audio spliced in", async () => {
   const self = worker.global;
   const own = new Uint8Array(await (await self.fetch(VOD + 'chunked/1.ts')).arrayBuffer());
   assert.deepEqual(own, files.get(VOD + 'chunked/1.ts'));
@@ -130,9 +184,13 @@ test('playing: own original first, else another quality\'s audio spliced in', as
   assert.equal(seg.source, '720p60/.ts');
 });
 
-test('an MP4 (HEVC) VOD: own original, else another quality\'s sound spliced in, and saved', async () => {
+test("an MP4 (HEVC) VOD: own original, else another quality's sound spliced in, and saved", async () => {
   const self = worker.global;
-  for (const ch of worker.rec.channels) for (const fn of ch.listeners) await fn({ data: { type: 'settings', settings: { saveAudio: true, saveMode: 'whole', saveQuality: 'original' } } });
+  for (const ch of worker.rec.channels)
+    for (const fn of ch.listeners)
+      await fn({
+        data: { type: 'settings', settings: { saveAudio: true, saveMode: 'whole', saveQuality: 'original' } },
+      });
   await self.fetch(MASTER_V2);
   const res = await self.fetch(VOD_MP4 + 'chunked/index-dvr.m3u8');
   const text = await res.text();
@@ -144,14 +202,21 @@ test('an MP4 (HEVC) VOD: own original, else another quality\'s sound spliced in,
   assert.equal(job.mp4, true);
   assert.equal(job.vodId, '777', 'VOD id read from the v2 master address');
   await job.checked;
-  assert.deepEqual(Array.from(job.segs, (s) => s.source), ['.ts', '720p60/.ts', null]);
+  assert.deepEqual(
+    Array.from(job.segs, (s) => s.source),
+    ['.ts', '720p60/.ts', null],
+  );
   const own = new Uint8Array(await (await self.fetch(VOD_MP4 + 'chunked/1.mp4')).arrayBuffer());
   assert.deepEqual(own, MP4_OWN);
 
   const res2 = await self.fetch(VOD_MP4 + 'chunked/2.mp4');
   assert.equal(res2.headers.get('Content-Type'), 'video/mp4');
   const body = new Uint8Array(await res2.arrayBuffer());
-  const expected = spliceMp4Audio(files.get(VOD_MP4 + 'chunked/2-muted.mp4'), SRC_INIT, extractMp4Audio(files.get(VOD_MP4 + '720p60/2.mp4'), P720_INIT));
+  const expected = spliceMp4Audio(
+    files.get(VOD_MP4 + 'chunked/2-muted.mp4'),
+    SRC_INIT,
+    extractMp4Audio(files.get(VOD_MP4 + '720p60/2.mp4'), P720_INIT),
+  );
   assert.ok(expected);
   assert.deepEqual(body, expected);
   assert.equal(job.segs[1].confirmed, true);
@@ -196,7 +261,10 @@ test('requests that are not segments go through untouched', async () => {
 test('the page answers the store API (shared IndexedDB with the worker)', async () => {
   // Saving was turned on in the MP4 test: both VODs saved what they could,
   // and the page sees the worker's saves.
-  assert.deepEqual((await page.global.__vodUnmuterStore.list()).map((v) => v.vod).sort(), ['abc123_some_chan_555_1700000000', 'def456_some_chan_777_1700100000']);
+  assert.deepEqual((await page.global.__vodUnmuterStore.list()).map((v) => v.vod).sort(), [
+    'abc123_some_chan_555_1700000000',
+    'def456_some_chan_777_1700100000',
+  ]);
   const problems = [...page.rec.console, ...worker.rec.console].filter((l) => /^(warn|error)$/.test(l.level));
   assert.deepEqual(problems, []);
 });
@@ -205,12 +273,23 @@ test('mixed-container Enhanced Broadcasting VODs: .mp4 borrows/saves from audio_
   const self = worker.global;
   const MIX = 'https://d1m7jfoe9zdc1j.cloudfront.net/mix999_eb_chan_888_1700200000/';
   const MIX_MASTER = 'https://usher.ttvnw.net/vod/v2/888.m3u8?sig=x&token=y';
-  files.set(MIX_MASTER,
-    '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=8000000,CODECS="hev1.1.6.L150.B0,mp4a.40.2"\n' + MIX + '1440p60/index-dvr.m3u8\n' +
-    '#EXT-X-STREAM-INF:BANDWIDTH=3000000,CODECS="avc1.64002a,mp4a.40.2"\n' + MIX + '720p60/index-dvr.m3u8\n' +
-    '#EXT-X-STREAM-INF:BANDWIDTH=200000,CODECS="mp4a.40.2"\n' + MIX + 'audio_only/index-dvr.m3u8\n');
+  files.set(
+    MIX_MASTER,
+    '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=8000000,CODECS="hev1.1.6.L150.B0,mp4a.40.2"\n' +
+      MIX +
+      '1440p60/index-dvr.m3u8\n' +
+      '#EXT-X-STREAM-INF:BANDWIDTH=3000000,CODECS="avc1.64002a,mp4a.40.2"\n' +
+      MIX +
+      '720p60/index-dvr.m3u8\n' +
+      '#EXT-X-STREAM-INF:BANDWIDTH=200000,CODECS="mp4a.40.2"\n' +
+      MIX +
+      'audio_only/index-dvr.m3u8\n',
+  );
   // 1440p60 is fMP4; 720p60 and audio_only are MPEG-TS.
-  files.set(MIX + '1440p60/index-dvr.m3u8', '#EXTM3U\n#EXT-X-TARGETDURATION:10\n#EXT-X-MAP:URI="init-0.mp4"\n#EXTINF:10.000,\n1-muted.mp4\n#EXT-X-ENDLIST\n');
+  files.set(
+    MIX + '1440p60/index-dvr.m3u8',
+    '#EXTM3U\n#EXT-X-TARGETDURATION:10\n#EXT-X-MAP:URI="init-0.mp4"\n#EXTINF:10.000,\n1-muted.mp4\n#EXT-X-ENDLIST\n',
+  );
   files.set(MIX + '1440p60/init-0.mp4', SRC_INIT);
   files.set(MIX + '1440p60/1-muted.mp4', mp4Part(1, 2, 6, 0x00));
   files.set(MIX + 'audio_only/1.ts', segment({ pts: 20 * 90000, fill: 0x33, frames: 469 }).bytes);
@@ -230,7 +309,10 @@ test('mixed-container Enhanced Broadcasting VODs: .mp4 borrows/saves from audio_
   assert.ok(mp4Job.saved.has(1), 'saved directly from audio_only .ts');
 
   // Reverse direction: watching 720p60 (.ts) when only 1440p60 (.mp4) still has segment 2's sound.
-  files.set(MIX + '720p60/index-dvr.m3u8', '#EXTM3U\n#EXT-X-TARGETDURATION:10\n#EXTINF:10.000,\n2-muted.ts\n#EXT-X-ENDLIST\n');
+  files.set(
+    MIX + '720p60/index-dvr.m3u8',
+    '#EXTM3U\n#EXT-X-TARGETDURATION:10\n#EXTINF:10.000,\n2-muted.ts\n#EXT-X-ENDLIST\n',
+  );
   files.set(MIX + '720p60/2-muted.ts', segment({ pts: 20 * 90000, fill: 0x00, frames: 469 }).bytes);
   files.set(MIX + '1440p60/2.mp4', mp4Part(1, 2, 200, 0x77));
 
@@ -255,10 +337,17 @@ test('worker injection handles binary Uint8Array Blobs without sync XHR and wrap
   page.run('new Worker("https://assets.twitch.tv/amazon-ivs-wasmworker.min.mjs", { type: "module" })');
   const modWorker = page.rec.workers[page.rec.workers.length - 1];
   const wrappedMod = await page.rec.blobs.get(modWorker.url).text();
-  assert.ok(wrappedMod.endsWith('import "https://assets.twitch.tv/amazon-ivs-wasmworker.min.mjs";'), 'module Worker uses ES import instead of importScripts');
+  assert.ok(
+    wrappedMod.endsWith('import "https://assets.twitch.tv/amazon-ivs-wasmworker.min.mjs";'),
+    'module Worker uses ES import instead of importScripts',
+  );
   // Other workers keep their own address (relative URLs in them keep working).
   page.run('new Worker("https://www.twitch.tv/other-worker.js")');
-  assert.equal(page.rec.workers[page.rec.workers.length - 1].url, 'https://www.twitch.tv/other-worker.js', 'a worker that isn\'t the player\'s is left alone');
+  assert.equal(
+    page.rec.workers[page.rec.workers.length - 1].url,
+    'https://www.twitch.tv/other-worker.js',
+    "a worker that isn't the player's is left alone",
+  );
   // Media Blobs aren't decoded.
   const media = new binBlob([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], { type: 'image/png' });
   assert.equal((await media.arrayBuffer()).byteLength, 4, 'image Blob left as it was');
@@ -271,21 +360,40 @@ test('worker injection handles binary Uint8Array Blobs without sync XHR and wrap
   ctrl.abort();
   const realFetchNow = worker.global.fetch;
   await realFetchNow(abortUrl, { signal: ctrl.signal }).catch(() => {});
-  assert.equal(worker.rec.console.filter((l) => l.level === 'error').length, errCountBefore, 'aborted playlist request logs no error');
+  assert.equal(
+    worker.rec.console.filter((l) => l.level === 'error').length,
+    errCountBefore,
+    'aborted playlist request logs no error',
+  );
 
   // UI hello re-requests current job state (prevents fast cached SPA VOD switches from turning "unreachable").
   worker.rec.posted.length = 0;
-  for (const ch of worker.rec.channels) for (const fn of ch.listeners) await fn({ data: { type: 'hello', tab: worker.global.__vodUnmuterTab } });
-  assert.ok(worker.rec.posted.some((m) => m.type === 'result' && m.vodId), 'player re-sends current VOD result with vodId on UI hello');
+  for (const ch of worker.rec.channels)
+    for (const fn of ch.listeners) await fn({ data: { type: 'hello', tab: worker.global.__vodUnmuterTab } });
+  assert.ok(
+    worker.rec.posted.some((m) => m.type === 'result' && m.vodId),
+    'player re-sends current VOD result with vodId on UI hello',
+  );
 });
 
 test('a later settings message is logged as a change', async () => {
-  const send = async (data) => { for (const ch of worker.rec.channels) for (const fn of ch.listeners) await fn({ data }); };
+  const send = async (data) => {
+    for (const ch of worker.rec.channels) for (const fn of ch.listeners) await fn({ data });
+  };
   await send({ type: 'settings', settings: { keepDays: 3, debug: true } });
   await send({ type: 'diag-request', id: 'log-check' });
-  const logs = worker.rec.posted.filter((m) => m.type === 'diag-reply' && m.id === 'log-check').pop().logs.map((l) => l.text);
-  assert.ok(logs.some((t) => t.startsWith('settings changed: ') && t.includes('keepDays 60 → 3')), logs.join('\n'));
-  assert.ok(!logs.some((t) => t.startsWith('settings loaded: ') || t.startsWith('settings: ')), 'a change is not a load');
+  const logs = worker.rec.posted
+    .filter((m) => m.type === 'diag-reply' && m.id === 'log-check')
+    .pop()
+    .logs.map((l) => l.text);
+  assert.ok(
+    logs.some((t) => t.startsWith('settings changed: ') && t.includes('keepDays 60 → 3')),
+    logs.join('\n'),
+  );
+  assert.ok(
+    !logs.some((t) => t.startsWith('settings loaded: ') || t.startsWith('settings: ')),
+    'a change is not a load',
+  );
 });
 
 test('VOD SSAI bypass: strips vod_ssai_options at GQL in page and unwraps /v1/vod/ weaver master in worker', async () => {
@@ -294,11 +402,16 @@ test('VOD SSAI bypass: strips vod_ssai_options at GQL in page and unwraps /v1/vo
   const cleanToken = JSON.stringify({ vod_id: 999 });
   files.set('https://gql.twitch.tv/gql', (_input, init) => {
     const hdrs = new Headers(init && init.headers);
-    const body = JSON.parse(init && init.body || '{}');
+    const body = JSON.parse((init && init.body) || '{}');
     gqlCalls.push({ deviceId: hdrs.get('device-id'), auth: hdrs.get('authorization'), body });
     const hasSsai = hdrs.get('device-id') === 'ssai-dev' && body.variables && body.variables.platform === 'web';
     return JSON.stringify({
-      data: { videoPlaybackAccessToken: { value: hasSsai ? ssaiToken : cleanToken, signature: hasSsai ? 'sig-ssai' : 'sig-clean' } },
+      data: {
+        videoPlaybackAccessToken: {
+          value: hasSsai ? ssaiToken : cleanToken,
+          signature: hasSsai ? 'sig-ssai' : 'sig-clean',
+        },
+      },
     });
   });
 
@@ -308,7 +421,8 @@ test('VOD SSAI bypass: strips vod_ssai_options at GQL in page and unwraps /v1/vo
     headers: { 'Client-ID': 'cid', 'Device-ID': 'ssai-dev', Authorization: 'OAuth secret-tok' },
     body: JSON.stringify({
       operationName: 'PlaybackAccessToken_Template',
-      query: 'query($vodID: ID!, $isVod: Boolean!, $platform: String!) { videoPlaybackAccessToken(id: $vodID, params: {platform: $platform}) @include(if: $isVod) { value signature } }',
+      query:
+        'query($vodID: ID!, $isVod: Boolean!, $platform: String!) { videoPlaybackAccessToken(id: $vodID, params: {platform: $platform}) @include(if: $isVod) { value signature } }',
       variables: { isVod: true, vodID: '999', platform: 'web' },
     }),
   });
@@ -321,14 +435,29 @@ test('VOD SSAI bypass: strips vod_ssai_options at GQL in page and unwraps /v1/vo
 
   // 2) Worker fallback unwraps a /v1/vod/ weaver master playlist into the direct CloudFront master.
   const DIRECT_VOD = 'https://d1m7jfoe9zdc1j.cloudfront.net/ssai999_chan_999_1700300000/';
-  const WEAVER_MASTER = 'https://usher.ttvnw.net/vod/v2/999.m3u8?allow_source=true&sig=sig-ssai&token=' + encodeURIComponent(ssaiToken);
-  const DIRECT_MASTER = 'https://usher.ttvnw.net/vod/v2/999.m3u8?allow_source=true&sig=sig-clean&token=' + encodeURIComponent(cleanToken);
-  files.set(WEAVER_MASTER, '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=5000000\nhttps://euw12.playlist.ttvnw.net/v1/vod/opaque123.m3u8\n');
-  files.set(DIRECT_MASTER, '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=5000000\n' + DIRECT_VOD + '1080p60/index-muted-ABC.m3u8\n');
+  const WEAVER_MASTER =
+    'https://usher.ttvnw.net/vod/v2/999.m3u8?allow_source=true&sig=sig-ssai&token=' + encodeURIComponent(ssaiToken);
+  const DIRECT_MASTER =
+    'https://usher.ttvnw.net/vod/v2/999.m3u8?allow_source=true&sig=sig-clean&token=' + encodeURIComponent(cleanToken);
+  files.set(
+    WEAVER_MASTER,
+    '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=5000000\nhttps://euw12.playlist.ttvnw.net/v1/vod/opaque123.m3u8\n',
+  );
+  files.set(
+    DIRECT_MASTER,
+    '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=5000000\n' + DIRECT_VOD + '1080p60/index-muted-ABC.m3u8\n',
+  );
 
   const masterRes = await worker.global.fetch(WEAVER_MASTER);
   const masterText = await masterRes.text();
-  assert.ok(masterText.includes(DIRECT_VOD + '1080p60/index-muted-ABC.m3u8'), 'returned direct CloudFront master playlist');
+  assert.ok(
+    masterText.includes(DIRECT_VOD + '1080p60/index-muted-ABC.m3u8'),
+    'returned direct CloudFront master playlist',
+  );
   assert.deepEqual([...worker.global.__vodUnmuterDebug.renditions.get(DIRECT_VOD)], ['1080p60']);
-  assert.equal(worker.global.__vodUnmuterDebug.renditions.has('https://euw12.playlist.ttvnw.net/v1/'), false, 'did not pollute renditions with /v1/vod/');
+  assert.equal(
+    worker.global.__vodUnmuterDebug.renditions.has('https://euw12.playlist.ttvnw.net/v1/'),
+    false,
+    'did not pollute renditions with /v1/vod/',
+  );
 });

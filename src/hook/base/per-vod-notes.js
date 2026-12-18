@@ -13,7 +13,11 @@ export function capSize(c, max = 50) {
  */
 export function perVod(map, job, key, fresh) {
   let v = map.get(job.vodBase);
-  if (!v) { v = new Map(); map.set(job.vodBase, v); capSize(map); }
+  if (!v) {
+    v = new Map();
+    map.set(job.vodBase, v);
+    capSize(map);
+  }
   if (!v.has(key)) v.set(key, fresh());
   return v.get(key);
 }

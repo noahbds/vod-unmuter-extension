@@ -4,12 +4,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { donorSources } from '../../src/hook/recovery/sound-sources.js';
-import { noteSmallerAnswer, noteSmallerSkip, saveDirs, saveOrder, smallerFirst, smallerOdds, smallerPromising } from '../../src/hook/recovery/quality-order.js';
+import {
+  noteSmallerAnswer,
+  noteSmallerSkip,
+  saveDirs,
+  saveOrder,
+  smallerFirst,
+  smallerOdds,
+  smallerPromising,
+} from '../../src/hook/recovery/quality-order.js';
 import { channel } from '../../src/hook/base/hook-state.js';
 import { importSaved, readBackupHeader } from '../../src/store-worker/backup-db.js';
 import { serveChannel } from '../../src/store-worker/port-server.js';
 
-test.after(() => { if (channel && typeof channel.close === 'function') channel.close(); });
+test.after(() => {
+  if (channel && typeof channel.close === 'function') channel.close();
+});
 
 test('smallerFirst never treats chunked/720p/480p as smaller than 360p30', () => {
   const vodBase = 'https://cdn.example/vod_360_order/';
@@ -57,25 +67,29 @@ test('backup import rejects truncated/oversized headers and out-of-bounds binary
   await assert.rejects(() => readBackupHeader(new Blob([badLen])), /damaged or incomplete/i);
 
   // Valid header JSON, but an entry has an out-of-bounds $bin range
-  const head = new TextEncoder().encode(JSON.stringify({
-    format: 1,
-    vods: [{ vod: 'v1' }],
-    audio: [
-      { key: 'v1|1', rec: { fmt: 'aac', data: { $bin: [0, 4] } } },
-      { key: 'v1|2', rec: { fmt: 'aac', data: { $bin: [0, 9999] } } },
-    ],
-  }));
+  const head = new TextEncoder().encode(
+    JSON.stringify({
+      format: 1,
+      vods: [{ vod: 'v1' }],
+      audio: [
+        { key: 'v1|1', rec: { fmt: 'aac', data: { $bin: [0, 4] } } },
+        { key: 'v1|2', rec: { fmt: 'aac', data: { $bin: [0, 9999] } } },
+      ],
+    }),
+  );
   const len = new Uint8Array(4);
   new DataView(len.buffer).setUint32(0, head.byteLength, true);
   const badRangeFile = new Blob(['VODUNMUTER-BACKUP\n', len, head, new Uint8Array([1, 2, 3, 4])]);
   await assert.rejects(() => importSaved(badRangeFile), /incomplete/i);
 
   // Negative offset
-  const negHead = new TextEncoder().encode(JSON.stringify({
-    format: 1,
-    vods: [{ vod: 'v1' }],
-    audio: [{ key: 'v1|1', rec: { fmt: 'aac', data: { $bin: [-1, 2] } } }],
-  }));
+  const negHead = new TextEncoder().encode(
+    JSON.stringify({
+      format: 1,
+      vods: [{ vod: 'v1' }],
+      audio: [{ key: 'v1|1', rec: { fmt: 'aac', data: { $bin: [-1, 2] } } }],
+    }),
+  );
   const negLen = new Uint8Array(4);
   new DataView(negLen.buffer).setUint32(0, negHead.byteLength, true);
   const negFile = new Blob(['VODUNMUTER-BACKUP\n', negLen, negHead, new Uint8Array([1, 2, 3, 4])]);
@@ -88,7 +102,9 @@ test('serveChannel answers storage requests directly over BroadcastChannel', asy
   assert.equal(ok, true);
   const client = new BroadcastChannel(chName);
   const reply = await new Promise((resolve) => {
-    client.onmessage = (ev) => { if (ev.data && ev.data.to === 'w1') resolve(ev.data); };
+    client.onmessage = (ev) => {
+      if (ev.data && ev.data.to === 'w1') resolve(ev.data);
+    };
     client.postMessage({ from: 'w1', id: 7, fn: 'ping', args: [41] });
   });
   client.close();

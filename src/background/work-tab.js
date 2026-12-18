@@ -45,8 +45,15 @@ const LOADING_TRIES = 10;
 export async function runsThisBuild(tab) {
   for (let i = 0; i < LOADING_TRIES; i++) {
     let timer;
-    const asked = api.tabs.sendMessage(tab.id, { vu: VU_STORAGE, action: ACTION_BUILD }, { frameId: 0 }).catch(() => null);
-    const reply = await Promise.race([asked, new Promise((ok) => { timer = setTimeout(() => ok(null), ANSWER_MS); })]);
+    const asked = api.tabs
+      .sendMessage(tab.id, { vu: VU_STORAGE, action: ACTION_BUILD }, { frameId: 0 })
+      .catch(() => null);
+    const reply = await Promise.race([
+      asked,
+      new Promise((ok) => {
+        timer = setTimeout(() => ok(null), ANSWER_MS);
+      }),
+    ]);
     clearTimeout(timer);
     if (reply) return reply.build === BUILD;
     if (tab.status !== 'loading') return false;
@@ -98,11 +105,14 @@ async function pickTabNow({ open, front = false, fresh = false, current = false 
   await closeStrayNow();
   const tabs = (await api.tabs.query({ url: TWITCH_TABS }).catch(() => [])).filter((t) => !isWorkTab(t));
   if (tabs.length && !fresh) {
-    tabs.sort(front ? (a, b) => b.active - a.active : (a, b) => (a.active - b.active) || (a.audible - b.audible));
+    tabs.sort(front ? (a, b) => b.active - a.active : (a, b) => a.active - b.active || a.audible - b.audible);
     const usable = current ? await Promise.all(tabs.map(runsThisBuild)) : [true];
     const i = usable.indexOf(true);
     if (i >= 0) return { tab: tabs[i], opened: false };
-    log('info', `${tabs.length} open Twitch tab(s) not used: they run older extension code until they are reloaded (or don't answer)`);
+    log(
+      'info',
+      `${tabs.length} open Twitch tab(s) not used: they run older extension code until they are reloaded (or don't answer)`,
+    );
     if (!open) return { oldPage: true };
   }
   if (!open) return null;
@@ -167,7 +177,8 @@ async function sendPatient(tabId, message) {
 }
 
 /** sendToTab to a tab pickTab gave (null without one). */
-export const sendTo = (picked, message) => (picked && picked.tab ? sendToTab(picked.tab.id, message) : Promise.resolve(null));
+export const sendTo = (picked, message) =>
+  picked && picked.tab ? sendToTab(picked.tab.id, message) : Promise.resolve(null);
 
 /**
  * Our own tab: closed `delaySeconds` from now (the menu: a minute, in case
@@ -176,7 +187,10 @@ export const sendTo = (picked, message) => (picked && picked.tab ? sendToTab(pic
  * every minute until that run is over.
  */
 export async function closeOwnTabLater(delaySeconds) {
-  if (delaySeconds >= 30) { api.alarms.create(CLOSE_ALARM, { delayInMinutes: delaySeconds / 60 }); return; }
+  if (delaySeconds >= 30) {
+    api.alarms.create(CLOSE_ALARM, { delayInMinutes: delaySeconds / 60 });
+    return;
+  }
   await sleep(delaySeconds * 1000);
   await closeOwnTab();
 }
@@ -186,7 +200,12 @@ export async function closeOwnTabLater(delaySeconds) {
  * (and hasn't been given up on).
  */
 async function busyInOwnTab(ownTab) {
-  const { autoTab, autoBusyUntil, compressTab, compressUntil } = await session.get({ autoTab: null, autoBusyUntil: 0, compressTab: null, compressUntil: 0 });
+  const { autoTab, autoBusyUntil, compressTab, compressUntil } = await session.get({
+    autoTab: null,
+    autoBusyUntil: 0,
+    compressTab: null,
+    compressUntil: 0,
+  });
   return (autoTab === ownTab && autoBusyUntil > Date.now()) || (compressTab === ownTab && compressUntil > Date.now());
 }
 
@@ -194,7 +213,8 @@ async function busyInOwnTab(ownTab) {
  * A run ended, its tab still makes what it saved smaller (`tabId`), or that
  * is done (null). A new run can start meanwhile, in the same tab or not.
  */
-export const noteCompressing = (tabId, minutes = 0) => session.set({ compressTab: tabId, compressUntil: tabId === null ? 0 : Date.now() + minutes * 6e4 });
+export const noteCompressing = (tabId, minutes = 0) =>
+  session.set({ compressTab: tabId, compressUntil: tabId === null ? 0 : Date.now() + minutes * 6e4 });
 
 /**
  * Closes our own tab, unless an auto-save is going in it: then it's looked at
@@ -203,7 +223,10 @@ export const noteCompressing = (tabId, minutes = 0) => session.set({ compressTab
 async function closeOwnTab() {
   const { ownTab } = await session.get({ ownTab: null });
   if (ownTab === null) return false;
-  if (await busyInOwnTab(ownTab)) { api.alarms.create(CLOSE_ALARM, { delayInMinutes: 1 }); return false; }
+  if (await busyInOwnTab(ownTab)) {
+    api.alarms.create(CLOSE_ALARM, { delayInMinutes: 1 });
+    return false;
+  }
   await session.set({ ownTab: null });
   await api.tabs.remove(ownTab).catch(() => {});
   log('info', `closed our background tab (tab ${ownTab}): nothing needs it`);

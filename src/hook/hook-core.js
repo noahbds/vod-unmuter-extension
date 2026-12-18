@@ -37,4 +37,23 @@ import './player/segments.js';
 // Dev version only: empty in the release build (build.mjs).
 import '../dev/collect/hook/hook-tools.js';
 
-scope.__vodUnmuterDebug = { jobs, renditions, requestStats: allRequestStats, scanTs, extractAudio, spliceAudio, readMp4Init, extractMp4Audio, spliceMp4Audio, mp4AudioToAdts, adtsToMp4Audio, recordToFrames, listSaved, loadRecord, recordToAudio, muxAdts, splitAdts, packetsToAdts };
+scope.__vodUnmuterDebug = {
+  jobs,
+  renditions,
+  requestStats: allRequestStats,
+  scanTs,
+  extractAudio,
+  spliceAudio,
+  readMp4Init,
+  extractMp4Audio,
+  spliceMp4Audio,
+  mp4AudioToAdts,
+  adtsToMp4Audio,
+  recordToFrames,
+  listSaved,
+  loadRecord,
+  recordToAudio,
+  muxAdts,
+  splitAdts,
+  packetsToAdts,
+};

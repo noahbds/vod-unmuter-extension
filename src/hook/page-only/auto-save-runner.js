@@ -17,7 +17,12 @@ import { WORK_EVENT } from '../../common/messages.js';
 import { setGentle } from '../recovery/request-limits.js';
 
 // page-bridge.js answers the extension's auto-save and follows requests with these.
-if (IS_PAGE) scope.__vodUnmuterAuto = { save: (vodId, meta) => autoSave(vodId, meta), compress: (onProgress) => compressPending({ onProgress }), follows: () => readFollows() };
+if (IS_PAGE)
+  scope.__vodUnmuterAuto = {
+    save: (vodId, meta) => autoSave(vodId, meta),
+    compress: (onProgress) => compressPending({ onProgress }),
+    follows: () => readFollows(),
+  };
 
 /** TwitchNoSub's own patch file: the only one ever loaded. */
 const TNS_PATCH = /^(chrome|moz|safari-web)-extension:\/\/[^/]+\/src\/patch_amazonworker\.js$/;
@@ -28,7 +33,9 @@ function tnsPageUrl() {
   try {
     // eslint-disable-next-line no-undef
     return typeof patch_url === 'string' ? patch_url : '';
-  } catch (e) { return ''; }
+  } catch (e) {
+    return '';
+  }
 }
 /**
  * The address of TwitchNoSub's patch, or null. TwitchNoSub (another
@@ -51,7 +58,9 @@ function twitchNoSubPatch() {
   try {
     const url = scope.localStorage.getItem(TNS_PATCH_KEY);
     return TNS_PATCH.test(url || '') ? url : null;
-  } catch (e) { return null; }
+  } catch (e) {
+    return null;
+  }
 }
 
 /**
@@ -61,7 +70,8 @@ function twitchNoSubPatch() {
  */
 const OLD_TNS_CDN = /^https:\/\/cdn\.jsdelivr\.net\/gh\/besuper\/TwitchNoSub@/;
 /** What auto-save says about a subscriber-only VOD when that old TwitchNoSub is installed. */
-const OLD_TNS_ERROR = 'subscriber-only: TwitchNoSub is installed, but its version for Chrome loads its code from the web, which auto-save won\'t run: its newer code (github.com/besuper/TwitchNoSub) works';
+const OLD_TNS_ERROR =
+  "subscriber-only: TwitchNoSub is installed, but its version for Chrome loads its code from the web, which auto-save won't run: its newer code (github.com/besuper/TwitchNoSub) works";
 /** Whether the installed TwitchNoSub is that old one. */
 const oldTwitchNoSub = () => OLD_TNS_CDN.test(tnsPageUrl());
 
@@ -77,12 +87,17 @@ const oldTwitchNoSub = () => OLD_TNS_CDN.test(tnsPageUrl());
  */
 function fetchWithTwitchNoSub(patchUrl, url) {
   return new Promise((resolve) => {
-    let worker = null, blobUrl = null;
+    let worker = null,
+      blobUrl = null;
     const timer = setTimeout(() => done(null), 60e3);
     function done(v) {
       clearTimeout(timer);
-      try { if (worker) worker.terminate(); } catch (e) {}
-      try { if (blobUrl) URL.revokeObjectURL(blobUrl); } catch (e) {}
+      try {
+        if (worker) worker.terminate();
+      } catch (e) {}
+      try {
+        if (blobUrl) URL.revokeObjectURL(blobUrl);
+      } catch (e) {}
       resolve(v);
     }
     try {
@@ -98,9 +113,16 @@ self.onmessage = async (e) => {
       blobUrl = URL.createObjectURL(new scope.Blob([code], { type: 'text/javascript' }));
       worker = new scope.Worker(blobUrl);
       worker.onmessage = (e) => done(e.data || null);
-      worker.onerror = (e) => { try { e.preventDefault(); } catch (x) {} done(null); };
+      worker.onerror = (e) => {
+        try {
+          e.preventDefault();
+        } catch (x) {}
+        done(null);
+      };
       worker.postMessage(url);
-    } catch (e) { done(null); }
+    } catch (e) {
+      done(null);
+    }
   });
 }
 
@@ -109,9 +131,13 @@ self.onmessage = async (e) => {
  * unreachable server shows in the menu and the log.
  */
 async function step(name, url, run) {
-  try { return await run(); } catch (e) {
+  try {
+    return await run();
+  } catch (e) {
     let host = '';
-    try { host = new URL(url).host; } catch (x) {}
+    try {
+      host = new URL(url).host;
+    } catch (x) {}
     throw new Error(`${(e && e.message) || e} (${name}${host ? ', ' + host : ''})`);
   }
 }
@@ -167,20 +193,54 @@ async function autoSave(vodId, meta) {
   const note = (step, extra) => steps.push(Object.assign({ step, atMs: msSince(t0) }, extra));
   try {
     const login = twitchLogin();
-    const reply = await step('access token', 'https://gql.twitch.tv/gql', () => askPlaybackToken(vodId, 'web', { token: login, fetchImpl: timedFetch }).then((r) => r.json()));
+    const reply = await step('access token', 'https://gql.twitch.tv/gql', () =>
+      askPlaybackToken(vodId, 'web', { token: login, fetchImpl: timedFetch }).then((r) => r.json()),
+    );
     const tok = reply && reply.data && reply.data.videoPlaybackAccessToken;
-    note('GQL videoPlaybackAccessToken', { loggedIn: !!login, gotToken: !!tok, errors: reply && reply.errors ? reply.errors.map((e) => e.message) : undefined, tokenFields: tok ? (() => { try { const v = JSON.parse(tok.value); return { vod_id: v.vod_id, expires: v.expires, chansub: v.chansub ? { restricted_bitrates: v.chansub.restricted_bitrates } : undefined, privileged: v.privileged, https_required: v.https_required }; } catch (e) { return 'unparsed'; } })() : undefined });
-    let masterUrl, mr, viaTns = false;
+    note('GQL videoPlaybackAccessToken', {
+      loggedIn: !!login,
+      gotToken: !!tok,
+      errors: reply && reply.errors ? reply.errors.map((e) => e.message) : undefined,
+      tokenFields: tok
+        ? (() => {
+            try {
+              const v = JSON.parse(tok.value);
+              return {
+                vod_id: v.vod_id,
+                expires: v.expires,
+                chansub: v.chansub ? { restricted_bitrates: v.chansub.restricted_bitrates } : undefined,
+                privileged: v.privileged,
+                https_required: v.https_required,
+              };
+            } catch (e) {
+              return 'unparsed';
+            }
+          })()
+        : undefined,
+    });
+    let masterUrl,
+      mr,
+      viaTns = false;
     if (tok) {
       masterUrl = usherPlaylistUrl(vodId, tok);
       let tm = Date.now();
       mr = await step('VOD playlist', masterUrl, () => timedFetch(masterUrl));
-      note('usher master playlist (v2, av1/h265/h264)', { url: masterUrl, status: mr.status, ms: msSince(tm), headers: headersOf(mr) });
+      note('usher master playlist (v2, av1/h265/h264)', {
+        url: masterUrl,
+        status: mr.status,
+        ms: msSince(tm),
+        headers: headersOf(mr),
+      });
       if (!mr.ok && mr.status !== 403) {
         masterUrl = usherPlaylistUrl(vodId, tok, false);
         tm = Date.now();
         mr = await step('VOD playlist', masterUrl, () => timedFetch(masterUrl));
-        note('usher master playlist (v1 fallback)', { url: masterUrl, status: mr.status, ms: msSince(tm), headers: headersOf(mr) });
+        note('usher master playlist (v1 fallback)', {
+          url: masterUrl,
+          status: mr.status,
+          ms: msSince(tm),
+          headers: headersOf(mr),
+        });
       }
     }
     let master = mr && mr.ok ? await step('VOD playlist', masterUrl, () => bodyText(mr)) : null;
@@ -190,14 +250,25 @@ async function autoSave(vodId, meta) {
         masterUrl = usherPlaylistUrl(vodId, null);
         const tn = Date.now();
         const r = await fetchWithTwitchNoSub(patchUrl, masterUrl);
-        note('TwitchNoSub worker', { patch: patchUrl, status: r ? r.status : null, error: r ? r.error : 'no answer (60 s)', ms: msSince(tn), isMaster: !!(r && r.text && r.text.includes('#EXT-X-STREAM-INF')) });
+        note('TwitchNoSub worker', {
+          patch: patchUrl,
+          status: r ? r.status : null,
+          error: r ? r.error : 'no answer (60 s)',
+          ms: msSince(tn),
+          isMaster: !!(r && r.text && r.text.includes('#EXT-X-STREAM-INF')),
+        });
         if (r && r.status === 200 && r.text.includes('#EXT-X-STREAM-INF')) {
           master = r.text;
           if (devHooks.answer) devHooks.answer(masterUrl, new Response(r.text), tn);
           viaTns = true;
           log('info', '@auto-save', `VOD ${vodId}: subscriber-only, opened with TwitchNoSub`);
         } else {
-          log('info', '@auto-save', `VOD ${vodId}: TwitchNoSub could not open it`, r ? `(${r.status}${r.error ? ': ' + r.error : ''})` : '(no answer)');
+          log(
+            'info',
+            '@auto-save',
+            `VOD ${vodId}: TwitchNoSub could not open it`,
+            r ? `(${r.status}${r.error ? ': ' + r.error : ''})` : '(no answer)',
+          );
           throw new Error('subscriber-only: TwitchNoSub is installed but could not open this VOD');
         }
       } else if (oldTwitchNoSub()) {
@@ -207,22 +278,43 @@ async function autoSave(vodId, meta) {
     }
     if (!master) {
       if (!tok) throw new Error('Twitch did not give access to this VOD');
-      throw new Error(mr.status === 403
-        ? 'subscriber-only: log in to Twitch with an account subscribed to this channel, or install TwitchNoSub'
-        : `Twitch answered ${mr.status}`);
+      throw new Error(
+        mr.status === 403
+          ? 'subscriber-only: log in to Twitch with an account subscribed to this channel, or install TwitchNoSub'
+          : `Twitch answered ${mr.status}`,
+      );
     }
     readMaster(master, masterUrl);
-    const first = master.split('\n').map((l) => l.trim()).find((l) => l && l[0] !== '#' && !l.includes('/audio_only/'));
+    const first = master
+      .split('\n')
+      .map((l) => l.trim())
+      .find((l) => l && l[0] !== '#' && !l.includes('/audio_only/'));
     if (!first) throw new Error('no video in this VOD');
     const mediaUrl = new URL(first, masterUrl).href;
     const tq = Date.now();
     let qStatus = 0;
-    let text = await step('quality playlist', mediaUrl, () => timedFetch(mediaUrl).then((r) => { qStatus = r.status; return bodyText(r); }));
-    note('quality playlist (first non-audio_only variant)', { url: mediaUrl, status: qStatus, ms: msSince(tq), bytes: text.length, viaTwitchNoSub: viaTns });
+    let text = await step('quality playlist', mediaUrl, () =>
+      timedFetch(mediaUrl).then((r) => {
+        qStatus = r.status;
+        return bodyText(r);
+      }),
+    );
+    note('quality playlist (first non-audio_only variant)', {
+      url: mediaUrl,
+      status: qStatus,
+      ms: msSince(tq),
+      bytes: text.length,
+      viaTwitchNoSub: viaTns,
+    });
     if (viaTns) text = text.replace(/-unmuted\./g, '-muted.');
     out.muted = (text.match(/-muted\.(ts|mp4)/g) || []).length;
     out.mutedSeconds = 0;
-    if (!out.muted) { out.ok = true; out.restorable = 0; out.saved = 0; return out; }
+    if (!out.muted) {
+      out.ok = true;
+      out.restorable = 0;
+      out.saved = 0;
+      return out;
+    }
 
     job = rewritePlaylist(text, mediaUrl, true).job;
     job.vodId = String(vodId);
@@ -237,40 +329,59 @@ async function autoSave(vodId, meta) {
     let compressing = false;
     const progress = () => {
       try {
-        scope.dispatchEvent(new CustomEvent(WORK_EVENT, { detail: {
-          type: 'parts', vodId: String(vodId), saved: job.segs.filter((s) => job.saved.has(s.num)).length, restorable: job.segs.filter((s) => s.source).length, compressing,
-        } }));
+        scope.dispatchEvent(
+          new CustomEvent(WORK_EVENT, {
+            detail: {
+              type: 'parts',
+              vodId: String(vodId),
+              saved: job.segs.filter((s) => job.saved.has(s.num)).length,
+              restorable: job.segs.filter((s) => s.source).length,
+              compressing,
+            },
+          }),
+        );
       } catch (e) {}
     };
     const ticker = setInterval(progress, 1000);
     try {
       let tw = Date.now();
       await job.checked;
-      note('check (all muted parts)', { ms: msSince(tw), restorable: job.segs.filter((s) => s.source).length, muted: job.segs.length });
+      note('check (all muted parts)', {
+        ms: msSince(tw),
+        restorable: job.segs.filter((s) => s.source).length,
+        muted: job.segs.length,
+      });
       progress();
       const compressNow = async (also) => {
         compressing = true;
         progress();
         const tc = Date.now();
-        const freed = await compressPending({ also, onProgress: (p) => { compressing = p; } });
+        const freed = await compressPending({
+          also,
+          onProgress: (p) => {
+            compressing = p;
+          },
+        });
         compressing = false;
         note('compress (storage nearly full)', { ms: msSince(tc), freed });
         return freed;
       };
       const left = job.segs.filter((s) => s.source && !job.saved.has(s.num)).length;
-      const tight = left > 0 && await storageTight(left * PART_BYTES);
+      const tight = left > 0 && (await storageTight(left * PART_BYTES));
       if (tight) await compressNow(job.vodKey);
       tw = Date.now();
       await maybeSaveAll(job);
       note('save', { ms: msSince(tw), saved: job.saved.size, bytes: job.savedBytes || 0 });
       await markToCompress(job);
-      if ((tight || job.limitReached) && await compressNow(job.vodKey) > 0 && job.limitReached) {
+      if ((tight || job.limitReached) && (await compressNow(job.vodKey)) > 0 && job.limitReached) {
         job.limitReached = false;
         job.savedAll = false;
         await maybeSaveAll(job);
         await markToCompress(job);
       }
-    } finally { clearInterval(ticker); }
+    } finally {
+      clearInterval(ticker);
+    }
     out.restorable = job.segs.filter((s) => s.source).length;
     out.saved = job.segs.filter((s) => job.saved.has(s.num)).length;
     out.bytes = job.savedBytes;
@@ -279,16 +390,34 @@ async function autoSave(vodId, meta) {
     out.asked = asked.length;
     out.onTwitch = asked.filter((s) => s.source).length;
     out.ok = true;
-    log('info', '@auto-save', `VOD ${vodId}: ${out.saved}/${out.restorable} restorable muted segments saved` +
-      (out.muted > out.restorable ? ` (${out.muted - out.restorable} already deleted by Twitch)` : ''));
+    log(
+      'info',
+      '@auto-save',
+      `VOD ${vodId}: ${out.saved}/${out.restorable} restorable muted segments saved` +
+        (out.muted > out.restorable ? ` (${out.muted - out.restorable} already deleted by Twitch)` : ''),
+    );
   } catch (e) {
     out.error = (e && e.message) || String(e);
     log(/subscriber-only/i.test(out.error) ? 'info' : 'warn', '@auto-save', `VOD ${vodId}:`, out.error);
     note('error', { error: e, stack: e && e.stack });
   } finally {
-    trace('auto-save', job, `VOD ${vodId}: ${out.ok ? `${out.saved || 0}/${out.restorable || 0} saved` : 'failed: ' + out.error} in ${msSince(t0)} ms`, {
-      vodId: String(vodId), meta: info, tab: scope.location.pathname === '/robots.txt' ? 'extension\'s own background tab (twitch.tv/robots.txt)' : 'a Twitch tab the viewer uses (gentle: 12 checks, 2 saves at a time)', result: out, ms: msSince(t0), steps,
-    }, 'auto-save');
+    trace(
+      'auto-save',
+      job,
+      `VOD ${vodId}: ${out.ok ? `${out.saved || 0}/${out.restorable || 0} saved` : 'failed: ' + out.error} in ${msSince(t0)} ms`,
+      {
+        vodId: String(vodId),
+        meta: info,
+        tab:
+          scope.location.pathname === '/robots.txt'
+            ? "extension's own background tab (twitch.tv/robots.txt)"
+            : 'a Twitch tab the viewer uses (gentle: 12 checks, 2 saves at a time)',
+        result: out,
+        ms: msSince(t0),
+        steps,
+      },
+      'auto-save',
+    );
     if (job) evictVodState(job.vodBase, job);
     if (devSink.flush) devSink.flush();
   }

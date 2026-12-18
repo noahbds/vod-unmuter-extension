@@ -29,16 +29,24 @@ export function answerKind(url) {
 }
 /** The VOD folder a master playlist leads to. */
 export function folderOf(text) {
-  for (const m of String(text).matchAll(/^https?:\/\/[^\s?#]+/gm)) { const f = m[0].split('/').slice(-3)[0]; if (folderInfo(f).channel) return f; }
+  for (const m of String(text).matchAll(/^https?:\/\/[^\s?#]+/gm)) {
+    const f = m[0].split('/').slice(-3)[0];
+    if (folderInfo(f).channel) return f;
+  }
   return '';
 }
 
 // Cleaning.
-const IP = /\b\d{1,3}(?:\.\d{1,3}){3}\b|(?:\b[0-9a-f]{1,4}:){3,7}(?::?[0-9a-f]{1,4})?|\b[0-9a-f]{1,4}(?::[0-9a-f]{1,4})*::(?:[0-9a-f]{1,4}(?::[0-9a-f]{1,4})*)?/gi;
+const IP =
+  /\b\d{1,3}(?:\.\d{1,3}){3}\b|(?:\b[0-9a-f]{1,4}:){3,7}(?::?[0-9a-f]{1,4})?|\b[0-9a-f]{1,4}(?::[0-9a-f]{1,4})*::(?:[0-9a-f]{1,4}(?::[0-9a-f]{1,4})*)?/gi;
 /** Free text: URLs without their query (tokens), no IP address. */
-const cleanText = (s) => String(s).replace(/(https?:\/\/[^\s"'?#\\]+)[?#][^\s"'\\]*/g, '$1?…').replace(IP, '…');
+const cleanText = (s) =>
+  String(s)
+    .replace(/(https?:\/\/[^\s"'?#\\]+)[?#][^\s"'\\]*/g, '$1?…')
+    .replace(IP, '…');
 
-const SAFE_TAGS = /^#(EXTM3U|EXTINF|ID3-EQUIV-TDTG|EXT-X-(VERSION|TARGETDURATION|MEDIA-SEQUENCE|DISCONTINUITY|DISCONTINUITY-SEQUENCE|PLAYLIST-TYPE|ENDLIST|STREAM-INF|MEDIA|MAP|BYTERANGE|BITRATE|GAP|PROGRAM-DATE-TIME|INDEPENDENT-SEGMENTS|START|TWITCH-ELAPSED-SECS|TWITCH-TOTAL-SECS))(:|$)/;
+const SAFE_TAGS =
+  /^#(EXTM3U|EXTINF|ID3-EQUIV-TDTG|EXT-X-(VERSION|TARGETDURATION|MEDIA-SEQUENCE|DISCONTINUITY|DISCONTINUITY-SEQUENCE|PLAYLIST-TYPE|ENDLIST|STREAM-INF|MEDIA|MAP|BYTERANGE|BITRATE|GAP|PROGRAM-DATE-TIME|INDEPENDENT-SEGMENTS|START|TWITCH-ELAPSED-SECS|TWITCH-TOTAL-SECS))(:|$)/;
 /** (as hook/player/playlists.js) */
 const SAFE_DATA = new Set(['ORIGIN', 'CLUSTER', 'MANIFEST-CLUSTER', 'SUPPRESS', 'ABS']);
 /** A playlist tag line made safe to keep: only known tags and data, no tokens or IP addresses. */
@@ -50,21 +58,51 @@ function cleanTag(line) {
   const at = line.indexOf(':');
   if (!/^#[A-Z0-9-]+(:|$)/.test(line)) return '#…';
   if (at < 0) return line;
-  const names = [...line.slice(at + 1).matchAll(/(?:^|,)([A-Z0-9-]+)=("[^"]*"|[^,]*)/g)].map((m) => `${m[1]}=${SAFE_DATA.has(m[1]) ? cleanText(m[2]) : '…'}`);
+  const names = [...line.slice(at + 1).matchAll(/(?:^|,)([A-Z0-9-]+)=("[^"]*"|[^,]*)/g)].map(
+    (m) => `${m[1]}=${SAFE_DATA.has(m[1]) ? cleanText(m[2]) : '…'}`,
+  );
   return `${line.slice(0, at)}:${names.join(',') || '…'}`;
 }
 /** A playlist made safe to keep: cleanTag for tags, file names without their query. */
-export const cleanPlaylist = (text) => String(text).split(/\r?\n/).map((l) => (l[0] === '#' ? cleanTag(l) : cleanText(l.replace(/[?#].*$/, l.includes('?') ? '?…' : '')))).join('\n');
+export const cleanPlaylist = (text) =>
+  String(text)
+    .split(/\r?\n/)
+    .map((l) => (l[0] === '#' ? cleanTag(l) : cleanText(l.replace(/[?#].*$/, l.includes('?') ? '?…' : ''))))
+    .join('\n');
 
-const PRIVATE_KEY = /token|signature|secret|password|cookie|email|phone|birth|country|geoblock|session|device|integrity|^cursor$|(^|_)ip($|_)|^ipaddress$/i;
-const TOKEN_SAFE = new Set(['vod_id', 'expires', 'chansub', 'restricted_bitrates', 'privileged', 'https_required', 'version', 'authorization', 'forbidden', 'reason',
-  'maximum_resolution', 'maximum_resolution_reasons', 'maximum_video_bitrate_kbps', 'maximum_video_bitrate_kbps_reasons', 'channel_name', 'is_dvr', 'platform']);
+const PRIVATE_KEY =
+  /token|signature|secret|password|cookie|email|phone|birth|country|geoblock|session|device|integrity|^cursor$|(^|_)ip($|_)|^ipaddress$/i;
+const TOKEN_SAFE = new Set([
+  'vod_id',
+  'expires',
+  'chansub',
+  'restricted_bitrates',
+  'privileged',
+  'https_required',
+  'version',
+  'authorization',
+  'forbidden',
+  'reason',
+  'maximum_resolution',
+  'maximum_resolution_reasons',
+  'maximum_video_bitrate_kbps',
+  'maximum_video_bitrate_kbps_reasons',
+  'channel_name',
+  'is_dvr',
+  'platform',
+]);
 /** In the "reasons": { QUAD_HD: ['AUTHZ_NOT_LOGGED_IN'] } */
 const QUALITY_NAME = /^[A-Z_]+$/;
 /** An access token's own fields: their names, and the values known to be safe. */
 function cleanToken(v, safe = false) {
   if (Array.isArray(v)) return safe ? v.map((x) => cleanToken(x, true)) : '…';
-  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, TOKEN_SAFE.has(k) || (safe && QUALITY_NAME.test(k)) ? cleanToken(x, true) : '…']));
+  if (v && typeof v === 'object')
+    return Object.fromEntries(
+      Object.entries(v).map(([k, x]) => [
+        k,
+        TOKEN_SAFE.has(k) || (safe && QUALITY_NAME.test(k)) ? cleanToken(x, true) : '…',
+      ]),
+    );
   return safe ? v : '…';
 }
 /**
@@ -78,15 +116,25 @@ export function cleanJson(v) {
   if (!v || typeof v !== 'object') return v;
   if (typeof v.signature === 'string' && typeof v.value === 'string') {
     let token = '…';
-    try { token = cleanToken(JSON.parse(v.value)); } catch (e) {}
+    try {
+      token = cleanToken(JSON.parse(v.value));
+    } catch (e) {}
     return { value: token, signature: '…' };
   }
   const viewer = 'follows' in v;
-  return Object.fromEntries(Object.entries(v).map(([k, x]) => {
-    if (/AccessToken$/.test(k)) return [k, cleanJson(x)];
-    if (k === 'currentUser' && x && typeof x === 'object') return [k, cleanJson(Object.assign({ follows: undefined }, x))];
-    return [k, x !== null && x !== undefined && (PRIVATE_KEY.test(k) || (viewer && k !== 'follows' && k !== '__typename')) ? '…' : cleanJson(x)];
-  }));
+  return Object.fromEntries(
+    Object.entries(v).map(([k, x]) => {
+      if (/AccessToken$/.test(k)) return [k, cleanJson(x)];
+      if (k === 'currentUser' && x && typeof x === 'object')
+        return [k, cleanJson(Object.assign({ follows: undefined }, x))];
+      return [
+        k,
+        x !== null && x !== undefined && (PRIVATE_KEY.test(k) || (viewer && k !== 'follows' && k !== '__typename'))
+          ? '…'
+          : cleanJson(x),
+      ];
+    }),
+  );
 }
 
 /**
@@ -96,13 +144,26 @@ export function cleanJson(v) {
 function askedOf(body) {
   try {
     const b = JSON.parse(body);
-    const fields = String(b.query || '').replace(/^\s*query\s*\([^)]*\)/, '').match(/(?:^|[{\n])\s*(?:\w+:\s*)?(\w+)\(/g) || [];
+    const fields =
+      String(b.query || '')
+        .replace(/^\s*query\s*\([^)]*\)/, '')
+        .match(/(?:^|[{\n])\s*(?:\w+:\s*)?(\w+)\(/g) || [];
     const first = fields.length ? /(\w+)\($/.exec(fields[0])[1] : '';
-    return { name: b.operationName || (first ? first + (fields.length > 1 ? ` ×${fields.length}` : '') : 'request'), request: cleanJson({ operationName: b.operationName, query: b.query, variables: b.variables }), key: String(body) };
-  } catch (e) { return { name: 'request', request: undefined, key: '' }; }
+    return {
+      name: b.operationName || (first ? first + (fields.length > 1 ? ` ×${fields.length}` : '') : 'request'),
+      request: cleanJson({ operationName: b.operationName, query: b.query, variables: b.variables }),
+      key: String(body),
+    };
+  } catch (e) {
+    return { name: 'request', request: undefined, key: '' };
+  }
 }
 /** A number for a text: the same text gives the same one. */
-function hash(s) { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0; return `${s.length}.${h}`; }
+function hash(s) {
+  let h = 5381;
+  for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0;
+  return `${s.length}.${h}`;
+}
 
 /**
  * { vod, q, name, key (same request), same (same content), text, data }, or
@@ -114,7 +175,10 @@ export function readAnswer({ url, body, status, ms, headers, text }) {
   if (!what) return null;
   const raw = String(text || '');
   const data = { kind: what.kind, url: pathOf(url), status, ms, characters: raw.length, headers };
-  let out, name = what.kind, same, key = data.url;
+  let out,
+    name = what.kind,
+    same,
+    key = data.url;
   if (what.vodId) data.vodId = what.vodId;
   if (what.kind === 'API') {
     const asked = askedOf(body);
@@ -126,21 +190,35 @@ export function readAnswer({ url, body, status, ms, headers, text }) {
     out = cleanPlaylist(raw);
     const strange = what.kind === 'API' ? [] : strangeIn(raw, what.kind.split(' ')[0]);
     if (strange.length) data.strange = strange;
-  }
-  else {
+  } else {
     let json;
-    try { json = JSON.parse(raw); } catch (e) {}
+    try {
+      json = JSON.parse(raw);
+    } catch (e) {}
     if (json === undefined) out = cleanText(raw).slice(0, 4000);
     else {
       const clean = cleanJson(json);
       out = JSON.stringify(clean, null, 1);
-      if (clean && typeof clean === 'object' && !Array.isArray(clean)) same = JSON.stringify(Object.assign({}, clean, { extensions: undefined }));
+      if (clean && typeof clean === 'object' && !Array.isArray(clean))
+        same = JSON.stringify(Object.assign({}, clean, { extensions: undefined }));
     }
   }
-  if (out.length > ANSWER_MAX) { data.cut = out.length - ANSWER_MAX; out = `${out.slice(0, ANSWER_MAX)}\n… ${data.cut} more characters`; }
-  return { vod: what.vod || (what.vodId ? folderOf(raw) : ''), q: what.q || '', name, key, same: hash(same === undefined ? out : same), text: out, data };
+  if (out.length > ANSWER_MAX) {
+    data.cut = out.length - ANSWER_MAX;
+    out = `${out.slice(0, ANSWER_MAX)}\n… ${data.cut} more characters`;
+  }
+  return {
+    vod: what.vod || (what.vodId ? folderOf(raw) : ''),
+    q: what.q || '',
+    name,
+    key,
+    same: hash(same === undefined ? out : same),
+    text: out,
+    data,
+  };
 }
 /** A kept answer's id: its time and a few random characters. */
 export const answerId = (t) => `${t.toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 /** A kept answer's title: name, HTTP status, size. */
-export const answerTitle = (a, note = '') => `${a.name}: HTTP ${a.data.status}, ${a.data.characters.toLocaleString('en')} characters${note}`;
+export const answerTitle = (a, note = '') =>
+  `${a.name}: HTTP ${a.data.status}, ${a.data.characters.toLocaleString('en')} characters${note}`;

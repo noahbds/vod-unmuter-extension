@@ -20,16 +20,27 @@ const allSleeps = (stats) => stats.flatMap((s) => s.sleeps || []).reduce(addSlee
  * after the other.
  */
 export function stepsOf(a) {
-  if (a.segs && a.segs.length) return a.segs.map(([k, at, ms, name]) => ({ k, from: a.start + at, to: a.start + at + ms, name }));
+  if (a.segs && a.segs.length)
+    return a.segs.map(([k, at, ms, name]) => ({ k, from: a.start + at, to: a.start + at + ms, name }));
   const out = [];
   let at = a.start;
-  for (const [k, ms] of [['other', Math.max(0, a.ms - a.check - a.save - a.compress)], ['check', a.check], ['save', a.save], ['compress', a.compress]]) if (ms > 0) { out.push({ k, from: at, to: at + ms, guessed: true }); at += ms; }
+  for (const [k, ms] of [
+    ['other', Math.max(0, a.ms - a.check - a.save - a.compress)],
+    ['check', a.check],
+    ['save', a.save],
+    ['compress', a.compress],
+  ])
+    if (ms > 0) {
+      out.push({ k, from: at, to: at + ms, guessed: true });
+      at += ms;
+    }
   return out;
 }
 /** An auto-save's times without the time the computer slept. */
 function awakeSteps(a, sleeps) {
   const out = { ms: a.ms - asleepMs(sleeps, a.start, a.t), check: a.check, save: a.save, compress: a.compress };
-  for (const s of stepsOf(a)) if (out[s.k] !== undefined) out[s.k] = Math.max(0, out[s.k] - asleepMs(sleeps, s.from, s.to));
+  for (const s of stepsOf(a))
+    if (out[s.k] !== undefined) out[s.k] = Math.max(0, out[s.k] - asleepMs(sleeps, s.from, s.to));
   return out;
 }
 /** Its lengths { ms, check, save, compress } (the positions stay the clock's). */
@@ -38,21 +49,35 @@ export const lengthsOf = (a) => a.awake || a;
 /** A saved part's steps (PART_STEPS), one after the other up to `to`. */
 export function awakeParts(steps, to, sleeps) {
   const out = {};
-  for (const k of STEPS) { out[k] = steps[k] - asleepMs(sleeps, to - steps[k], to); to -= steps[k]; }
+  for (const k of STEPS) {
+    out[k] = steps[k] - asleepMs(sleeps, to - steps[k], to);
+    to -= steps[k];
+  }
   return out;
 }
 
 /** Takes `n` from o[k], not below 0. */
-const less = (o, k, n) => { if (o && o[k] !== undefined) o[k] = Math.max(0, o[k] - n); };
+const less = (o, k, n) => {
+  if (o && o[k] !== undefined) o[k] = Math.max(0, o[k] - n);
+};
 /** A VOD's statistics without the time the computer slept. */
 function awakeStat(s, sleeps) {
   const slept = (x, ms = x.ms) => (ms > 0 ? asleepMs(sleeps, x.t - ms, x.t) : 0);
-  const shorter = (x) => { const n = slept(x); return n ? Object.assign({}, x, { ms: x.ms - n, asleep: n }) : x; };
+  const shorter = (x) => {
+    const n = slept(x);
+    return n ? Object.assign({}, x, { ms: x.ms - n, asleep: n }) : x;
+  };
   const out = Object.assign({}, s, {
-    awake: true, slow: s.slow.map(shorter).filter((x) => x.ms >= HANG_MS),
-    compress: s.compress.map(shorter), checks: s.checks.map(shorter), saves: s.saves.map(shorter),
+    awake: true,
+    slow: s.slow.map(shorter).filter((x) => x.ms >= HANG_MS),
+    compress: s.compress.map(shorter),
+    checks: s.checks.map(shorter),
+    saves: s.saves.map(shorter),
     auto: s.auto.map((a) => (slept(a) ? Object.assign({}, a, { awake: awakeSteps(a, sleeps) }) : a)),
-    restarts: s.restarts.map((x) => { const n = slept(x, x.ranMs); return n ? Object.assign({}, x, { ranMs: x.ranMs - n }) : x; }),
+    restarts: s.restarts.map((x) => {
+      const n = slept(x, x.ranMs);
+      return n ? Object.assign({}, x, { ranMs: x.ranMs - n }) : x;
+    }),
   });
   const long = (s.long || []).map((x) => ({ x, n: slept(x) }));
   if (!long.some(({ n }) => n)) return out;
@@ -64,8 +89,13 @@ function awakeStat(s, sleeps) {
     const day = x.fault ? null : out.days[x.day];
     if (x.of === 'request') {
       less(day, 'requestMs', n);
-      const h = out.hist[x.kind], was = bucketOf(x.ms), is = bucketOf(x.ms - n);
-      if (h && h[was]) { if (!--h[was]) delete h[was]; h[is] = (h[is] || 0) + 1; }
+      const h = out.hist[x.kind],
+        was = bucketOf(x.ms),
+        is = bucketOf(x.ms - n);
+      if (h && h[was]) {
+        if (!--h[was]) delete h[was];
+        h[is] = (h[is] || 0) + 1;
+      }
     } else if (x.of === 'compress') less(day, 'compressMs', n);
     else if (x.of === 'gate') less(out.gate, 'ms', n);
     else if (x.of === 'save') {

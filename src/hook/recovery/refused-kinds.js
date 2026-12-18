@@ -23,7 +23,8 @@ const deadKinds = new Map();
 /** A source's kind, "quality/suffix" (a bare suffix: the job's own quality). */
 const kindOf = (job, source) => (source.includes('/') ? source : job.dir + '/' + source);
 /** A kind's refusals on this VOD: { misses, found, skipped }. */
-const deadOf = (job, source) => perVod(deadKinds, job, kindOf(job, source), () => ({ misses: 0, found: 0, skipped: 0 }));
+const deadOf = (job, source) =>
+  perVod(deadKinds, job, kindOf(job, source), () => ({ misses: 0, found: 0, skipped: 0 }));
 /** Not asked this time? (Every REASK_EVERY-th part still is.) */
 export function skipDead(job, source) {
   const o = deadOf(job, source);
@@ -35,5 +36,6 @@ export function skipDead(job, source) {
 export function noteDead(job, source, found) {
   if (found === null || found === undefined) return;
   const o = deadOf(job, source);
-  if (found) o.found++; else o.misses++;
+  if (found) o.found++;
+  else o.misses++;
 }

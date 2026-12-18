@@ -17,13 +17,18 @@ import { startUiLoop } from './seekbar.js';
 import { startWatchLog } from './watch-log.js';
 
 if (isBackupPage()) {
-  const start = () => renderBackupPage().catch((e) => { document.body.textContent = String(e); });
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+  const start = () =>
+    renderBackupPage().catch((e) => {
+      document.body.textContent = String(e);
+    });
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+  else start();
 } else if (isWorkPage()) {
   // The extension's own background tab (robots.txt): a page that says what
   // it's doing. The page's hook still answers the extension here.
   window.__vodUnmuterDiag = buildDiag;
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', renderWorkPage); else renderWorkPage();
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', renderWorkPage);
+  else renderWorkPage();
 } else {
   window.__vodUnmuterDiag = buildDiag;
   startUiLoop();

@@ -13,7 +13,9 @@ const LONGEST_VOD = 60 * 3600;
 /** Whether `id` looks like a Twitch VOD id. */
 const isVodId = (id) => /^\d{1,20}$/.test(String(id));
 /** Removes the entries of `map` older than `days` (`when(entry)`: its time). */
-const dropOld = (map, days, when) => { for (const [id, x] of Object.entries(map)) if (Date.now() - when(x) > days * 864e5) delete map[id]; };
+const dropOld = (map, days, when) => {
+  for (const [id, x] of Object.entries(map)) if (Date.now() - when(x) > days * 864e5) delete map[id];
+};
 
 /** You deleted what was saved of these VODs: auto-save leaves them alone. */
 export async function noteDeleted(vodIds) {
@@ -24,10 +26,14 @@ export async function noteDeleted(vodIds) {
     dropOld(state.deleted, DELETED_DAYS, (at) => at);
     for (const id of ids) {
       state.deleted[id] = Date.now();
-      if (state.vods[id]) Object.assign(state.vods[id], { done: true, skip: 'deleted', saved: 0, bytes: 0, error: null, retryAfter: 0 });
+      if (state.vods[id])
+        Object.assign(state.vods[id], { done: true, skip: 'deleted', saved: 0, bytes: 0, error: null, retryAfter: 0 });
     }
   });
-  log('info', `auto-save: ${ids.length} VOD(s) whose saved audio you deleted won't be auto-saved again (${ids.join(', ')})`);
+  log(
+    'info',
+    `auto-save: ${ids.length} VOD(s) whose saved audio you deleted won't be auto-saved again (${ids.join(', ')})`,
+  );
 }
 
 /**
@@ -37,12 +43,16 @@ export async function noteDeleted(vodIds) {
 export async function noteWanted(vodId, watched = false) {
   const id = String(vodId);
   const { autoState } = await api.storage.local.get({ autoState: {} });
-  if (watched) await changePlayed((all) => { delete all[id]; });
+  if (watched)
+    await changePlayed((all) => {
+      delete all[id];
+    });
   else if (!((autoState && autoState.deleted) || {})[id]) return;
   await updateState((state) => {
     state.deleted = Object.assign({}, state.deleted);
     delete state.deleted[id];
-    if (state.vods[id]) Object.assign(state.vods[id], { done: false, skip: null, lastRun: 0, checkedMutedSeconds: null });
+    if (state.vods[id])
+      Object.assign(state.vods[id], { done: false, skip: null, lastRun: 0, checkedMutedSeconds: null });
   });
 }
 
@@ -50,17 +60,22 @@ export async function noteWanted(vodId, watched = false) {
 let writes = Promise.resolve();
 /** You played `from`–`to` (seconds) of a VOD. */
 export function notePlayed(vodId, from, to) {
-  if (!isVodId(vodId) || !Number.isFinite(from) || !Number.isFinite(to) || from < 0 || to <= from || to > LONGEST_VOD) return writes;
-  return changePlayed((all) => { all[vodId] = { at: Date.now(), played: addPlayed((all[vodId] || {}).played, from, to) }; });
+  if (!isVodId(vodId) || !Number.isFinite(from) || !Number.isFinite(to) || from < 0 || to <= from || to > LONGEST_VOD)
+    return writes;
+  return changePlayed((all) => {
+    all[vodId] = { at: Date.now(), played: addPlayed((all[vodId] || {}).played, from, to) };
+  });
 }
 /** Applies `change` to the stored "watchedVods", once the previous write is done. */
 function changePlayed(change) {
-  writes = writes.then(async () => {
-    const { watchedVods } = await api.storage.local.get({ watchedVods: {} });
-    dropOld(watchedVods, WATCHED_DAYS, (x) => x.at);
-    change(watchedVods);
-    await api.storage.local.set({ watchedVods });
-  }).catch(() => {});
+  writes = writes
+    .then(async () => {
+      const { watchedVods } = await api.storage.local.get({ watchedVods: {} });
+      dropOld(watchedVods, WATCHED_DAYS, (x) => x.at);
+      change(watchedVods);
+      await api.storage.local.set({ watchedVods });
+    })
+    .catch(() => {});
   return writes;
 }
 /** What was played of each VOD: vodId -> { at, played }. */

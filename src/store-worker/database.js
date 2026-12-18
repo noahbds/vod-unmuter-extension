@@ -33,13 +33,15 @@ const STORES = { audio: undefined, vods: { keyPath: 'vod' }, parts: undefined, g
 function upgrade(db, oldVersion) {
   if (oldVersion < 3) {
     for (const name of [...db.objectStoreNames]) db.deleteObjectStore(name);
-    try { scope.indexedDB.deleteDatabase('vod-unmuter-gone'); } catch (e) {}
+    try {
+      scope.indexedDB.deleteDatabase('vod-unmuter-gone');
+    } catch (e) {}
   }
   if (db.objectStoreNames.contains('meta')) db.deleteObjectStore('meta');
   for (const [name, options] of Object.entries(STORES)) {
     if (!db.objectStoreNames.contains(name)) db.createObjectStore(name, options);
   }
-  if (oldVersion > 0 && oldVersion < 3) log('info', 'removed what 1.x left in twitch.tv\'s storage (no longer read)');
+  if (oldVersion > 0 && oldVersion < 3) log('info', "removed what 1.x left in twitch.tv's storage (no longer read)");
 }
 
 /** The open database, once asked for. */
@@ -57,15 +59,24 @@ export function openDb() {
     dbPromise = new Promise((resolve, reject) => {
       const req = scope.indexedDB.open('vod-unmuter', DB_VERSION);
       req.onupgradeneeded = (ev) => upgrade(req.result, ev ? ev.oldVersion : 0);
-      req.onblocked = () => log('info', 'the saved-audio database is being upgraded: waiting for other Twitch tabs running an older version to close or reload');
+      req.onblocked = () =>
+        log(
+          'info',
+          'the saved-audio database is being upgraded: waiting for other Twitch tabs running an older version to close or reload',
+        );
       req.onsuccess = () => {
-        req.result.onversionchange = () => { req.result.close(); dbPromise = null; };
+        req.result.onversionchange = () => {
+          req.result.close();
+          dbPromise = null;
+        };
         resolve(req.result);
       };
       req.onerror = () => reject(req.error);
     }).catch((e) => {
-      if (e && e.name === 'VersionError') log('warn', 'saving is unavailable in this tab until it is reloaded: the extension was updated');
-      else log('warn', 'saving is unavailable: browser storage (IndexedDB) is blocked here, e.g. in a private window', e);
+      if (e && e.name === 'VersionError')
+        log('warn', 'saving is unavailable in this tab until it is reloaded: the extension was updated');
+      else
+        log('warn', 'saving is unavailable: browser storage (IndexedDB) is blocked here, e.g. in a private window', e);
       return null;
     });
   }

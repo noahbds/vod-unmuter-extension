@@ -7,8 +7,11 @@ async function pipeBytes(bytes, stream) {
 }
 /** { data, packed }: `bytes` packed, or as they are where the browser can't. */
 export async function deflate(bytes) {
-  try { return { data: await pipeBytes(bytes, new CompressionStream('deflate-raw')), packed: true }; }
-  catch (e) { return { data: bytes, packed: false }; }
+  try {
+    return { data: await pipeBytes(bytes, new CompressionStream('deflate-raw')), packed: true };
+  } catch (e) {
+    return { data: bytes, packed: false };
+  }
 }
 /** Unpacks what deflate() packed. */
 export const inflate = (bytes) => pipeBytes(bytes, new DecompressionStream('deflate-raw'));

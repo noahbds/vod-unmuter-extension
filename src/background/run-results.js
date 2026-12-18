@@ -38,15 +38,25 @@ export async function refreshBadge() {
   const autoChannels = await currentAutoList();
   const { autoBusyUntil } = await session.get({ autoBusyUntil: 0 });
   const vods = Object.values(autoState.vods || {}).filter((v) => autoChannels.includes(v.channel));
-  const problem = autoChannels.some((c) => isProblem((autoState.channels[c] || {}).error)) ||
-    vods.some((v) => isProblem(v.error) && v.lastRun && Date.now() - v.lastRun < 36 * 36e5) || !!autoState.note;
+  const problem =
+    autoChannels.some((c) => isProblem((autoState.channels[c] || {}).error)) ||
+    vods.some((v) => isProblem(v.error) && v.lastRun && Date.now() - v.lastRun < 36 * 36e5) ||
+    !!autoState.note;
   const running = autoBusyUntil > Date.now() || vods.some((v) => v.running);
   const extra = !problem && !running && badgeHooks.dev ? await badgeHooks.dev() : null;
   const text = problem ? '!' : running ? '…' : extra ? extra.text : '';
   try {
     await api.action.setBadgeText({ text });
     await api.action.setBadgeBackgroundColor({ color: problem ? '#dc2626' : extra ? '#b45309' : '#9146ff' });
-    await api.action.setTitle({ title: problem ? 'VOD Unmuter: auto-save needs attention (open the menu)' : running ? 'VOD Unmuter: auto-saving…' : extra ? extra.title : 'VOD Unmuter' });
+    await api.action.setTitle({
+      title: problem
+        ? 'VOD Unmuter: auto-save needs attention (open the menu)'
+        : running
+          ? 'VOD Unmuter: auto-saving…'
+          : extra
+            ? extra.title
+            : 'VOD Unmuter',
+    });
   } catch (e) {}
 }
 
@@ -67,11 +77,18 @@ async function notify(rec, result, before) {
     message = `${result.saved} of ${result.restorable} muted parts saved. Raise the limit in the extension menu.`;
   } else if ((result.saved || 0) > (before || 0)) {
     title = `Saved ${who}'s VOD`;
-    message = `${result.saved} muted part${result.saved > 1 ? 's' : ''} saved` +
-      (result.muted > result.restorable ? ` (${result.muted - result.restorable} already deleted by Twitch)` : '') + '.';
+    message =
+      `${result.saved} muted part${result.saved > 1 ? 's' : ''} saved` +
+      (result.muted > result.restorable ? ` (${result.muted - result.restorable} already deleted by Twitch)` : '') +
+      '.';
   } else return;
   try {
-    await api.notifications.create('vu-' + result.vodId, { type: 'basic', iconUrl: api.runtime.getURL('icons/icon-128.png'), title, message });
+    await api.notifications.create('vu-' + result.vodId, {
+      type: 'basic',
+      iconUrl: api.runtime.getURL('icons/icon-128.png'),
+      title,
+      message,
+    });
   } catch (e) {}
 }
 
@@ -93,15 +110,32 @@ async function notify(rec, result, before) {
 export function recordResult(result) {
   noteMuteResult(result).catch(() => {});
   if (result.ok) {
-    log('info', `VOD ${result.vodId}: ${result.muted ? `${result.saved || 0} of ${result.restorable || 0} restorable muted parts saved` +
-      ` (${((result.bytes || 0) / 1e6).toFixed(1)} MB)` + (result.muted > result.restorable ? ` · ${result.muted - result.restorable} of ${result.muted} already deleted by Twitch` : '') +
-      (result.limitReached ? ' · stopped at the storage limit' : '') : 'nothing muted (yet)'}`);
-  } else log(SUB_ONLY.test(result.error || '') ? 'info' : 'warn', `VOD ${result.vodId}: not saved: ${result.error || 'failed'}`);
+    log(
+      'info',
+      `VOD ${result.vodId}: ${
+        result.muted
+          ? `${result.saved || 0} of ${result.restorable || 0} restorable muted parts saved` +
+            ` (${((result.bytes || 0) / 1e6).toFixed(1)} MB)` +
+            (result.muted > result.restorable
+              ? ` · ${result.muted - result.restorable} of ${result.muted} already deleted by Twitch`
+              : '') +
+            (result.limitReached ? ' · stopped at the storage limit' : '')
+          : 'nothing muted (yet)'
+      }`,
+    );
+  } else
+    log(
+      SUB_ONLY.test(result.error || '') ? 'info' : 'warn',
+      `VOD ${result.vodId}: not saved: ${result.error || 'failed'}`,
+    );
   return updateState((state) => {
     const rec = state.vods[result.vodId] || (state.vods[result.vodId] = { channel: '' });
     const before = rec.saved || 0;
     const wasError = rec.error;
-    Promise.resolve().then(() => { if (result.ok ? (result.saved || 0) > before || result.limitReached : result.error !== wasError) notify(rec, result, before); });
+    Promise.resolve().then(() => {
+      if (result.ok ? (result.saved || 0) > before || result.limitReached : result.error !== wasError)
+        notify(rec, result, before);
+    });
     Object.assign(rec, {
       running: false,
       lastRun: Date.now(),
@@ -117,12 +151,22 @@ export function recordResult(result) {
     const shown = result.mutedSeconds ?? (rec.muted ? Infinity : 0);
     const notShownYet = !!result.ok && sentFor > shown + (shown ? MUTE_SLACK_SECONDS : 0);
     rec.lagChecks = notShownYet ? (rec.lagChecks || 0) + 1 : 0;
-    if (notShownYet) log('info', `VOD ${result.vodId}: Twitch's API says ${sentFor} s are muted, but the VOD's playlist shows ${Math.round(shown)} s so far: checked again ${isLagging(rec) ? 'in 2 min' : `in ${MUTE_LATE_EVERY_MINUTES} min`}`);
+    if (notShownYet)
+      log(
+        'info',
+        `VOD ${result.vodId}: Twitch's API says ${sentFor} s are muted, but the VOD's playlist shows ${Math.round(shown)} s so far: checked again ${isLagging(rec) ? 'in 2 min' : `in ${MUTE_LATE_EVERY_MINUTES} min`}`,
+      );
     const justEnded = rec.endedAt && Date.now() - rec.endedAt < MUTE_LATE_HOURS * 36e5;
-    if (result.ok && !rec.live && rec.saved >= rec.restorable && !((rec.muted === 0 || notShownYet) && justEnded)) rec.done = true;
+    if (result.ok && !rec.live && rec.saved >= rec.restorable && !((rec.muted === 0 || notShownYet) && justEnded))
+      rec.done = true;
     rec.checkedMutedSeconds = result.ok && (!notShownYet || rec.done) && rec.saved >= rec.restorable ? sentFor : null;
-    rec.retryAfter = !result.ok && SUB_ONLY.test(result.error || '') ? Date.now() + 3 * 36e5
-      : isLagging(rec) && !rec.done ? Date.now() + LAG_RETRY_MINUTES * 6e4
-      : result.ok && !rec.done && (rec.muted === 0 || notShownYet) && !rec.live ? Date.now() + MUTE_LATE_EVERY_MINUTES * 6e4 : 0;
+    rec.retryAfter =
+      !result.ok && SUB_ONLY.test(result.error || '')
+        ? Date.now() + 3 * 36e5
+        : isLagging(rec) && !rec.done
+          ? Date.now() + LAG_RETRY_MINUTES * 6e4
+          : result.ok && !rec.done && (rec.muted === 0 || notShownYet) && !rec.live
+            ? Date.now() + MUTE_LATE_EVERY_MINUTES * 6e4
+            : 0;
   });
 }

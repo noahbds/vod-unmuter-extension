@@ -2,7 +2,21 @@
 // which parts are muted. Starts the check of a VOD's muted parts.
 
 import { scope } from '../../common/global-scope.js';
-import { devHooks, INSTANCE, IS_PAGE, mp4Dirs, ORIGIN, playlists, post, realFetch, renditions, RESTRICTED, segments, settings, vodIdsByBase } from '../base/hook-state.js';
+import {
+  devHooks,
+  INSTANCE,
+  IS_PAGE,
+  mp4Dirs,
+  ORIGIN,
+  playlists,
+  post,
+  realFetch,
+  renditions,
+  RESTRICTED,
+  segments,
+  settings,
+  vodIdsByBase,
+} from '../base/hook-state.js';
 import { log, shortUrl, trace, tracing } from '../base/hook-log.js';
 import { ranges } from '../../dev/collect/hook/trace-info.js';
 import { currentJob, forgetCurrent, jobs, switchVod } from '../recovery/recovery-state.js';
@@ -31,7 +45,16 @@ export function masterTags(text) {
     if (sd) {
       if (SAFE_SESSION_DATA.has(sd[1])) out.sessionData[sd[1]] = sd[2];
       else if (sd[1] === 'com.amazon.ivs.unavailable-media') {
-        try { out.unavailable = JSON.parse(atob(sd[2])).map((v) => ({ variant: v['STABLE-VARIANT-ID'], codecs: v.CODECS, bandwidth: v.BANDWIDTH, reasons: v.FILTER_REASONS })); } catch (e) { out.unavailable = 'unreadable'; }
+        try {
+          out.unavailable = JSON.parse(atob(sd[2])).map((v) => ({
+            variant: v['STABLE-VARIANT-ID'],
+            codecs: v.CODECS,
+            bandwidth: v.BANDWIDTH,
+            reasons: v.FILTER_REASONS,
+          }));
+        } catch (e) {
+          out.unavailable = 'unreadable';
+        }
       }
       continue;
     }
@@ -51,26 +74,49 @@ const folderKey = (vodBase) => vodBase.slice(vodBase.lastIndexOf('/', vodBase.le
  * master playlist has no VOD quality in it.
  */
 export function readMaster(text, masterUrl) {
-  if (/\/v\d+\/playlist\//.test(String(masterUrl || ''))) { trace('playlist', null, 'master playlist ignored: a stitched ad playlist (/vN/playlist/), not the VOD', { url: masterUrl }); return; }
+  if (/\/v\d+\/playlist\//.test(String(masterUrl || ''))) {
+    trace('playlist', null, 'master playlist ignored: a stitched ad playlist (/vN/playlist/), not the VOD', {
+      url: masterUrl,
+    });
+    return;
+  }
   const byVod = new Map();
   const mp4ByVod = new Map();
   const idMatch = String(masterUrl || '').match(/\/vod\/(?:v\d+\/)?(\d+)\.m3u8/);
   let nextMp4 = false;
   let inf = '';
   const variants = [];
-  const attr = (line, name) => { const m = line.match(new RegExp(`[:,]${name}=("([^"]*)"|[^,]*)`)); return m ? (m[2] !== undefined ? m[2] : m[1]) : undefined; };
+  const attr = (line, name) => {
+    const m = line.match(new RegExp(`[:,]${name}=("([^"]*)"|[^,]*)`));
+    return m ? (m[2] !== undefined ? m[2] : m[1]) : undefined;
+  };
   for (const raw of text.split('\n')) {
     const line = raw.trim();
     if (!line) continue;
     if (line[0] === '#') {
-      if (line.startsWith('#EXT-X-STREAM-INF:')) { nextMp4 = /CODECS="[^"]*(?:hev1|hvc1|av01)/i.test(line); inf = line; }
+      if (line.startsWith('#EXT-X-STREAM-INF:')) {
+        nextMp4 = /CODECS="[^"]*(?:hev1|hvc1|av01)/i.test(line);
+        inf = line;
+      }
       continue;
     }
-    if (inf && tracing()) variants.push({ uri: line.split('?')[0], bandwidth: Number(attr(inf, 'BANDWIDTH')) || undefined, resolution: attr(inf, 'RESOLUTION'), codecs: attr(inf, 'CODECS'), frameRate: attr(inf, 'FRAME-RATE'), video: attr(inf, 'VIDEO'), mp4: nextMp4 });
+    if (inf && tracing())
+      variants.push({
+        uri: line.split('?')[0],
+        bandwidth: Number(attr(inf, 'BANDWIDTH')) || undefined,
+        resolution: attr(inf, 'RESOLUTION'),
+        codecs: attr(inf, 'CODECS'),
+        frameRate: attr(inf, 'FRAME-RATE'),
+        video: attr(inf, 'VIDEO'),
+        mp4: nextMp4,
+      });
     inf = '';
     try {
       const u = new URL(line, masterUrl).href.split('?')[0];
-      if (/\/v\d+\/(?:playlist|vod)\//.test(u)) { nextMp4 = false; continue; }
+      if (/\/v\d+\/(?:playlist|vod)\//.test(u)) {
+        nextMp4 = false;
+        continue;
+      }
       const dirEnd = u.lastIndexOf('/');
       const vodEnd = u.lastIndexOf('/', dirEnd - 1);
       const vodBase = u.slice(0, vodEnd + 1);
@@ -85,7 +131,10 @@ export function readMaster(text, masterUrl) {
     nextMp4 = false;
   }
   if (!byVod.size) {
-    trace('playlist', null, 'master playlist ignored: no VOD quality in it (a live stream or an ad)', { url: masterUrl, variants });
+    trace('playlist', null, 'master playlist ignored: no VOD quality in it (a live stream or an ad)', {
+      url: masterUrl,
+      variants,
+    });
     return;
   }
   for (const [vodBase, dirs] of byVod) {
@@ -97,14 +146,34 @@ export function readMaster(text, masterUrl) {
     for (const d of set) mp4Dirs.get(vodBase).add(d);
   }
   for (const [vodBase, dirs] of byVod) {
-    post({ type: 'master', vodBase, dirs, vodId: idMatch ? idMatch[1] : null, mp4: mp4ByVod.has(vodBase) ? [...mp4ByVod.get(vodBase)] : [] });
+    post({
+      type: 'master',
+      vodBase,
+      dirs,
+      vodId: idMatch ? idMatch[1] : null,
+      mp4: mp4ByVod.has(vodBase) ? [...mp4ByVod.get(vodBase)] : [],
+    });
   }
-  log('debug', `master playlist${idMatch ? ' of VOD ' + idMatch[1] : ''}: ${[...byVod.values()].flat().join(', ') || 'no qualities'}`);
+  log(
+    'debug',
+    `master playlist${idMatch ? ' of VOD ' + idMatch[1] : ''}: ${[...byVod.values()].flat().join(', ') || 'no qualities'}`,
+  );
   if (tracing()) {
     const tags = masterTags(text);
-    trace('playlist', byVod.size ? { vodKey: folderKey([...byVod.keys()][0]) } : null, `master playlist${idMatch ? ' of VOD ' + idMatch[1] : ''}: ${variants.length} variant(s)`, {
-      url: masterUrl, vodId: idMatch ? idMatch[1] : null, folders: [...byVod.keys()], qualities: Object.fromEntries(byVod), mp4Qualities: Object.fromEntries([...mp4ByVod].map(([k, v]) => [k, [...v]])), variants, tags,
-    });
+    trace(
+      'playlist',
+      byVod.size ? { vodKey: folderKey([...byVod.keys()][0]) } : null,
+      `master playlist${idMatch ? ' of VOD ' + idMatch[1] : ''}: ${variants.length} variant(s)`,
+      {
+        url: masterUrl,
+        vodId: idMatch ? idMatch[1] : null,
+        folders: [...byVod.keys()],
+        qualities: Object.fromEntries(byVod),
+        mp4Qualities: Object.fromEntries([...mp4ByVod].map(([k, v]) => [k, [...v]])),
+        variants,
+        tags,
+      },
+    );
   }
 }
 
@@ -141,9 +210,24 @@ export function rewritePlaylist(text, playlistUrl, auto, existing) {
     vodId: vodIdsByBase.get(vodBase) || null,
     title: '',
     dir: base.slice(vodBase.length, -1),
-    base, vodBase, total: 0, segs: [], byNum: new Map(), done: 0, found: 0, finished: false,
-    saved: new Set(), savedBytes: 0, savedAt: null, saving: false, savedAll: false, noSave: false,
-    limitReached: false, compressing: false, compressDone: 0, compressTotal: 0,
+    base,
+    vodBase,
+    total: 0,
+    segs: [],
+    byNum: new Map(),
+    done: 0,
+    found: 0,
+    finished: false,
+    saved: new Set(),
+    savedBytes: 0,
+    savedAt: null,
+    saving: false,
+    savedAll: false,
+    noSave: false,
+    limitReached: false,
+    compressing: false,
+    compressDone: 0,
+    compressTotal: 0,
   };
   if (!job.byNum) job.byNum = new Map(job.segs.map((x) => [x.num, x]));
   if (!job.vodId && vodIdsByBase.has(vodBase)) job.vodId = vodIdsByBase.get(vodBase);
@@ -156,10 +240,16 @@ export function rewritePlaylist(text, playlistUrl, auto, existing) {
   let files = 0;
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i].trim();
-    if (line.startsWith('#EXTINF:')) { duration = parseFloat(line.slice(8)) || 0; continue; }
+    if (line.startsWith('#EXTINF:')) {
+      duration = parseFloat(line.slice(8)) || 0;
+      continue;
+    }
     if (line.startsWith('#EXT-X-MAP:')) {
       const uri = (line.match(/URI="([^"]+)"/) || [])[1];
-      if (uri) { const u = new URL(uri, playlistUrl); job.initName = u.pathname.slice(u.pathname.lastIndexOf('/') + 1) + u.search; }
+      if (uri) {
+        const u = new URL(uri, playlistUrl);
+        job.initName = u.pathname.slice(u.pathname.lastIndexOf('/') + 1) + u.search;
+      }
       continue;
     }
     if (!line || line[0] === '#') continue;
@@ -180,9 +270,14 @@ export function rewritePlaylist(text, playlistUrl, auto, existing) {
         }
         const at = (suffix) => new URL(m[1] + m[2] + suffix + (m[4] || ''), playlistUrl).href;
         seg = {
-          job, num: segNum, query: m[4] || '', start: time, duration,
+          job,
+          num: segNum,
+          query: m[4] || '',
+          start: time,
+          duration,
           urls: { '.ts': at(ext), '-unmuted.ts': at('-unmuted' + ext), muted: at('-muted' + ext) },
-          source: undefined, confirmed: false,
+          source: undefined,
+          confirmed: false,
         };
         job.segs.push(seg);
         job.byNum.set(segNum, seg);
@@ -196,29 +291,75 @@ export function rewritePlaylist(text, playlistUrl, auto, existing) {
   }
   if (existing) {
     const stillMuted = new Set();
-    for (const raw of text.split('\n')) { const m = raw.trim().match(MUTED_RE); if (m) stillMuted.add(Number(m[2])); }
+    for (const raw of text.split('\n')) {
+      const m = raw.trim().match(MUTED_RE);
+      if (m) stillMuted.add(Number(m[2]));
+    }
     const kept = job.segs.filter((x) => stillMuted.has(x.num));
     const removed = job.segs.length - kept.length;
     if (removed) {
-      for (const x of job.segs) if (!stillMuted.has(x.num)) { segments.delete(x.urls['.ts']); job.byNum.delete(x.num); }
+      for (const x of job.segs)
+        if (!stillMuted.has(x.num)) {
+          segments.delete(x.urls['.ts']);
+          job.byNum.delete(x.num);
+        }
       job.segs = kept;
       job.done = kept.filter((x) => x.source !== undefined).length;
       job.found = kept.filter((x) => x.source).length;
-      log('info', `${jobName(job)}: Twitch changed the muted parts: ${removed} no longer muted, ${added.length} newly muted, ${kept.length} muted now`);
-      trace('playlist', job, `Twitch re-muted: ${removed} no longer muted, ${added.length} newly muted`, { noLongerMuted: removed, newlyMuted: ranges(added.map((x) => x.num)), mutedNow: kept.length });
+      log(
+        'info',
+        `${jobName(job)}: Twitch changed the muted parts: ${removed} no longer muted, ${added.length} newly muted, ${kept.length} muted now`,
+      );
+      trace('playlist', job, `Twitch re-muted: ${removed} no longer muted, ${added.length} newly muted`, {
+        noLongerMuted: removed,
+        newlyMuted: ranges(added.map((x) => x.num)),
+        mutedNow: kept.length,
+      });
       scheduleResult(job);
     }
   }
   if (tracing()) {
-    const tag = (name) => { const l = lines.find((x) => x.trim().startsWith(name)); return l ? l.trim().slice(name.length) : undefined; };
-    trace('playlist', job, `${existing ? 'quality playlist reloaded' : 'quality playlist read'}: ${job.dir}, ${files} files, ${job.segs.length} muted` + (added.length && existing ? `, ${added.length} new` : ''), {
-      url: playlistUrl, quality: job.dir, vodFolder: vodBase, vodId: job.vodId, live: job.live, endList: !job.live, files, durationSec: +time.toFixed(3),
-      targetDuration: tag('#EXT-X-TARGETDURATION:'), mediaSequence: tag('#EXT-X-MEDIA-SEQUENCE:'), playlistType: tag('#EXT-X-PLAYLIST-TYPE:'), version: tag('#EXT-X-VERSION:'),
-      container: job.mp4 ? 'fragmented MP4 (.mp4, CMAF)' : 'MPEG-TS (.ts)', initName: job.initName,
-      muted: job.segs.length, mutedSec: +job.segs.reduce((n, x) => n + x.duration, 0).toFixed(3), mutedParts: ranges(job.segs.map((x) => x.num)), newParts: existing ? ranges(added.map((x) => x.num)) : undefined,
-      example: job.segs[0] ? { num: job.segs[0].num, startSec: job.segs[0].start, durationSec: job.segs[0].duration, muted: job.segs[0].urls.muted, rewrittenTo: job.segs[0].urls['.ts'], unmutedBackup: job.segs[0].urls['-unmuted.ts'] } : null,
-      auto: !!auto,
-    });
+    const tag = (name) => {
+      const l = lines.find((x) => x.trim().startsWith(name));
+      return l ? l.trim().slice(name.length) : undefined;
+    };
+    trace(
+      'playlist',
+      job,
+      `${existing ? 'quality playlist reloaded' : 'quality playlist read'}: ${job.dir}, ${files} files, ${job.segs.length} muted` +
+        (added.length && existing ? `, ${added.length} new` : ''),
+      {
+        url: playlistUrl,
+        quality: job.dir,
+        vodFolder: vodBase,
+        vodId: job.vodId,
+        live: job.live,
+        endList: !job.live,
+        files,
+        durationSec: +time.toFixed(3),
+        targetDuration: tag('#EXT-X-TARGETDURATION:'),
+        mediaSequence: tag('#EXT-X-MEDIA-SEQUENCE:'),
+        playlistType: tag('#EXT-X-PLAYLIST-TYPE:'),
+        version: tag('#EXT-X-VERSION:'),
+        container: job.mp4 ? 'fragmented MP4 (.mp4, CMAF)' : 'MPEG-TS (.ts)',
+        initName: job.initName,
+        muted: job.segs.length,
+        mutedSec: +job.segs.reduce((n, x) => n + x.duration, 0).toFixed(3),
+        mutedParts: ranges(job.segs.map((x) => x.num)),
+        newParts: existing ? ranges(added.map((x) => x.num)) : undefined,
+        example: job.segs[0]
+          ? {
+              num: job.segs[0].num,
+              startSec: job.segs[0].start,
+              durationSec: job.segs[0].duration,
+              muted: job.segs[0].urls.muted,
+              rewrittenTo: job.segs[0].urls['.ts'],
+              unmutedBackup: job.segs[0].urls['-unmuted.ts'],
+            }
+          : null,
+        auto: !!auto,
+      },
+    );
   }
   if (!job.segs.length) return null;
   job.total = time;
@@ -232,11 +373,24 @@ export function rewritePlaylist(text, playlistUrl, auto, existing) {
     return out;
   }
   const sibling = jobs.find((j) => j.vodKey === vodKey);
-  if (sibling) Object.assign(job, { savedBytes: sibling.savedBytes, savedAt: sibling.savedAt, noSave: sibling.noSave, pinned: !!sibling.pinned, forceSave: !!sibling.forceSave, vodId: job.vodId || sibling.vodId || null, title: job.title || sibling.title || '', channel: job.channel || sibling.channel || '', streamedAt: job.streamedAt || sibling.streamedAt || null });
+  if (sibling)
+    Object.assign(job, {
+      savedBytes: sibling.savedBytes,
+      savedAt: sibling.savedAt,
+      noSave: sibling.noSave,
+      pinned: !!sibling.pinned,
+      forceSave: !!sibling.forceSave,
+      vodId: job.vodId || sibling.vodId || null,
+      title: job.title || sibling.title || '',
+      channel: job.channel || sibling.channel || '',
+      streamedAt: job.streamedAt || sibling.streamedAt || null,
+    });
   job.auto = !!auto;
   if (!job.auto) {
-    const playing = currentJob && !currentJob.auto && currentJob.vodBase === vodBase ? currentJob
-      : jobs.filter((j) => !j.auto && j.vodBase === vodBase).pop();
+    const playing =
+      currentJob && !currentJob.auto && currentJob.vodBase === vodBase
+        ? currentJob
+        : jobs.filter((j) => !j.auto && j.vodBase === vodBase).pop();
     if (playing || IS_PAGE) job.paused = true;
   }
   jobs.push(job);
@@ -266,7 +420,9 @@ export async function handleOther(input, init, url) {
   if (isGql) {
     if (init && typeof init.body === 'string') rawReqBody = init.body;
     else if (input && typeof input === 'object' && typeof input.clone === 'function') {
-      try { rawReqBody = await input.clone().text(); } catch (e) {}
+      try {
+        rawReqBody = await input.clone().text();
+      } catch (e) {}
     }
   }
   const sentAt = Date.now();
@@ -277,7 +433,11 @@ export async function handleOther(input, init, url) {
   if (devHooks.answer) devHooks.answer(url, res, sentAt);
   if (!res.ok) {
     log('debug', `playlist request refused (${res.status}): ${url}`);
-    trace('playlist', null, `playlist request refused: HTTP ${res.status}`, { url, status: res.status, statusText: res.statusText });
+    trace('playlist', null, `playlist request refused: HTTP ${res.status}`, {
+      url,
+      status: res.status,
+      statusText: res.statusText,
+    });
     return res;
   }
   try {
@@ -286,7 +446,10 @@ export async function handleOther(input, init, url) {
     const text = await res.clone().text();
     if (text.includes('#EXT-X-STREAM-INF')) {
       const direct = await maybeUnwrapWeaverMaster(playlistUrl, text, init);
-      if (direct) { readMaster(direct.text, direct.url); return direct.res; }
+      if (direct) {
+        readMaster(direct.text, direct.url);
+        return direct.res;
+      }
       readMaster(text, playlistUrl);
       return res;
     }
@@ -306,34 +469,71 @@ export async function handleOther(input, init, url) {
       if (!IS_PAGE && !unmutedNoted.has(vodBase)) {
         unmutedNoted.add(vodBase);
         capSize(unmutedNoted);
-        const files = text.split('\n').map((l) => l.trim()).filter((l) => l && l[0] !== '#');
+        const files = text
+          .split('\n')
+          .map((l) => l.trim())
+          .filter((l) => l && l[0] !== '#');
         if (/\/v\d+\/vod\//.test(playlistUrl)) {
-          let host = null, segmentHost = null;
-          try { host = new URL(playlistUrl).host; } catch (e) {}
-          try { segmentHost = files[0] ? new URL(files[0], playlistUrl).host : null; } catch (e) {}
+          let host = null,
+            segmentHost = null;
+          try {
+            host = new URL(playlistUrl).host;
+          } catch (e) {}
+          try {
+            segmentHost = files[0] ? new URL(files[0], playlistUrl).host : null;
+          } catch (e) {}
           const totalDuration = parseFloat((text.match(/#EXT-X-IVS-TOTALDURATION:([\d.]+)/) || [])[1]) || null;
           const contentOffset = parseFloat((text.match(/#EXT-X-IVS-CONTENT-OFFSET:([\d.]+)/) || [])[1]);
           const mediaSeq = parseInt((text.match(/#EXT-X-MEDIA-SEQUENCE:(\d+)/) || [])[1], 10);
-          log('warn', `unbypassed Twitch SSAI playlist ${playlistUrl}: ${files.length} opaque segment(s), muted parts cannot be detected`);
+          log(
+            'warn',
+            `unbypassed Twitch SSAI playlist ${playlistUrl}: ${files.length} opaque segment(s), muted parts cannot be detected`,
+          );
           trace('ssai', null, `unbypassed Twitch SSAI playlist (/v1/vod/) reached player (${files.length} files)`, {
-            kind: 'media', outcome: 'unbypassed', host, segmentHost, files: files.length,
-            totalDuration, contentOffset: Number.isFinite(contentOffset) ? contentOffset : null,
-            mediaSeq: Number.isFinite(mediaSeq) ? mediaSeq : null, hasEndlist: text.includes('#EXT-X-ENDLIST'),
+            kind: 'media',
+            outcome: 'unbypassed',
+            host,
+            segmentHost,
+            files: files.length,
+            totalDuration,
+            contentOffset: Number.isFinite(contentOffset) ? contentOffset : null,
+            mediaSeq: Number.isFinite(mediaSeq) ? mediaSeq : null,
+            hasEndlist: text.includes('#EXT-X-ENDLIST'),
             hasDna: files.some((f) => /[?&]dna=/.test(f)),
-            media: mediaShape(text), usher: usherRequest(playlistUrl),
+            media: mediaShape(text),
+            usher: usherRequest(playlistUrl),
           });
         } else {
-          log('info', `playlist ${playlistUrl}: no muted part in it (${files.length} files, e.g. ${files.slice(0, 2).map(shortUrl).join(', ') || 'none'})`);
+          log(
+            'info',
+            `playlist ${playlistUrl}: no muted part in it (${files.length} files, e.g. ${files.slice(0, 2).map(shortUrl).join(', ') || 'none'})`,
+          );
         }
       }
-      trace('playlist', { vodKey: folderKey(vodBase) }, 'playlist without muted parts: served as it is', { url: playlistUrl, endList: text.includes('#EXT-X-ENDLIST'), files: (text.match(/#EXTINF/g) || []).length });
+      trace('playlist', { vodKey: folderKey(vodBase) }, 'playlist without muted parts: served as it is', {
+        url: playlistUrl,
+        endList: text.includes('#EXT-X-ENDLIST'),
+        files: (text.match(/#EXTINF/g) || []).length,
+      });
       switchVod(vodBase, null);
       return res;
     }
     if (RESTRICTED) {
       const muted = (text.match(/-muted\.(ts|mp4)/g) || []).length;
-      if (!restrictedNoted.has(vodBase)) { restrictedNoted.add(vodBase); capSize(restrictedNoted); log('info', `VOD ${vodBase}: ${muted} muted parts not checked: Twitch only gives their original sound to www.twitch.tv, not to ${ORIGIN}`); }
-      trace('playlist', { vodKey: folderKey(vodBase) }, `restricted origin ${ORIGIN}: ${muted} muted parts left as they are`, { url: playlistUrl, origin: ORIGIN, muted });
+      if (!restrictedNoted.has(vodBase)) {
+        restrictedNoted.add(vodBase);
+        capSize(restrictedNoted);
+        log(
+          'info',
+          `VOD ${vodBase}: ${muted} muted parts not checked: Twitch only gives their original sound to www.twitch.tv, not to ${ORIGIN}`,
+        );
+      }
+      trace(
+        'playlist',
+        { vodKey: folderKey(vodBase) },
+        `restricted origin ${ORIGIN}: ${muted} muted parts left as they are`,
+        { url: playlistUrl, origin: ORIGIN, muted },
+      );
       post({ type: 'restricted', vod: vodBase, muted, origin: ORIGIN });
       return res;
     }

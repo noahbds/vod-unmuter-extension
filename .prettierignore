@@ -4,3 +4,6 @@ test/node_modules/
 package-lock.json
 test/package-lock.json
 test/fixtures/
+# Markdown keeps its own style: Prettier would rewrite *emphasis* and lists in
+# hand-written documents.
+*.md

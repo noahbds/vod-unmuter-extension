@@ -22,10 +22,15 @@ export const limits = { lookMs: 5000, looks: 6 };
 export function unlessStuck(work, what, progress = () => 0) {
   let timer = null;
   const silence = new Promise((_, reject) => {
-    let last = progress(), quiet = 0;
+    let last = progress(),
+      quiet = 0;
     timer = setInterval(() => {
       const now = progress();
-      if (now !== last) { last = now; quiet = 0; return; }
+      if (now !== last) {
+        last = now;
+        quiet = 0;
+        return;
+      }
       if (++quiet >= limits.looks) reject(Object.assign(new Error(`${what} stopped answering`), { stuck: true }));
     }, limits.lookMs);
   });

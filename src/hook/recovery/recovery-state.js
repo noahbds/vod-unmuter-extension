@@ -2,7 +2,19 @@
 // player plays, and freeing the memory of old VODs. What the UI is told
 // about them: ui-updates.js.
 
-import { dirExts, INSTANCE, IS_PAGE, known, mp4Dirs, mp4Inits, playlists, post, renditions, segments, vodIdsByBase } from '../base/hook-state.js';
+import {
+  dirExts,
+  INSTANCE,
+  IS_PAGE,
+  known,
+  mp4Dirs,
+  mp4Inits,
+  playlists,
+  post,
+  renditions,
+  segments,
+  vodIdsByBase,
+} from '../base/hook-state.js';
 import { maybeSaveAll } from './save-parts.js';
 import { sendState } from './ui-updates.js';
 import { capSize } from '../base/per-vod-notes.js';
@@ -29,8 +41,8 @@ let noneCurrent = false;
  * something else in the page fetched (e.g. another extension), so there a
  * VOD counts only once its video is really downloaded from the page.
  */
-export const isCurrent = (job) => !job.auto &&
-  (currentJob || (noneCurrent || IS_PAGE ? null : jobs.filter((j) => !j.auto).pop())) === job;
+export const isCurrent = (job) =>
+  !job.auto && (currentJob || (noneCurrent || IS_PAGE ? null : jobs.filter((j) => !j.auto).pop())) === job;
 
 const MAX_KEPT_VODS = 3;
 
@@ -52,7 +64,8 @@ export function evictVodState(vodBase, forceJob) {
     if (j.vodBase !== vodBase) continue;
     clearTimeout(j.retryTimer);
     clearTimeout(j.progressTimer);
-    clearTimeout(j.resultTimer); j.resultTimer = null;
+    clearTimeout(j.resultTimer);
+    j.resultTimer = null;
     clearTimeout(j.compressTimer);
     clearTimeout(j.positionTimer);
     for (const s of j.segs) segments.delete(s.urls['.ts']);
@@ -93,7 +106,13 @@ export function switchVod(vodBase, job) {
   const before = currentJob || (noneCurrent ? null : jobs.filter((j) => !j.auto).pop());
   if (!before || before.vodBase === vodBase) return;
   post({ type: 'none', vod: before.vod, instance: INSTANCE });
-  if (job) { makeCurrent(job); sendState(job); } else { currentJob = null; noneCurrent = true; }
+  if (job) {
+    makeCurrent(job);
+    sendState(job);
+  } else {
+    currentJob = null;
+    noneCurrent = true;
+  }
   pruneOldVods();
 }
 
@@ -138,6 +157,10 @@ function makeCurrent(job) {
   for (const j of jobs) if (j !== job && !j.auto && j.vodBase === job.vodBase) j.paused = true;
   if (job.paused) {
     job.paused = false;
-    if (job.onResume) { const waiting = job.onResume; job.onResume = null; for (const r of waiting) r(); }
+    if (job.onResume) {
+      const waiting = job.onResume;
+      job.onResume = null;
+      for (const r of waiting) r();
+    }
   }
 }

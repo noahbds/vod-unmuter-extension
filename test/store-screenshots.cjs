@@ -15,13 +15,16 @@ const { findVods } = require('./lib/twitch.cjs');
 
 const RAW = path.join(__dirname, '.cache', 'shots');
 const ART = path.join(B.ROOT, 'assets', 'art', 'screenshots');
-const W = 1128, H = 457; // the player's width, and how much of it is shown (from its controls up)
-const raw = (name) => (name === 'panel' ? path.join(__dirname, 'fixtures', 'panel-1818.png') : path.join(RAW, name + '.png'));
-const menuOnly = process.argv.includes('--menu'), composeOnly = process.argv.includes('--compose');
+const W = 1128,
+  H = 457; // the player's width, and how much of it is shown (from its controls up)
+const raw = (name) =>
+  name === 'panel' ? path.join(__dirname, 'fixtures', 'panel-1818.png') : path.join(RAW, name + '.png');
+const menuOnly = process.argv.includes('--menu'),
+  composeOnly = process.argv.includes('--compose');
 
 // Only the player, over the whole page: no cookie banner, chat or side bar.
 const PLAYER_CSS = `
-  [data-a-target="video-player"] { position: fixed !important; inset: 0 auto auto 0 !important; width: ${W}px !important; height: ${Math.round(W * 9 / 16)}px !important; z-index: 99999 !important; background: #000; }
+  [data-a-target="video-player"] { position: fixed !important; inset: 0 auto auto 0 !important; width: ${W}px !important; height: ${Math.round((W * 9) / 16)}px !important; z-index: 99999 !important; background: #000; }
   .persistent-player, .video-player, .video-player__container { transform: none !important; }
   body *:not([data-a-target="video-player"], [data-a-target="video-player"] *) { visibility: hidden !important; }
   [data-a-target="video-player"] { visibility: visible !important; }
@@ -38,15 +41,31 @@ async function player(vodId) {
     for (let i = 0; i < 400; i++) {
       await B.sleep(3000);
       const s = await p.evaluate(() => window.__vodUnmuterStore.list().then((l) => l[0]));
-      const text = await p.evaluate(() => { const b = document.querySelector('.vu-ctrl'); b.dispatchEvent(new MouseEvent('mouseenter')); return (document.querySelector('.vu-save') || {}).innerText || ''; });
+      const text = await p.evaluate(() => {
+        const b = document.querySelector('.vu-ctrl');
+        b.dispatchEvent(new MouseEvent('mouseenter'));
+        return (document.querySelector('.vu-save') || {}).innerText || '';
+      });
       if (i % 5 === 0) console.log('  ', s && s.segments, text.replace(/\s+/g, ' ').slice(0, 90));
       if (s && s.segments && !/Saving…|Compressing…/.test(text) && i > 12) break;
     }
     // Twitch lays the player out at 16:9: keep its bottom, where the controls are.
-    const bottom = await p.evaluate(() => Math.round(document.querySelector('[data-a-target="player-settings-button"]').getBoundingClientRect().bottom + 12));
+    const bottom = await p.evaluate(() =>
+      Math.round(
+        document.querySelector('[data-a-target="player-settings-button"]').getBoundingClientRect().bottom + 12,
+      ),
+    );
     const clip = { x: 0, y: bottom - H, width: W, height: H };
-    const bar = async () => p.evaluate(() => { const r = document.querySelector('.seekbar-bar').getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; });
-    const wake = async () => { await p.mouse.move(300, 150); await p.mouse.move(340, 170); await B.sleep(500); };
+    const bar = async () =>
+      p.evaluate(() => {
+        const r = document.querySelector('.seekbar-bar').getBoundingClientRect();
+        return { x: r.x, y: r.y, width: r.width, height: r.height };
+      });
+    const wake = async () => {
+      await p.mouse.move(300, 150);
+      await p.mouse.move(340, 170);
+      await B.sleep(500);
+    };
 
     // 1: the right end of the controls
     await wake();
@@ -59,33 +78,73 @@ async function player(vodId) {
       return bars.map((r) => r.x + r.width / 2).sort((a, c) => Math.abs(a - mid) - Math.abs(c - mid))[0];
     });
     const br = await bar();
-    await p.mouse.move(at - 3, br.y + br.height / 2); await p.mouse.move(at, br.y + br.height / 2);
+    await p.mouse.move(at - 3, br.y + br.height / 2);
+    await p.mouse.move(at, br.y + br.height / 2);
     await B.sleep(2500);
-    await p.mouse.move(at + 0.4, br.y + br.height / 2); await B.sleep(700);
+    await p.mouse.move(at + 0.4, br.y + br.height / 2);
+    await B.sleep(700);
     await p.screenshot({ path: raw('tooltip'), clip });
-  } finally { await b.close(); }
+  } finally {
+    await b.close();
+  }
 }
 
 async function menu() {
-  const b = await B.launch({ context: { deviceScaleFactor: 3, viewport: { width: 380, height: 900 }, locale: 'en-US', colorScheme: 'light' } });
+  const b = await B.launch({
+    context: { deviceScaleFactor: 3, viewport: { width: 380, height: 900 }, locale: 'en-US', colorScheme: 'light' },
+  });
   try {
     const p = await b.ctx.newPage();
     await p.goto(b.popupUrl);
     await p.evaluate(async () => {
-      const now = Date.now(), H = 36e5;
+      const now = Date.now(),
+        H = 36e5;
       await chrome.storage.sync.set({ autoChannels: ['pixel_harbor', 'nightowl_plays', 'cozycornertv'] });
-      const vod = (channel, hoursAgo, muted, restorable, saved, live) => ({ channel, title: 'Stream', createdAt: new Date(now - hoursAgo * H).toISOString(), live: !!live, muted, restorable, saved, lastRun: now - 4 * 6e4, done: !live });
-      await chrome.storage.local.set({ autoState: { note: '', lastRun: now - 4 * 6e4,
-        channels: { pixel_harbor: { name: 'Pixel_Harbor', lastCheck: now - 4 * 6e4 }, nightowl_plays: { name: 'NightOwl_Plays', lastCheck: now - 4 * 6e4 }, cozycornertv: { name: 'CozyCornerTV', lastCheck: now - 4 * 6e4 } },
-        vods: { 1: vod('pixel_harbor', 9, 182, 182, 182), 2: vod('nightowl_plays', 2, 0, 0, 0, true), 3: vod('cozycornertv', 14, 96, 90, 90) } } });
+      const vod = (channel, hoursAgo, muted, restorable, saved, live) => ({
+        channel,
+        title: 'Stream',
+        createdAt: new Date(now - hoursAgo * H).toISOString(),
+        live: !!live,
+        muted,
+        restorable,
+        saved,
+        lastRun: now - 4 * 6e4,
+        done: !live,
+      });
+      await chrome.storage.local.set({
+        autoState: {
+          note: '',
+          lastRun: now - 4 * 6e4,
+          channels: {
+            pixel_harbor: { name: 'Pixel_Harbor', lastCheck: now - 4 * 6e4 },
+            nightowl_plays: { name: 'NightOwl_Plays', lastCheck: now - 4 * 6e4 },
+            cozycornertv: { name: 'CozyCornerTV', lastCheck: now - 4 * 6e4 },
+          },
+          vods: {
+            1: vod('pixel_harbor', 9, 182, 182, 182),
+            2: vod('nightowl_plays', 2, 0, 0, 0, true),
+            3: vod('cozycornertv', 14, 96, 90, 90),
+          },
+        },
+      });
     });
     for (const tab of ['settings', 'auto']) {
-      await p.reload(); await p.click(`[data-tab="${tab}"]`); await B.sleep(1500);
-      await p.evaluate(() => { const d = document.getElementById('statusDot'); if (document.activeElement) document.activeElement.blur(); return d.className; }).then((c) => console.log('  menu', tab, c));
+      await p.reload();
+      await p.click(`[data-tab="${tab}"]`);
+      await B.sleep(1500);
+      await p
+        .evaluate(() => {
+          const d = document.getElementById('statusDot');
+          if (document.activeElement) document.activeElement.blur();
+          return d.className;
+        })
+        .then((c) => console.log('  menu', tab, c));
       await p.mouse.move(0, 890);
       await (await p.$('body')).screenshot({ path: raw('menu-' + tab) });
     }
-  } finally { await b.close(); }
+  } finally {
+    await b.close();
+  }
 }
 
 const img = (name) => 'data:image/png;base64,' + fs.readFileSync(raw(name)).toString('base64');
@@ -95,11 +154,16 @@ const CSS = `@import url('https://fonts.googleapis.com/css2?family=Chakra+Petch:
   p { margin: 0; } img { display: block; border-radius: 14px; box-shadow: 0 20px 50px rgba(88, 28, 135, .28); }
   .col { text-align: center; } .col img { margin: 32px auto 0; }
   .side { display: flex; align-items: center; gap: 90px; } .side div { width: 480px; } .side p { font-size: 23px; line-height: 1.2; }`;
-const column = (shot, width, title, text) => `<div class="col"><h1>${title}</h1><p>${text}</p><img width="${width}" src="${img(shot)}"></div>`;
-const side = (shot, height, title, text) => `<div class="side"><div><h1>${title}</h1><p>${text}</p></div><img height="${height}" src="${img(shot)}"></div>`;
+const column = (shot, width, title, text) =>
+  `<div class="col"><h1>${title}</h1><p>${text}</p><img width="${width}" src="${img(shot)}"></div>`;
+const side = (shot, height, title, text) =>
+  `<div class="side"><div><h1>${title}</h1><p>${text}</p></div><img height="${height}" src="${img(shot)}"></div>`;
 
 async function compose() {
-  const b = await B.launch({ extensions: [], context: { deviceScaleFactor: 1, viewport: { width: 1280, height: 800 } } });
+  const b = await B.launch({
+    extensions: [],
+    context: { deviceScaleFactor: 1, viewport: { width: 1280, height: 800 } },
+  });
   const make = async (file, html) => {
     await b.page.setContent(`<!doctype html><style>${CSS}</style>${html}`, { waitUntil: 'networkidle' });
     await b.page.evaluate(() => document.fonts.ready);
@@ -108,18 +172,64 @@ async function compose() {
   };
   try {
     if (!menuOnly) {
-      await make('screenshot-1-seekbar.png', column('controls', W, 'Muted parts play with sound again', 'Green on the seek bar = sound restored. The counter shows how many muted parts were unmuted.'));
-      await make('screenshot-2-tooltip.png', column('tooltip', W, 'See where the sound comes from', 'Hover a part of the seek bar for its time, its length and the source of its sound.'));
-      await make('screenshot-3-saved.png', side('panel', 580, 'Hours of sound brought back', 'All 1,818 muted segments of this 24-hour VOD are unmuted: 5 hours of sound. It\'s also saved on your computer, before Twitch deletes it.'));
+      await make(
+        'screenshot-1-seekbar.png',
+        column(
+          'controls',
+          W,
+          'Muted parts play with sound again',
+          'Green on the seek bar = sound restored. The counter shows how many muted parts were unmuted.',
+        ),
+      );
+      await make(
+        'screenshot-2-tooltip.png',
+        column(
+          'tooltip',
+          W,
+          'See where the sound comes from',
+          'Hover a part of the seek bar for its time, its length and the source of its sound.',
+        ),
+      );
+      await make(
+        'screenshot-3-saved.png',
+        side(
+          'panel',
+          580,
+          'Hours of sound brought back',
+          "All 1,818 muted segments of this 24-hour VOD are unmuted: 5 hours of sound. It's also saved on your computer, before Twitch deletes it.",
+        ),
+      );
     }
-    await make('screenshot-4-settings.png', side('menu-settings', 640, 'Simple settings', 'Turn each feature on or off, and choose the saved quality, the storage limit and how long saved audio is kept.'));
-    await make('screenshot-5-autosave.png', side('menu-auto', 640, 'Auto-save your favorite channels', 'New VODs are saved in the background right after the stream, even the ones you never open.'));
-  } finally { await b.close(); }
+    await make(
+      'screenshot-4-settings.png',
+      side(
+        'menu-settings',
+        640,
+        'Simple settings',
+        'Turn each feature on or off, and choose the saved quality, the storage limit and how long saved audio is kept.',
+      ),
+    );
+    await make(
+      'screenshot-5-autosave.png',
+      side(
+        'menu-auto',
+        640,
+        'Auto-save your favorite channels',
+        'New VODs are saved in the background right after the stream, even the ones you never open.',
+      ),
+    );
+  } finally {
+    await b.close();
+  }
 }
 
 (async () => {
   fs.mkdirSync(RAW, { recursive: true });
-  if (!menuOnly && !composeOnly) await player(process.argv.slice(2).find((a) => /^\d+$/.test(a)) || (await findVods()).recent.id);
+  if (!menuOnly && !composeOnly)
+    await player(process.argv.slice(2).find((a) => /^\d+$/.test(a)) || (await findVods()).recent.id);
   if (!composeOnly) await menu();
   await compose();
-})().catch((e) => { console.error(e); process.exit(1); });
+})().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

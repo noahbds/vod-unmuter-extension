@@ -39,25 +39,41 @@ test('parseChannelLogins and checkTwitchChannels handle pasted lists in one batc
 // Runs the background bundle in a fake browser. `tabs` overrides tab APIs
 // (query, get, create, remove, sendMessage), `fetch` answers Twitch's API.
 // Returns the stores, what happened, and helpers to send it messages.
-async function runBackground({ sync = {}, local = {}, session = {}, tabs = {}, access = true, fetch, installType, oldTabs = [], fireChanged = false } = {}) {
+async function runBackground({
+  sync = {},
+  local = {},
+  session = {},
+  tabs = {},
+  access = true,
+  fetch,
+  installType,
+  oldTabs = [],
+  fireChanged = false,
+} = {}) {
   const stores = { sync, local, session };
   const changed = [];
   const area = (store, name) => ({
     get: async (defaults) => {
       if (defaults == null) return structuredClone(store);
       const out = {};
-      for (const [k, v] of Object.entries(defaults)) out[k] = k in store ? structuredClone(store[k]) : structuredClone(v);
+      for (const [k, v] of Object.entries(defaults))
+        out[k] = k in store ? structuredClone(store[k]) : structuredClone(v);
       return out;
     },
     set: async (patch) => {
       const changes = {};
-      for (const [k, v] of Object.entries(patch)) changes[k] = { oldValue: structuredClone(store[k]), newValue: structuredClone(v) };
+      for (const [k, v] of Object.entries(patch))
+        changes[k] = { oldValue: structuredClone(store[k]), newValue: structuredClone(v) };
       Object.assign(store, structuredClone(patch));
       if (fireChanged) for (const fn of changed) fn(changes, name);
     },
     remove: async (key) => {
       const changes = {};
-      for (const k of [].concat(key)) if (k in store) { changes[k] = { oldValue: structuredClone(store[k]) }; delete store[k]; }
+      for (const k of [].concat(key))
+        if (k in store) {
+          changes[k] = { oldValue: structuredClone(store[k]) };
+          delete store[k];
+        }
       if (fireChanged && Object.keys(changes).length) for (const fn of changed) fn(changes, name);
     },
   });
@@ -65,33 +81,84 @@ async function runBackground({ sync = {}, local = {}, session = {}, tabs = {}, a
   const alarms = [];
   const noop = { addListener() {} };
   const browser = {
-    alarms: { create: (name) => alarms.push(name), clear() {}, onAlarm: { addListener: (fn) => listeners.alarm.push(fn) } },
+    alarms: {
+      create: (name) => alarms.push(name),
+      clear() {},
+      onAlarm: { addListener: (fn) => listeners.alarm.push(fn) },
+    },
     permissions: { contains: async () => access },
-    runtime: { onInstalled: noop, onStartup: noop, onMessage: { addListener: (fn) => listeners.message.push(fn) }, getURL: (p) => p },
-    storage: { sync: area(sync, 'sync'), local: area(local, 'local'), session: area(session, 'session'), onChanged: { addListener: (fn) => changed.push(fn) } },
-    tabs: Object.assign({ query: async () => [], get: async () => null, create: async () => null, remove: async () => {}, sendMessage: async () => null, onRemoved: noop }, tabs),
+    runtime: {
+      onInstalled: noop,
+      onStartup: noop,
+      onMessage: { addListener: (fn) => listeners.message.push(fn) },
+      getURL: (p) => p,
+    },
+    storage: {
+      sync: area(sync, 'sync'),
+      local: area(local, 'local'),
+      session: area(session, 'session'),
+      onChanged: { addListener: (fn) => changed.push(fn) },
+    },
+    tabs: Object.assign(
+      {
+        query: async () => [],
+        get: async () => null,
+        create: async () => null,
+        remove: async () => {},
+        sendMessage: async () => null,
+        onRemoved: noop,
+      },
+      tabs,
+    ),
     action: { setBadgeText: async () => {}, setBadgeBackgroundColor: async () => {}, setTitle: async () => {} },
   };
   // Twitch tabs run this build's page code, unless a test says otherwise (`oldTabs`: ids).
   const bundles = await buildBundles();
   const send = browser.tabs.sendMessage;
-  browser.tabs.sendMessage = async (id, msg, opts) => (msg.action === 'build' ? (oldTabs.includes(id) ? { error: 'unknown request' } : { build: bundles.build }) : send(id, msg, opts));
+  browser.tabs.sendMessage = async (id, msg, opts) =>
+    msg.action === 'build'
+      ? oldTabs.includes(id)
+        ? { error: 'unknown request' }
+        : { build: bundles.build }
+      : send(id, msg, opts);
   // "development": a temporary or unpacked install (the dev version).
   if (installType) browser.management = { getSelf: async () => ({ installType }) };
   const ctx = vm.createContext({
-    browser, console: { log() {}, warn() {}, error() {} }, fetch,
-    setTimeout, clearTimeout, Date, Promise, Object, Array, Set, Map, JSON, Math, String, Number, Error, RegExp, encodeURIComponent,
+    browser,
+    console: { log() {}, warn() {}, error() {} },
+    fetch,
+    setTimeout,
+    clearTimeout,
+    Date,
+    Promise,
+    Object,
+    Array,
+    Set,
+    Map,
+    JSON,
+    Math,
+    String,
+    Number,
+    Error,
+    RegExp,
+    encodeURIComponent,
   });
   ctx.globalThis = ctx;
   vm.runInContext(bundles['background.js'], ctx);
-  const message = (msg, sender = {}) => new Promise((resolve) => { for (const fn of listeners.message) fn(msg, sender, (r) => resolve(JSON.parse(JSON.stringify(r ?? null)))); });
+  const message = (msg, sender = {}) =>
+    new Promise((resolve) => {
+      for (const fn of listeners.message) fn(msg, sender, (r) => resolve(JSON.parse(JSON.stringify(r ?? null))));
+    });
   return {
-    stores, alarms,
+    stores,
+    alarms,
     checkNow: () => message({ vu: 'autoCheckNow' }),
     checkAll: () => message({ vu: 'autoCheckNow', all: true }), // the menu's button
     message,
     menu: (request, open = true) => message({ vu: 'menu', open, request }),
-    alarm: (name) => { for (const fn of listeners.alarm) fn({ name }); },
+    alarm: (name) => {
+      for (const fn of listeners.alarm) fn({ name });
+    },
   };
 }
 
@@ -107,13 +174,24 @@ function fakeTwitch(vods, seen = []) {
     return new Response(JSON.stringify({ data }));
   };
 }
-const recentVod = (id, title) => ({ id, title, createdAt: new Date(Date.now() - 2 * 36e5).toISOString(), lengthSeconds: 3600, status: 'RECORDED' });
+const recentVod = (id, title) => ({
+  id,
+  title,
+  createdAt: new Date(Date.now() - 2 * 36e5).toISOString(),
+  lengthSeconds: 3600,
+  status: 'RECORDED',
+});
 
 test('background.js batches channel checks into 15-channel GQL queries and clears stale autoBusyUntil via autoPing', async () => {
   const queries = [];
   const sent = [];
   const bg = await runBackground({
-    sync: { saveAudio: true, autoChannels: Array.from({ length: 18 }, (_, i) => `chan_${i}`), autoOpenTab: false, notify: false },
+    sync: {
+      saveAudio: true,
+      autoChannels: Array.from({ length: 18 }, (_, i) => `chan_${i}`),
+      autoOpenTab: false,
+      notify: false,
+    },
     session: { autoBusyUntil: Date.now() + 30 * 60 * 1000 }, // a stale 30-min lock
     tabs: {
       query: async () => [{ id: 7, active: false, audible: false }],
@@ -140,18 +218,38 @@ test('popup checkDeletedVods uses aliased video(id:) queries and ignores GraphQL
   assert.ok(src.includes('video(id:'), 'uses Twitch GQL singular video(id:) alias query');
   assert.ok(!src.includes('videos(ids:'), 'does not use unsupported videos(ids:) field');
   assert.ok(src.includes('storage.append(...storageNodes)'), 'filters null children before native Element.append');
-  assert.ok(src.includes("el('a', { class: 'vod-title', href: url"), 'VOD title itself is a clickable link to open on Twitch');
+  assert.ok(
+    src.includes("el('a', { class: 'vod-title', href: url"),
+    'VOD title itself is a clickable link to open on Twitch',
+  );
 });
 
-test('the menu\'s saved-audio requests go to a Twitch tab; with none open, our own is opened, reused, then closed', async () => {
-  const open = [], created = [], removed = [], sent = [];
+test("the menu's saved-audio requests go to a Twitch tab; with none open, our own is opened, reused, then closed", async () => {
+  const open = [],
+    created = [],
+    removed = [],
+    sent = [];
   const bg = await runBackground({
     tabs: {
       query: async () => open.slice(),
       get: async (id) => open.find((t) => t.id === id) || null,
-      create: async (o) => { const t = { id: 70 + created.length, active: false, status: 'complete', url: o.url }; created.push(o); open.push(t); return t; },
-      remove: async (id) => { removed.push(id); open.splice(open.findIndex((t) => t.id === id), 1); },
-      sendMessage: async (id, msg) => { sent.push([id, msg]); return { vods: [{ vod: 'x' }], quota: 1 }; },
+      create: async (o) => {
+        const t = { id: 70 + created.length, active: false, status: 'complete', url: o.url };
+        created.push(o);
+        open.push(t);
+        return t;
+      },
+      remove: async (id) => {
+        removed.push(id);
+        open.splice(
+          open.findIndex((t) => t.id === id),
+          1,
+        );
+      },
+      sendMessage: async (id, msg) => {
+        sent.push([id, msg]);
+        return { vods: [{ vod: 'x' }], quota: 1 };
+      },
     },
   });
 
@@ -161,14 +259,24 @@ test('the menu\'s saved-audio requests go to a Twitch tab; with none open, our o
 
   // The saved list: our own tab is opened for it, and asked.
   assert.deepEqual(await bg.menu({ action: 'list' }), { vods: [{ vod: 'x' }], quota: 1 });
-  assert.deepEqual(created.map((c) => [c.url, c.active]), [['https://www.twitch.tv/robots.txt#vod-unmuter-work', false]]);
-  assert.deepEqual(sent.map(([id, m]) => [id, m.vu, m.action]), [[70, 'storage', 'list']]);
+  assert.deepEqual(
+    created.map((c) => [c.url, c.active]),
+    [['https://www.twitch.tv/robots.txt#vod-unmuter-work', false]],
+  );
+  assert.deepEqual(
+    sent.map(([id, m]) => [id, m.vu, m.action]),
+    [[70, 'storage', 'list']],
+  );
   assert.ok(bg.alarms.includes('vu-own-tab-close'));
 
   // Next request: the same tab.
   await bg.menu({ action: 'delete', vodKeys: ['x'] });
   assert.equal(created.length, 1);
-  assert.deepEqual(sent.map(([, m]) => m.action), ['list', 'list', 'delete'], 'a delete first lists (to know which auto-saved VODs it removes)');
+  assert.deepEqual(
+    sent.map(([, m]) => m.action),
+    ['list', 'list', 'delete'],
+    'a delete first lists (to know which auto-saved VODs it removes)',
+  );
   assert.deepEqual(sent[2][1].vodKeys, ['x']);
 
   // A minute later: closed.
@@ -212,7 +320,15 @@ test('"Channels I follow": the followed list is read in the Twitch tab, merged w
 
 test('without access to twitch.tv (Firefox: refused), nothing is opened and the menu is told', async () => {
   let created = 0;
-  const bg = await runBackground({ access: false, tabs: { create: async () => { created++; return { id: 1, status: 'complete' }; } } });
+  const bg = await runBackground({
+    access: false,
+    tabs: {
+      create: async () => {
+        created++;
+        return { id: 1, status: 'complete' };
+      },
+    },
+  });
   const r = await bg.menu({ action: 'list' });
   assert.equal(r.noAccess, true);
   assert.equal(created, 0);
@@ -220,15 +336,26 @@ test('without access to twitch.tv (Firefox: refused), nothing is opened and the 
 
 test('deleting saved audio from the menu: auto-save leaves those VODs alone', async () => {
   const bg = await runBackground({
-    local: { autoState: { vods: {
-      9001: { channel: 'a', done: true, saved: 257, restorable: 257, lastRun: 1 },
-      9002: { channel: 'b', done: true, saved: 18, restorable: 18, lastRun: 1 },
-    }, channels: {} } },
+    local: {
+      autoState: {
+        vods: {
+          9001: { channel: 'a', done: true, saved: 257, restorable: 257, lastRun: 1 },
+          9002: { channel: 'b', done: true, saved: 18, restorable: 18, lastRun: 1 },
+        },
+        channels: {},
+      },
+    },
     tabs: {
       query: async () => [{ id: 5, active: true }],
-      sendMessage: async (id, msg) => (msg.action === 'list'
-        ? { vods: [{ vod: 'k1', vodId: '9001' }, { vod: 'k2', vodId: '9002' }] }
-        : { vods: [{ vod: 'k2', vodId: '9002' }] }),
+      sendMessage: async (id, msg) =>
+        msg.action === 'list'
+          ? {
+              vods: [
+                { vod: 'k1', vodId: '9001' },
+                { vod: 'k2', vodId: '9002' },
+              ],
+            }
+          : { vods: [{ vod: 'k2', vodId: '9002' }] },
     },
   });
   await bg.menu({ action: 'delete', vodKeys: ['k1'] });
@@ -242,17 +369,31 @@ test('deleting saved audio from the menu: auto-save leaves those VODs alone', as
 
 test('auto-save leaves alone a VOD you deleted or watched whole, even for "Check now" and new muting', async () => {
   const muted = (n) => ({ muteInfo: { mutedSegmentConnection: { nodes: [{ duration: n }] } } });
-  const vods = { a: [
-    Object.assign(recentVod('1', 'deleted'), muted(900)), Object.assign(recentVod('2', 'watched in two sittings'), muted(900)),
-    Object.assign(recentVod('3', 'only the end'), muted(900)), Object.assign(recentVod('4', 'live'), muted(900), { status: 'RECORDING' }), Object.assign(recentVod('5', 'new'), muted(900)),
-  ] };
+  const vods = {
+    a: [
+      Object.assign(recentVod('1', 'deleted'), muted(900)),
+      Object.assign(recentVod('2', 'watched in two sittings'), muted(900)),
+      Object.assign(recentVod('3', 'only the end'), muted(900)),
+      Object.assign(recentVod('4', 'live'), muted(900), { status: 'RECORDING' }),
+      Object.assign(recentVod('5', 'new'), muted(900)),
+    ],
+  };
   const sent = [];
   const bg = await runBackground({
     sync: { saveAudio: true, autoChannels: ['a'], autoOpenTab: false, notify: false },
-    tabs: { query: async () => [{ id: 5, active: true }], sendMessage: async (id, msg) => { sent.push(msg); return { accepted: true }; } },
+    tabs: {
+      query: async () => [{ id: 5, active: true }],
+      sendMessage: async (id, msg) => {
+        sent.push(msg);
+        return { accepted: true };
+      },
+    },
     fetch: fakeTwitch(vods),
   });
-  const news = async (x) => { bg.message(Object.assign({ vu: 'vodNews' }, x)); await new Promise((r) => setTimeout(r, 15)); };
+  const news = async (x) => {
+    bg.message(Object.assign({ vu: 'vodNews' }, x));
+    await new Promise((r) => setTimeout(r, 15));
+  };
   await news({ vodId: '1', deleted: true });
   await news({ vodId: '2', played: [100, 1900] });
   await news({ vodId: '2', played: [1899, 3500] });
@@ -262,8 +403,14 @@ test('auto-save leaves alone a VOD you deleted or watched whole, even for "Check
   const picked = () => Array.from(sent.filter((m) => m.vu === 'autosave').pop().vodIds).sort();
   await bg.checkAll();
   assert.deepEqual(picked(), ['3', '4', '5']);
-  assert.deepEqual(['1', '2', '3'].map((id) => bg.stores.local.autoState.vods[id].skip), ['deleted', 'watched', null]);
-  assert.deepEqual(Array.from(bg.stores.local.watchedVods[2].played, (x) => Array.from(x)), [[100, 3500]]);
+  assert.deepEqual(
+    ['1', '2', '3'].map((id) => bg.stores.local.autoState.vods[id].skip),
+    ['deleted', 'watched', null],
+  );
+  assert.deepEqual(
+    Array.from(bg.stores.local.watchedVods[2].played, (x) => Array.from(x)),
+    [[100, 3500]],
+  );
 
   // "Save it again" on the VOD's page.
   await news({ vodId: '1', wanted: true });
@@ -277,11 +424,22 @@ test('auto-save skips a VOD whose restorable parts are all saved already (saved 
   const sent = [];
   const bg = await runBackground({
     sync: { saveAudio: true, autoChannels: ['a'], autoOpenTab: false, notify: false },
-    local: { savedCache: { at: Date.now(), vods: [
-      { vod: 'k1', vodId: '9001', segments: 18, restorable: 18, muted: 18, checkedAt: Date.now() },
-      { vod: 'k2', vodId: '9002', segments: 10, restorable: 18, muted: 18, checkedAt: Date.now() },
-    ] } },
-    tabs: { query: async () => [{ id: 7 }], sendMessage: async (id, msg) => { sent.push(msg); return msg.vu === 'autosave' ? { accepted: true } : null; } },
+    local: {
+      savedCache: {
+        at: Date.now(),
+        vods: [
+          { vod: 'k1', vodId: '9001', segments: 18, restorable: 18, muted: 18, checkedAt: Date.now() },
+          { vod: 'k2', vodId: '9002', segments: 10, restorable: 18, muted: 18, checkedAt: Date.now() },
+        ],
+      },
+    },
+    tabs: {
+      query: async () => [{ id: 7 }],
+      sendMessage: async (id, msg) => {
+        sent.push(msg);
+        return msg.vu === 'autosave' ? { accepted: true } : null;
+      },
+    },
     fetch: fakeTwitch({ a: [recentVod('9001', 'All saved'), recentVod('9002', 'Partly saved')] }),
   });
   assert.deepEqual(await bg.checkNow(), { ok: true, work: 1 });
@@ -295,7 +453,13 @@ test('"Check now" asked several times at once: one run at a time, each VOD sent 
   const sent = [];
   const bg = await runBackground({
     sync: { saveAudio: true, autoChannels: ['a'], autoOpenTab: false, notify: false },
-    tabs: { query: async () => [{ id: 7 }], sendMessage: async (id, msg) => { sent.push(msg); return msg.vu === 'autosave' ? { accepted: true } : msg.vu === 'autoPing' ? { busy: true } : null; } },
+    tabs: {
+      query: async () => [{ id: 7 }],
+      sendMessage: async (id, msg) => {
+        sent.push(msg);
+        return msg.vu === 'autosave' ? { accepted: true } : msg.vu === 'autoPing' ? { busy: true } : null;
+      },
+    },
     fetch: fakeTwitch({ a: [recentVod('9002', 'Muted')] }),
   });
   const replies = await Promise.all([bg.checkNow(), bg.checkNow(), bg.checkNow()]);
@@ -306,15 +470,42 @@ test('"Check now" asked several times at once: one run at a time, each VOD sent 
 });
 
 const settle = () => new Promise((r) => setTimeout(r, 100));
-const liveVod = (id) => ({ id, title: 'Live', createdAt: new Date(Date.now() - 3 * 36e5).toISOString(), lengthSeconds: 3 * 3600, status: 'RECORDING' });
+const liveVod = (id) => ({
+  id,
+  title: 'Live',
+  createdAt: new Date(Date.now() - 3 * 36e5).toISOString(),
+  lengthSeconds: 3 * 3600,
+  status: 'RECORDING',
+});
 
 test('a live stream is checked every 2 hours, not every run ("Check now" still checks it)', async () => {
-  for (const [minutesAgo, expected] of [[30, 0], [130, 1]]) {
+  for (const [minutesAgo, expected] of [
+    [30, 0],
+    [130, 1],
+  ]) {
     const sent = [];
     const bg = await runBackground({
       sync: { saveAudio: true, autoChannels: ['a'], autoOpenTab: false, notify: false },
-      local: { autoState: { channels: {}, vods: { 9100: { channel: 'a', createdAt: liveVod('9100').createdAt, live: true, lastRun: Date.now() - minutesAgo * 6e4 } } } },
-      tabs: { query: async () => [{ id: 7 }], sendMessage: async (id, msg) => { sent.push(msg); return msg.vu === 'autosave' ? { accepted: true } : null; } },
+      local: {
+        autoState: {
+          channels: {},
+          vods: {
+            9100: {
+              channel: 'a',
+              createdAt: liveVod('9100').createdAt,
+              live: true,
+              lastRun: Date.now() - minutesAgo * 6e4,
+            },
+          },
+        },
+      },
+      tabs: {
+        query: async () => [{ id: 7 }],
+        sendMessage: async (id, msg) => {
+          sent.push(msg);
+          return msg.vu === 'autosave' ? { accepted: true } : null;
+        },
+      },
       fetch: fakeTwitch({ a: [liveVod('9100')] }),
     });
     bg.alarm('vu-autosave');
@@ -327,13 +518,37 @@ test('a live stream is checked every 2 hours, not every run ("Check now" still c
 });
 
 test('a VOD whose save failed is tried again at the 2-minute look once the 20-minute run is overdue (alarm held back by sleep)', async () => {
-  for (const [minutesAgo, expected] of [[5, 0], [130, 1]]) {
+  for (const [minutesAgo, expected] of [
+    [5, 0],
+    [130, 1],
+  ]) {
     const sent = [];
     const vod = recentVod('9300', 'Muted');
     const bg = await runBackground({
       sync: { saveAudio: true, autoChannels: ['a'], autoOpenTab: false, notify: false },
-      local: { autoState: { channels: {}, lastRun: Date.now() - minutesAgo * 6e4, note: '', vods: { 9300: { channel: 'a', createdAt: vod.createdAt, saved: 0, error: 'no answer for 30 s: given up (access token, gql.twitch.tv)', lastRun: Date.now() - minutesAgo * 6e4 } } } },
-      tabs: { query: async () => [{ id: 7 }], sendMessage: async (id, msg) => { sent.push(msg); return msg.vu === 'autosave' ? { accepted: true } : null; } },
+      local: {
+        autoState: {
+          channels: {},
+          lastRun: Date.now() - minutesAgo * 6e4,
+          note: '',
+          vods: {
+            9300: {
+              channel: 'a',
+              createdAt: vod.createdAt,
+              saved: 0,
+              error: 'no answer for 30 s: given up (access token, gql.twitch.tv)',
+              lastRun: Date.now() - minutesAgo * 6e4,
+            },
+          },
+        },
+      },
+      tabs: {
+        query: async () => [{ id: 7 }],
+        sendMessage: async (id, msg) => {
+          sent.push(msg);
+          return msg.vu === 'autosave' ? { accepted: true } : null;
+        },
+      },
       fetch: fakeTwitch({ a: [vod] }),
     });
     bg.alarm('vu-end-watch');
@@ -342,29 +557,51 @@ test('a VOD whose save failed is tried again at the 2-minute look once the 20-mi
     assert.equal(runs.length, expected, `last run ${minutesAgo} min ago`);
     if (expected) {
       assert.deepEqual(JSON.parse(JSON.stringify(runs[0].vodIds)), ['9300']);
-      assert.ok(bg.alarms.filter((n) => n === 'vu-autosave').length >= 1, 'the 20-minute alarm starts its countdown again');
+      assert.ok(
+        bg.alarms.filter((n) => n === 'vu-autosave').length >= 1,
+        'the 20-minute alarm starts its countdown again',
+      );
     }
   }
 });
 
 test('the followed list is not re-read in a tab opened just for it, unless it is a day old', async () => {
-  for (const [hoursOld, expectOpen] of [[7, false], [25, true]]) {
+  for (const [hoursOld, expectOpen] of [
+    [7, false],
+    [25, true],
+  ]) {
     let created = 0;
     const sent = [];
     const bg = await runBackground({
       sync: { saveAudio: true, autoChannels: [], autoFollowed: true, autoOpenTab: true, notify: false },
-      local: { followedChannels: { logins: ['followed_a'], at: Date.now() - hoursOld * 36e5, nextAt: Date.now() - 36e5, error: null } },
+      local: {
+        followedChannels: {
+          logins: ['followed_a'],
+          at: Date.now() - hoursOld * 36e5,
+          nextAt: Date.now() - 36e5,
+          error: null,
+        },
+      },
       tabs: {
-        create: async () => { created++; return { id: 5, status: 'complete' }; },
+        create: async () => {
+          created++;
+          return { id: 5, status: 'complete' };
+        },
         get: async (id) => (created && id === 5 ? { id: 5, status: 'complete' } : null),
-        sendMessage: async (id, msg) => { sent.push(msg); return msg.action === 'follows' ? { logins: ['followed_a'] } : null; },
+        sendMessage: async (id, msg) => {
+          sent.push(msg);
+          return msg.action === 'follows' ? { logins: ['followed_a'] } : null;
+        },
       },
       fetch: fakeTwitch({}),
     });
     bg.alarm('vu-autosave');
     await settle();
     assert.equal(created > 0, expectOpen, `list ${hoursOld} h old: tab opened?`);
-    assert.equal(sent.some((m) => m.action === 'follows'), expectOpen);
+    assert.equal(
+      sent.some((m) => m.action === 'follows'),
+      expectOpen,
+    );
   }
 });
 
@@ -373,26 +610,39 @@ const tabWatch = () => {
   const sent = [];
   let created = 0;
   return {
-    sent, created: () => created,
+    sent,
+    created: () => created,
     tabs: {
       query: async () => [],
-      create: async () => { created++; return { id: 5, status: 'complete' }; },
+      create: async () => {
+        created++;
+        return { id: 5, status: 'complete' };
+      },
       get: async (id) => (created && id === 5 ? { id: 5, status: 'complete' } : null),
-      sendMessage: async (id, msg) => { sent.push(msg); return msg.vu === 'autosave' ? { accepted: true } : null; },
+      sendMessage: async (id, msg) => {
+        sent.push(msg);
+        return msg.vu === 'autosave' ? { accepted: true } : null;
+      },
     },
   };
 };
 
-test('Twitch\'s mute info: nothing muted needs no Twitch tab, and is done 12 h after the stream', async () => {
+test("Twitch's mute info: nothing muted needs no Twitch tab, and is done 12 h after the stream", async () => {
   const w = tabWatch();
-  const ended = (hours) => ({ createdAt: new Date(Date.now() - (hours + 1) * 36e5).toISOString(), lengthSeconds: 3600, status: 'RECORDED' });
+  const ended = (hours) => ({
+    createdAt: new Date(Date.now() - (hours + 1) * 36e5).toISOString(),
+    lengthSeconds: 3600,
+    status: 'RECORDED',
+  });
   const bg = await runBackground({
     sync: { saveAudio: true, autoChannels: ['a'], autoOpenTab: true, notify: false },
     tabs: w.tabs,
-    fetch: fakeTwitch({ a: [
-      Object.assign({ id: '9201', title: 'Fresh', muteInfo: muteInfo() }, ended(2)),
-      Object.assign({ id: '9202', title: 'Old', muteInfo: { mutedSegmentConnection: null } }, ended(14)),
-    ] }),
+    fetch: fakeTwitch({
+      a: [
+        Object.assign({ id: '9201', title: 'Fresh', muteInfo: muteInfo() }, ended(2)),
+        Object.assign({ id: '9202', title: 'Old', muteInfo: { mutedSegmentConnection: null } }, ended(14)),
+      ],
+    }),
   });
   assert.deepEqual(await bg.checkNow(), { ok: true, work: 0 });
   assert.equal(w.created(), 0, 'no tab opened');
@@ -402,7 +652,7 @@ test('Twitch\'s mute info: nothing muted needs no Twitch tab, and is done 12 h a
   assert.equal(vods['9202'].done, true, 'nothing muted 12 h after the stream: done');
 });
 
-test('Twitch\'s mute info: a live stream is saved again only when Twitch muted more', async () => {
+test("Twitch's mute info: a live stream is saved again only when Twitch muted more", async () => {
   const w = tabWatch();
   let muted = [180];
   const live = () => Object.assign(liveVod('9300'), { muteInfo: muteInfo(...muted) });
@@ -434,8 +684,18 @@ test('a pasted VOD link is not read as a channel called "videos"', async () => {
 
 test('settings from a backup file keep only known keys and values the menu offers', async () => {
   const { cleanSettings } = await import('../../src/common/settings-defaults.js');
-  assert.deepEqual(cleanSettings({ keepDays: 0.001, maxStorageMB: '500', saveMode: 'unplayed', badge: 'yes', debug: true, evil: 1, autoChannels: ['x'] }),
-    { maxStorageMB: 500, saveMode: 'unplayed', debug: true });
+  assert.deepEqual(
+    cleanSettings({
+      keepDays: 0.001,
+      maxStorageMB: '500',
+      saveMode: 'unplayed',
+      badge: 'yes',
+      debug: true,
+      evil: 1,
+      autoChannels: ['x'],
+    }),
+    { maxStorageMB: 500, saveMode: 'unplayed', debug: true },
+  );
   assert.deepEqual(cleanSettings(null), {});
 });
 
@@ -447,12 +707,25 @@ function liveTwitch(vod, queries = []) {
     const { query } = JSON.parse(init.body);
     queries.push(query);
     const data = {};
-    for (const m of query.matchAll(/(c\d+):\s*user\(login:\s*"([^"]+)"\)/g)) data[m[1]] = { displayName: m[2], videos: { edges: m[2] === vod.owner.login ? [{ node: structuredClone(vod) }] : [] } };
-    for (const m of query.matchAll(/(v\d+):\s*video\(id:\s*"([^"]+)"\)/g)) data[m[1]] = m[2] === vod.id ? structuredClone(vod) : null;
+    for (const m of query.matchAll(/(c\d+):\s*user\(login:\s*"([^"]+)"\)/g))
+      data[m[1]] = {
+        displayName: m[2],
+        videos: { edges: m[2] === vod.owner.login ? [{ node: structuredClone(vod) }] : [] },
+      };
+    for (const m of query.matchAll(/(v\d+):\s*video\(id:\s*"([^"]+)"\)/g))
+      data[m[1]] = m[2] === vod.id ? structuredClone(vod) : null;
     return { ok: true, json: async () => ({ data }) };
   };
 }
-const watchedVod = (id) => ({ id, title: 'T', createdAt: new Date(Date.now() - 3 * 36e5).toISOString(), lengthSeconds: 3 * 3600, status: 'RECORDING', muteInfo: { mutedSegmentConnection: { nodes: [] } }, owner: { login: 'chan_a' } });
+const watchedVod = (id) => ({
+  id,
+  title: 'T',
+  createdAt: new Date(Date.now() - 3 * 36e5).toISOString(),
+  lengthSeconds: 3 * 3600,
+  status: 'RECORDING',
+  muteInfo: { mutedSegmentConnection: { nodes: [] } },
+  owner: { login: 'chan_a' },
+});
 
 test('right after a stream ends: new muting starts an auto-save run at once, once', async () => {
   const vod = watchedVod('901');
@@ -461,10 +734,20 @@ test('right after a stream ends: new muting starts an auto-save run at once, onc
   let tabBusy = false;
   const bg = await runBackground({
     sync: { saveAudio: true, autoChannels: ['chan_a'], autoOpenTab: false, notify: false },
-    local: { autoState: { vods: { 901: { channel: 'chan_a', createdAt: vod.createdAt, live: true, endedAt: null } }, channels: {}, lastRun: null, note: '' } },
+    local: {
+      autoState: {
+        vods: { 901: { channel: 'chan_a', createdAt: vod.createdAt, live: true, endedAt: null } },
+        channels: {},
+        lastRun: null,
+        note: '',
+      },
+    },
     tabs: {
       query: async () => [{ id: 7, active: false, audible: false }],
-      sendMessage: async (tabId, msg) => { sent.push(msg); return msg.vu === 'autosave' ? { accepted: true } : msg.vu === 'autoPing' ? { busy: tabBusy } : null; },
+      sendMessage: async (tabId, msg) => {
+        sent.push(msg);
+        return msg.vu === 'autosave' ? { accepted: true } : msg.vu === 'autoPing' ? { busy: tabBusy } : null;
+      },
     },
     fetch: liveTwitch(vod, queries),
   });
@@ -481,7 +764,10 @@ test('right after a stream ends: new muting starts an auto-save run at once, onc
   assert.equal(rec().live, true);
   assert.equal(rec().mutedSeconds, 0);
   assert.equal(runs().length, 0, 'live, nothing muted: no run');
-  assert.ok(queries.some((q) => /video\(id: "901"\)/.test(q)), 'asked about that VOD only');
+  assert.ok(
+    queries.some((q) => /video\(id: "901"\)/.test(q)),
+    'asked about that VOD only',
+  );
   assert.ok(!queries.some((q) => /user\(login/.test(q)), 'no channel listing');
 
   vod.status = 'RECORDED';
@@ -517,9 +803,27 @@ test('right after a stream ends: new muting starts an auto-save run at once, onc
 test('right after a stream ends: nothing asked with saving off or no recent VOD', async () => {
   const queries = [];
   const vod = watchedVod('902');
-  const off = await runBackground({ sync: { saveAudio: false, autoChannels: ['chan_a'] }, local: { autoState: { vods: { 902: { channel: 'chan_a', live: true } }, channels: {}, lastRun: null, note: '' } }, fetch: liveTwitch(vod, queries) });
+  const off = await runBackground({
+    sync: { saveAudio: false, autoChannels: ['chan_a'] },
+    local: { autoState: { vods: { 902: { channel: 'chan_a', live: true } }, channels: {}, lastRun: null, note: '' } },
+    fetch: liveTwitch(vod, queries),
+  });
   off.alarm('vu-end-watch');
-  const old = await runBackground({ sync: { saveAudio: true, autoChannels: ['chan_a'] }, local: { autoState: { vods: { 903: { channel: 'chan_a', live: false, endedAt: Date.now() - 4 * 36e5 }, 904: { channel: 'chan_a', live: true, done: true } }, channels: {}, lastRun: null, note: '' } }, fetch: liveTwitch(vod, queries) });
+  const old = await runBackground({
+    sync: { saveAudio: true, autoChannels: ['chan_a'] },
+    local: {
+      autoState: {
+        vods: {
+          903: { channel: 'chan_a', live: false, endedAt: Date.now() - 4 * 36e5 },
+          904: { channel: 'chan_a', live: true, done: true },
+        },
+        channels: {},
+        lastRun: null,
+        note: '',
+      },
+    },
+    fetch: liveTwitch(vod, queries),
+  });
   old.alarm('vu-end-watch');
   await new Promise((r) => setTimeout(r, 60));
   assert.equal(queries.length, 0, 'no request to Twitch');
@@ -530,15 +834,29 @@ test('right after a stream ends: nothing asked with saving off or no recent VOD'
 test('auto-save looks at VODs up to 7 days old, at most 2 older than 36 h per run', async () => {
   const ago = (h) => new Date(Date.now() - h * 36e5 - 3600e3).toISOString();
   const muted = { mutedSegmentConnection: { nodes: [{ duration: 60 }] } };
-  const vod = (id, hoursAgo) => ({ id, title: id, createdAt: ago(hoursAgo), lengthSeconds: 3600, status: 'RECORDED', muteInfo: muted });
+  const vod = (id, hoursAgo) => ({
+    id,
+    title: id,
+    createdAt: ago(hoursAgo),
+    lengthSeconds: 3600,
+    status: 'RECORDED',
+    muteInfo: muted,
+  });
   const sent = [];
   const bg = await runBackground({
     sync: { saveAudio: true, autoChannels: ['a', 'b', 'c'], autoOpenTab: false, notify: false },
     tabs: {
       query: async () => [{ id: 7, active: false, audible: false }],
-      sendMessage: async (tabId, msg) => { sent.push(msg); return msg.vu === 'autosave' ? { accepted: true } : null; },
+      sendMessage: async (tabId, msg) => {
+        sent.push(msg);
+        return msg.vu === 'autosave' ? { accepted: true } : null;
+      },
     },
-    fetch: fakeTwitch({ a: [vod('10', 2), vod('11', 50)], b: [vod('20', 80), vod('21', 6 * 24)], c: [vod('30', 8 * 24)] }),
+    fetch: fakeTwitch({
+      a: [vod('10', 2), vod('11', 50)],
+      b: [vod('20', 80), vod('21', 6 * 24)],
+      c: [vod('30', 8 * 24)],
+    }),
   });
   await bg.checkNow();
   const first = JSON.parse(JSON.stringify(sent.filter((m) => m.vu === 'autosave').pop().vodIds));
@@ -550,16 +868,28 @@ test('auto-save looks at VODs up to 7 days old, at most 2 older than 36 h per ru
 
 test('the menu\'s "Check now" button takes every older VOD at once, also when it has to wait for a run', async () => {
   const ago = (h) => new Date(Date.now() - h * 36e5 - 3600e3).toISOString();
-  const vod = (id, h) => ({ id, title: id, createdAt: ago(h), lengthSeconds: 3600, status: 'RECORDED', muteInfo: { mutedSegmentConnection: { nodes: [{ duration: 60 }] } } });
+  const vod = (id, h) => ({
+    id,
+    title: id,
+    createdAt: ago(h),
+    lengthSeconds: 3600,
+    status: 'RECORDED',
+    muteInfo: { mutedSegmentConnection: { nodes: [{ duration: 60 }] } },
+  });
   const sent = [];
   let busy = false;
   const bg = await runBackground({
     sync: { saveAudio: true, autoChannels: ['a'], autoOpenTab: false, notify: false },
     tabs: {
       query: async () => [{ id: 7, active: false, audible: false }],
-      sendMessage: async (tabId, msg) => { sent.push(msg); return msg.vu === 'autosave' ? { accepted: true } : msg.vu === 'autoPing' ? { busy } : null; },
+      sendMessage: async (tabId, msg) => {
+        sent.push(msg);
+        return msg.vu === 'autosave' ? { accepted: true } : msg.vu === 'autoPing' ? { busy } : null;
+      },
     },
-    fetch: fakeTwitch({ a: [vod('10', 2), vod('11', 50), vod('12', 60), vod('13', 80), vod('14', 100), vod('15', 8 * 24)] }),
+    fetch: fakeTwitch({
+      a: [vod('10', 2), vod('11', 50), vod('12', 60), vod('13', 80), vod('14', 100), vod('15', 8 * 24)],
+    }),
   });
   const runs = () => sent.filter((m) => m.vu === 'autosave').map((m) => Array.from(m.vodIds).sort().join());
   assert.deepEqual(await bg.checkAll(), { ok: true, work: 5 });
@@ -572,75 +902,177 @@ test('the menu\'s "Check now" button takes every older VOD at once, also when it
   assert.equal(runs()[1], '10,11,12,13,14', 'the follow-up run too');
 });
 
-test('auto-save doesn\'t work in a tab that still runs older page code (open since before an update)', async () => {
+test("auto-save doesn't work in a tab that still runs older page code (open since before an update)", async () => {
   const vods = { a: [recentVod('9002', 'Muted')] };
-  for (const [oldTabs, autoOpenTab, expected] of [[[7], false, 8], [[7, 8], true, 5], [[7, 8], false, null]]) {
-    const sent = [], created = [];
+  for (const [oldTabs, autoOpenTab, expected] of [
+    [[7], false, 8],
+    [[7, 8], true, 5],
+    [[7, 8], false, null],
+  ]) {
+    const sent = [],
+      created = [];
     const bg = await runBackground({
-      oldTabs, sync: { saveAudio: true, autoChannels: ['a'], autoOpenTab, notify: false }, fetch: fakeTwitch(vods),
+      oldTabs,
+      sync: { saveAudio: true, autoChannels: ['a'], autoOpenTab, notify: false },
+      fetch: fakeTwitch(vods),
       tabs: {
-        query: async () => [{ id: 7, status: 'complete' }, { id: 8, status: 'complete' }],
-        create: async () => { created.push(5); return { id: 5, status: 'complete' }; }, get: async (id) => ({ id, status: 'complete' }),
-        sendMessage: async (id, msg) => { if (msg.vu === 'autosave') sent.push(id); return msg.vu === 'autosave' ? { accepted: true } : null; },
+        query: async () => [
+          { id: 7, status: 'complete' },
+          { id: 8, status: 'complete' },
+        ],
+        create: async () => {
+          created.push(5);
+          return { id: 5, status: 'complete' };
+        },
+        get: async (id) => ({ id, status: 'complete' }),
+        sendMessage: async (id, msg) => {
+          if (msg.vu === 'autosave') sent.push(id);
+          return msg.vu === 'autosave' ? { accepted: true } : null;
+        },
       },
     });
     const r = await bg.checkNow();
     assert.deepEqual(sent, expected ? [expected] : [], `old: ${oldTabs}, may open: ${autoOpenTab}`);
     assert.equal(created.length, expected === 5 ? 1 : 0);
-    if (!expected) { assert.equal(r.noTab, true); assert.match(bg.stores.local.autoState.note, /Reload your Twitch tab/); }
+    if (!expected) {
+      assert.equal(r.noTab, true);
+      assert.match(bg.stores.local.autoState.note, /Reload your Twitch tab/);
+    }
   }
 });
 
 test('auto-save: channels whose sound goes fast first; older VODs by what is left of their week, hopeless channels last', async () => {
   const ago = (h) => new Date(Date.now() - h * 36e5 - 3600e3).toISOString();
   const muteInfo = { mutedSegmentConnection: { nodes: [{ duration: 60 }] } };
-  const vod = (id, hoursAgo) => ({ id, title: id, createdAt: ago(hoursAgo), lengthSeconds: 3600, status: 'RECORDED', muteInfo });
+  const vod = (id, hoursAgo) => ({
+    id,
+    title: id,
+    createdAt: ago(hoursAgo),
+    lengthSeconds: 3600,
+    status: 'RECORDED',
+    muteInfo,
+  });
   const sent = [];
   const bg = await runBackground({
     sync: { saveAudio: true, autoChannels: ['long', 'dead', 'fresh', 'short'], autoOpenTab: false, notify: false },
-    local: { autoState: { vods: {}, lastRun: null, note: '', channels: {
-      long: { lasting: [[2, 1], [60, 1]] }, dead: { lasting: [[5, 0], [80, 0]] }, short: { lasting: [[3, 1], [70, 0]] },
-    } } },
+    local: {
+      autoState: {
+        vods: {},
+        lastRun: null,
+        note: '',
+        channels: {
+          long: {
+            lasting: [
+              [2, 1],
+              [60, 1],
+            ],
+          },
+          dead: {
+            lasting: [
+              [5, 0],
+              [80, 0],
+            ],
+          },
+          short: {
+            lasting: [
+              [3, 1],
+              [70, 0],
+            ],
+          },
+        },
+      },
+    },
     tabs: {
       query: async () => [{ id: 7, active: false, audible: false }],
-      sendMessage: async (tabId, msg) => { sent.push(msg); return msg.vu === 'autosave' ? { accepted: true } : null; },
+      sendMessage: async (tabId, msg) => {
+        sent.push(msg);
+        return msg.vu === 'autosave' ? { accepted: true } : null;
+      },
     },
-    fetch: fakeTwitch({ long: [vod('10', 1), vod('11', 100)], dead: [vod('20', 4), vod('21', 160)], fresh: [vod('30', 2), vod('31', 150)], short: [vod('40', 6), vod('41', 50)] }),
+    fetch: fakeTwitch({
+      long: [vod('10', 1), vod('11', 100)],
+      dead: [vod('20', 4), vod('21', 160)],
+      fresh: [vod('30', 2), vod('31', 150)],
+      short: [vod('40', 6), vod('41', 50)],
+    }),
   });
   await bg.checkNow();
   const order = JSON.parse(JSON.stringify(sent.filter((m) => m.vu === 'autosave').pop().vodIds));
-  assert.deepEqual(order, ['20', '40', '30', '10', '31', '11'], 'recent: fast ones, unknown, long; then the 2 older ones closest to 7 days, not the hopeless one');
+  assert.deepEqual(
+    order,
+    ['20', '40', '30', '10', '31', '11'],
+    'recent: fast ones, unknown, long; then the 2 older ones closest to 7 days, not the hopeless one',
+  );
   // What a run finds is remembered (a VOD answered by saved copies alone says nothing).
   const looks = () => JSON.parse(JSON.stringify(bg.stores.local.autoState.channels.fresh.lasting || []));
-  bg.message({ vu: 'autosaveDone', result: { vodId: '30', ok: true, muted: 6, restorable: 6, saved: 6, asked: 0, onTwitch: 0 } });
+  bg.message({
+    vu: 'autosaveDone',
+    result: { vodId: '30', ok: true, muted: 6, restorable: 6, saved: 6, asked: 0, onTwitch: 0 },
+  });
   await new Promise((r) => setTimeout(r, 30));
   assert.deepEqual(looks(), []);
-  bg.message({ vu: 'autosaveDone', result: { vodId: '30', ok: true, muted: 6, restorable: 6, saved: 6, asked: 6, onTwitch: 6 } });
+  bg.message({
+    vu: 'autosaveDone',
+    result: { vodId: '30', ok: true, muted: 6, restorable: 6, saved: 6, asked: 6, onTwitch: 6 },
+  });
   await new Promise((r) => setTimeout(r, 30));
-  bg.message({ vu: 'autosaveDone', result: { vodId: '31', ok: true, muted: 6, restorable: 0, saved: 0, asked: 6, onTwitch: 0 } });
+  bg.message({
+    vu: 'autosaveDone',
+    result: { vodId: '31', ok: true, muted: 6, restorable: 0, saved: 0, asked: 6, onTwitch: 0 },
+  });
   await new Promise((r) => setTimeout(r, 30));
-  assert.deepEqual(looks(), [[2, 1], [150, 0]]);
+  assert.deepEqual(looks(), [
+    [2, 1],
+    [150, 0],
+  ]);
 });
 
 // Our work tab (twitch.tv/robots.txt#vod-unmuter-work) must not stay open
 // once nothing uses it.
 const WORK = 'https://www.twitch.tv/robots.txt#vod-unmuter-work';
 function fakeTabs(initial = [], { createMs = 5 } = {}) {
-  const open = initial.slice(), created = [], removed = [], sent = [];
+  const open = initial.slice(),
+    created = [],
+    removed = [],
+    sent = [];
   let reply = (id, msg) => (msg.vu === 'autosave' ? { accepted: true } : { vods: [], quota: 1 });
   const tabs = {
     query: async () => open.slice(),
     get: async (id) => open.find((t) => t.id === id) || null,
     // (The tab is there, in queries, before create() answers: as in a browser.)
-    create: async (o) => { const t = { id: 90 + created.length, active: false, status: 'complete', url: o.url }; created.push(o); open.push(t); await new Promise((r) => setTimeout(r, createMs)); return t; },
-    remove: async (ids) => { for (const id of [].concat(ids)) { removed.push(id); const i = open.findIndex((t) => t.id === id); if (i >= 0) open.splice(i, 1); } },
-    sendMessage: async (id, msg) => { sent.push([id, msg]); return reply(id, msg); },
+    create: async (o) => {
+      const t = { id: 90 + created.length, active: false, status: 'complete', url: o.url };
+      created.push(o);
+      open.push(t);
+      await new Promise((r) => setTimeout(r, createMs));
+      return t;
+    },
+    remove: async (ids) => {
+      for (const id of [].concat(ids)) {
+        removed.push(id);
+        const i = open.findIndex((t) => t.id === id);
+        if (i >= 0) open.splice(i, 1);
+      }
+    },
+    sendMessage: async (id, msg) => {
+      sent.push([id, msg]);
+      return reply(id, msg);
+    },
   };
-  return { tabs, open, created, removed, sent, setReply: (fn) => { reply = fn; } };
+  return {
+    tabs,
+    open,
+    created,
+    removed,
+    sent,
+    setReply: (fn) => {
+      reply = fn;
+    },
+  };
 }
 const settleTabs = () => new Promise((r) => setTimeout(r, 30));
 
-test('work tab: a run ending while our tab is being opened doesn\'t close it as a stray', async () => {
+test("work tab: a run ending while our tab is being opened doesn't close it as a stray", async () => {
   const t = fakeTabs([], { createMs: 40 });
   const bg = await runBackground({ sync: { saveAudio: true, autoChannels: [], notify: false }, tabs: t.tabs });
   const listing = bg.menu({ action: 'list' }); // opens our tab
@@ -652,8 +1084,11 @@ test('work tab: a run ending while our tab is being opened doesn\'t close it as 
   assert.deepEqual(t.removed, [], 'the tab being opened was closed');
 });
 
-test('work tab: one the browser restored (forgotten) is closed by the next run; the viewer\'s Twitch tabs are left alone', async () => {
-  const t = fakeTabs([{ id: 5, url: WORK, status: 'complete' }, { id: 6, url: 'https://www.twitch.tv/videos/1', status: 'complete' }]);
+test("work tab: one the browser restored (forgotten) is closed by the next run; the viewer's Twitch tabs are left alone", async () => {
+  const t = fakeTabs([
+    { id: 5, url: WORK, status: 'complete' },
+    { id: 6, url: 'https://www.twitch.tv/videos/1', status: 'complete' },
+  ]);
   const bg = await runBackground({ sync: { saveAudio: true, autoChannels: [], notify: false }, tabs: t.tabs });
   await bg.checkNow();
   await settleTabs();
@@ -662,21 +1097,25 @@ test('work tab: one the browser restored (forgotten) is closed by the next run; 
 
 test('work tab: a run with nothing to save closes our tab left from before', async () => {
   const t = fakeTabs([{ id: 5, url: WORK, status: 'complete' }]);
-  const bg = await runBackground({ sync: { saveAudio: true, autoChannels: [], notify: false }, session: { ownTab: 5 }, tabs: t.tabs });
+  const bg = await runBackground({
+    sync: { saveAudio: true, autoChannels: [], notify: false },
+    session: { ownTab: 5 },
+    tabs: t.tabs,
+  });
   await bg.checkNow();
   await settleTabs();
   assert.deepEqual(t.removed, [5]);
   assert.equal(bg.stores.session.ownTab, null);
 });
 
-test('work tab: the menu\'s minute is kept by runs; its close isn\'t skipped by an auto-save in another tab', async () => {
+test("work tab: the menu's minute is kept by runs; its close isn't skipped by an auto-save in another tab", async () => {
   const t = fakeTabs();
   const bg = await runBackground({ sync: { saveAudio: true, autoChannels: [], notify: false }, tabs: t.tabs });
   await bg.menu({ action: 'list' });
   assert.equal(t.created.length, 1);
   await bg.checkNow(); // nothing to do: but the menu just used it
   await settleTabs();
-  assert.deepEqual(t.removed, [], 'kept for the menu\'s next request');
+  assert.deepEqual(t.removed, [], "kept for the menu's next request");
   // An auto-save is going in one of the viewer's tabs meanwhile.
   Object.assign(bg.stores.session, { autoTab: 6, autoBusyUntil: Date.now() + 6e5 });
   bg.alarm('vu-own-tab-close');
@@ -698,13 +1137,22 @@ test('work tab: while a run is going in it, the close waits and is tried again; 
   assert.deepEqual(t.removed, [5]);
 });
 
-test('work tab: stays open while a run\'s parts are made smaller, takes a new run meanwhile, then closes', async () => {
+test("work tab: stays open while a run's parts are made smaller, takes a new run meanwhile, then closes", async () => {
   const t = fakeTabs([{ id: 5, url: WORK, status: 'complete' }]);
   const muted = { mutedSegmentConnection: { nodes: [{ duration: 60 }] } };
-  const vod = { id: '10', title: 't', createdAt: new Date(Date.now() - 3 * 36e5).toISOString(), lengthSeconds: 3600, status: 'RECORDED', muteInfo: muted };
+  const vod = {
+    id: '10',
+    title: 't',
+    createdAt: new Date(Date.now() - 3 * 36e5).toISOString(),
+    lengthSeconds: 3600,
+    status: 'RECORDED',
+    muteInfo: muted,
+  };
   const bg = await runBackground({
     sync: { saveAudio: true, autoChannels: ['a'], autoOpenTab: true, notify: false },
-    session: { ownTab: 5, autoTab: 5, autoBusyUntil: Date.now() + 6e5 }, tabs: t.tabs, fetch: fakeTwitch({ a: [vod] }),
+    session: { ownTab: 5, autoTab: 5, autoBusyUntil: Date.now() + 6e5 },
+    tabs: t.tabs,
+    fetch: fakeTwitch({ a: [vod] }),
   });
   const fromTab = (msg) => bg.message(msg, { tab: { id: 5 } }); // (no reply: not awaited)
   fromTab({ vu: 'autosaveFinished', compressing: true });
@@ -729,12 +1177,23 @@ test('work tab: two requests at once open one tab', async () => {
   assert.equal(t.created.length, 1, 'one tab, not two');
 });
 
-test('work tab: an auto-save our tab doesn\'t accept closes it', async () => {
+test("work tab: an auto-save our tab doesn't accept closes it", async () => {
   const t = fakeTabs();
   t.setReply(() => null); // never answers
   const muted = { mutedSegmentConnection: { nodes: [{ duration: 60 }] } };
-  const vod = { id: '10', title: 't', createdAt: new Date(Date.now() - 3 * 36e5).toISOString(), lengthSeconds: 3600, status: 'RECORDED', muteInfo: muted };
-  const bg = await runBackground({ sync: { saveAudio: true, autoChannels: ['a'], autoOpenTab: true, notify: false }, tabs: t.tabs, fetch: fakeTwitch({ a: [vod] }) });
+  const vod = {
+    id: '10',
+    title: 't',
+    createdAt: new Date(Date.now() - 3 * 36e5).toISOString(),
+    lengthSeconds: 3600,
+    status: 'RECORDED',
+    muteInfo: muted,
+  };
+  const bg = await runBackground({
+    sync: { saveAudio: true, autoChannels: ['a'], autoOpenTab: true, notify: false },
+    tabs: t.tabs,
+    fetch: fakeTwitch({ a: [vod] }),
+  });
   await bg.checkNow();
   await settleTabs();
   assert.equal(t.created.length, 1);
@@ -746,15 +1205,34 @@ test('work tab: an auto-save our tab doesn\'t accept closes it', async () => {
 test('the end watch asks Twitch about at most 15 VODs per request', async () => {
   const ended = new Date(Date.now() - 3600e3).toISOString();
   const vods = {};
-  for (let i = 0; i < 21; i++) vods[String(1000 + i)] = { channel: 'chan_' + i, createdAt: ended, live: true, endedAt: null };
+  for (let i = 0; i < 21; i++)
+    vods[String(1000 + i)] = { channel: 'chan_' + i, createdAt: ended, live: true, endedAt: null };
   const sizes = [];
   const fetch = async (_url, init) => {
     const { query } = JSON.parse(init.body);
     const ids = [...query.matchAll(/(v\d+):\s*video\(id:\s*"([^"]+)"\)/g)];
     sizes.push(ids.length);
-    if (ids.length > 15) return { ok: false, status: 400, json: async () => ({ errors: [{ message: `The number of root field aliases ${ids.length} exceeds the root field aliases limit allowed (15)` }] }) };
+    if (ids.length > 15)
+      return {
+        ok: false,
+        status: 400,
+        json: async () => ({
+          errors: [
+            {
+              message: `The number of root field aliases ${ids.length} exceeds the root field aliases limit allowed (15)`,
+            },
+          ],
+        }),
+      };
     const data = {};
-    for (const [, alias, id] of ids) data[alias] = { id, status: 'RECORDING', createdAt: ended, lengthSeconds: 3600, muteInfo: { mutedSegmentConnection: { nodes: [] } } };
+    for (const [, alias, id] of ids)
+      data[alias] = {
+        id,
+        status: 'RECORDING',
+        createdAt: ended,
+        lengthSeconds: 3600,
+        muteInfo: { mutedSegmentConnection: { nodes: [] } },
+      };
     return { ok: true, json: async () => ({ data }) };
   };
   const bg = await runBackground({
@@ -765,42 +1243,103 @@ test('the end watch asks Twitch about at most 15 VODs per request', async () => 
   });
   await new Promise((r) => setTimeout(r, 20));
   bg.alarm('vu-end-watch');
-  for (let i = 0; i < 200 && Object.values(bg.stores.local.autoState.vods).some((v) => !v.watchAt); i++) await new Promise((r) => setTimeout(r, 5));
+  for (let i = 0; i < 200 && Object.values(bg.stores.local.autoState.vods).some((v) => !v.watchAt); i++)
+    await new Promise((r) => setTimeout(r, 5));
   assert.deepEqual(sizes, [15, 6]);
-  assert.ok(Object.values(bg.stores.local.autoState.vods).every((v) => v.watchAt), 'every watched VOD got an answer');
+  assert.ok(
+    Object.values(bg.stores.local.autoState.vods).every((v) => v.watchAt),
+    'every watched VOD got an answer',
+  );
 });
 
 // A background with one channel and one VOD, ended `endedMin` ago, whose
 // muted seconds (Twitch's API) the test changes. `runs`: the VODs sent to the tab.
 async function oneVod({ endedMin = 4, muted = 0, rec = {}, local = {}, listed = true } = {}) {
-  const vod = { id: '900', title: 'T', createdAt: new Date(Date.now() - (60 + endedMin) * 6e4).toISOString(), lengthSeconds: 3600, status: 'RECORDED' };
+  const vod = {
+    id: '900',
+    title: 'T',
+    createdAt: new Date(Date.now() - (60 + endedMin) * 6e4).toISOString(),
+    lengthSeconds: 3600,
+    status: 'RECORDED',
+  };
   const api = { muted, listed };
-  const node = () => ({ ...vod, muteInfo: { mutedSegmentConnection: { nodes: api.muted ? [{ duration: api.muted }] : [] } } });
+  const node = () => ({
+    ...vod,
+    muteInfo: { mutedSegmentConnection: { nodes: api.muted ? [{ duration: api.muted }] : [] } },
+  });
   const fetch = async (_url, init) => {
     const { query } = JSON.parse(init.body);
     const data = {};
-    for (const m of query.matchAll(/(c\d+):\s*user\(/g)) data[m[1]] = { displayName: 'chan_a', videos: { edges: api.listed ? [{ node: node() }] : [] } };
+    for (const m of query.matchAll(/(c\d+):\s*user\(/g))
+      data[m[1]] = { displayName: 'chan_a', videos: { edges: api.listed ? [{ node: node() }] : [] } };
     for (const m of query.matchAll(/(v\d+):\s*video\(/g)) data[m[1]] = node();
     return { ok: true, json: async () => ({ data }) };
   };
   const runs = [];
   const bg = await runBackground({
     sync: { saveAudio: true, autoChannels: ['chan_a'], autoOpenTab: false, notify: false },
-    local: { autoState: { vods: { 900: { channel: 'chan_a', createdAt: vod.createdAt, live: false, endedAt: Date.now() - endedMin * 6e4, ...rec } }, channels: {}, lastRun: null, note: '' }, ...local },
-    tabs: { query: async () => [{ id: 7, active: false, audible: false }], sendMessage: async (_t, msg) => { if (msg.vu === 'autosave') { runs.push([...msg.vodIds]); return { accepted: true }; } return msg.vu === 'autoPing' ? { busy: false } : null; } },
+    local: {
+      autoState: {
+        vods: {
+          900: {
+            channel: 'chan_a',
+            createdAt: vod.createdAt,
+            live: false,
+            endedAt: Date.now() - endedMin * 6e4,
+            ...rec,
+          },
+        },
+        channels: {},
+        lastRun: null,
+        note: '',
+      },
+      ...local,
+    },
+    tabs: {
+      query: async () => [{ id: 7, active: false, audible: false }],
+      sendMessage: async (_t, msg) => {
+        if (msg.vu === 'autosave') {
+          runs.push([...msg.vodIds]);
+          return { accepted: true };
+        }
+        return msg.vu === 'autoPing' ? { busy: false } : null;
+      },
+    },
     fetch,
   });
   const wait = (ms = 60) => new Promise((r) => setTimeout(r, ms));
   await wait(20);
   return {
-    bg, api, runs, rec: () => bg.stores.local.autoState.vods[900],
-    look: async () => { bg.alarm('vu-end-watch'); await wait(); },
-    alarm: async () => { bg.alarm('vu-autosave'); await wait(); },
-    done: async (result) => { bg.message({ vu: 'autosaveDone', result: { ok: true, vodId: '900', ...result } }); await wait(20); bg.message({ vu: 'autosaveFinished' }); await wait(); },
-    later: () => { const r = bg.stores.local.autoState.vods[900]; for (const k of ['lastRun', 'retryAfter']) if (r[k]) r[k] -= 2 * 6e4; }, // 2 minutes pass
+    bg,
+    api,
+    runs,
+    rec: () => bg.stores.local.autoState.vods[900],
+    look: async () => {
+      bg.alarm('vu-end-watch');
+      await wait();
+    },
+    alarm: async () => {
+      bg.alarm('vu-autosave');
+      await wait();
+    },
+    done: async (result) => {
+      bg.message({ vu: 'autosaveDone', result: { ok: true, vodId: '900', ...result } });
+      await wait(20);
+      bg.message({ vu: 'autosaveFinished' });
+      await wait();
+    },
+    later: () => {
+      const r = bg.stores.local.autoState.vods[900];
+      for (const k of ['lastRun', 'retryAfter']) if (r[k]) r[k] -= 2 * 6e4;
+    }, // 2 minutes pass
   };
 }
-const found = (parts, seconds = parts * 10) => ({ muted: parts, restorable: parts, saved: parts, mutedSeconds: seconds });
+const found = (parts, seconds = parts * 10) => ({
+  muted: parts,
+  restorable: parts,
+  saved: parts,
+  mutedSeconds: seconds,
+});
 
 test('muting the API has before the playlist: checked again at the next look, not an hour later', async () => {
   const t = await oneVod({ muted: 180 });
@@ -825,7 +1364,8 @@ test('muting the API has before the playlist: checked again at the next look, no
   await t.done(found(55, 550));
   assert.ok(t.rec().done);
   t.later();
-  await t.look(); await t.alarm();
+  await t.look();
+  await t.alarm();
   assert.equal(t.runs.length, 4, 'all saved: no more runs');
 });
 
@@ -845,7 +1385,18 @@ test('a VOD done too early is saved again when Twitch mutes more (done from the 
     { done: true, saved: 144, restorable: 144, muted: 144, checkedMutedSeconds: 6480, lastRun: Date.now() - 5 * 36e5 },
     {},
   ]) {
-    const t = await oneVod({ endedMin: 300, muted: 6480, rec, local: { savedCache: { vods: [{ vod: 'k', vodId: '900', segments: 144, restorable: 144, muted: 144, checkedAt: Date.now() - 4 * 36e5 }] } } });
+    const t = await oneVod({
+      endedMin: 300,
+      muted: 6480,
+      rec,
+      local: {
+        savedCache: {
+          vods: [
+            { vod: 'k', vodId: '900', segments: 144, restorable: 144, muted: 144, checkedAt: Date.now() - 4 * 36e5 },
+          ],
+        },
+      },
+    });
     await t.alarm();
     assert.equal(t.runs.length, 1, JSON.stringify(rec));
     await t.done(found(648));
@@ -854,7 +1405,11 @@ test('a VOD done too early is saved again when Twitch mutes more (done from the 
     assert.equal(t.runs.length, 1, 'once');
   }
   // Nothing more muted: left alone.
-  const same = await oneVod({ endedMin: 300, muted: 1440, rec: { done: true, saved: 144, restorable: 144, muted: 144 } });
+  const same = await oneVod({
+    endedMin: 300,
+    muted: 1440,
+    rec: { done: true, saved: 144, restorable: 144, muted: 144 },
+  });
   await same.alarm();
   assert.equal(same.runs.length, 0);
 });
@@ -881,4 +1436,3 @@ test('new muting a run left out is asked for again, 5 times at most', async () =
   for (let i = 0; i < 5; i++) await u.look();
   assert.equal(u.rec().watchAskedFor, 180, 'given up');
 });
-

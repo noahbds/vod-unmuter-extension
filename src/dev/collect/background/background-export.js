@@ -12,8 +12,13 @@ import { makeZip } from '../../../pages/dev/kit/zip.js';
 
 // storage.local devAutoExport: { daily, problem } (false: off), devAutoLast { at }.
 
-const ALARM = 'vu-dev-export', DAY_MIN = 24 * 60, EVERY_MS = 6 * 36e5, SETTLE_MS = 20000;
-useAsk((action, extra) => askTwitchTab(Object.assign({ action, quiet: true }, extra), false).catch(() => ({ error: true })));
+const ALARM = 'vu-dev-export',
+  DAY_MIN = 24 * 60,
+  EVERY_MS = 6 * 36e5,
+  SETTLE_MS = 20000;
+useAsk((action, extra) =>
+  askTwitchTab(Object.assign({ action, quiet: true }, extra), false).catch(() => ({ error: true })),
+);
 
 let busy = false;
 /**
@@ -27,20 +32,53 @@ export async function autoExport(kind, why) {
   busy = true;
   try {
     await api.storage.local.set({ devAutoLast: { at: Date.now() } });
-    const d = await loadLive(), files = filesOfExport(d, await gather(d, liveReader(d)), { note: kind === 'daily' ? '' : `Made by itself: ${why}`, notes: d.notes });
-    await keep({ name: files[0].name.split('/')[0], zip: await makeZip(files, new Date(d.now)), kind: 'auto', why: kind === 'daily' ? 'Once a day' : why, at: d.now });
-  } catch (e) { log('warn', 'the automatic export failed', e); } finally { busy = false; }
+    const d = await loadLive(),
+      files = filesOfExport(d, await gather(d, liveReader(d)), {
+        note: kind === 'daily' ? '' : `Made by itself: ${why}`,
+        notes: d.notes,
+      });
+    await keep({
+      name: files[0].name.split('/')[0],
+      zip: await makeZip(files, new Date(d.now)),
+      kind: 'auto',
+      why: kind === 'daily' ? 'Once a day' : why,
+      at: d.now,
+    });
+  } catch (e) {
+    log('warn', 'the automatic export failed', e);
+  } finally {
+    busy = false;
+  }
 }
 // (An alarm made again starts its wait again: only when there is none.)
-if (api.alarms.get) Promise.resolve(api.alarms.get(ALARM)).then((a) => { if (!a) api.alarms.create(ALARM, { delayInMinutes: 60, periodInMinutes: DAY_MIN }); }).catch(() => {});
-api.alarms.onAlarm.addListener((a) => { if (a && a.name === ALARM) autoExport('daily', ''); });
+if (api.alarms.get)
+  Promise.resolve(api.alarms.get(ALARM))
+    .then((a) => {
+      if (!a) api.alarms.create(ALARM, { delayInMinutes: 60, periodInMinutes: DAY_MIN });
+    })
+    .catch(() => {});
+api.alarms.onAlarm.addListener((a) => {
+  if (a && a.name === ALARM) autoExport('daily', '');
+});
 let problemTimer = null;
 /** Cancels the problem export waiting to be made. */
-export function cancelAutoExport() { clearTimeout(problemTimer); problemTimer = null; }
+export function cancelAutoExport() {
+  clearTimeout(problemTimer);
+  problemTimer = null;
+}
 // A new alert makes a problem export, a little later: what follows the
 // problem is part of it.
 api.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local' || !changes.devAlerts) return;
-  const before = changes.devAlerts.oldValue || {}, fresh = Object.entries(changes.devAlerts.newValue || {}).filter(([k, a]) => !before[k] && Date.now() - a.at < 5 * 6e4);
-  if (fresh.length) { clearTimeout(problemTimer); problemTimer = setTimeout(() => { problemTimer = null; autoExport('problem', fresh[fresh.length - 1][1].text); }, SETTLE_MS); }
+  const before = changes.devAlerts.oldValue || {},
+    fresh = Object.entries(changes.devAlerts.newValue || {}).filter(
+      ([k, a]) => !before[k] && Date.now() - a.at < 5 * 6e4,
+    );
+  if (fresh.length) {
+    clearTimeout(problemTimer);
+    problemTimer = setTimeout(() => {
+      problemTimer = null;
+      autoExport('problem', fresh[fresh.length - 1][1].text);
+    }, SETTLE_MS);
+  }
 });

@@ -43,7 +43,10 @@ export async function catchUp(isRunning, run) {
   const { autoState } = await api.storage.local.get({ autoState: null });
   const last = autoState && autoState.lastRun;
   if (!last || Date.now() - last < OVERDUE_MS || isRunning()) return;
-  log('info', `auto-save: the ${EVERY_MINUTES}-minute run is overdue (last one ${Math.round((Date.now() - last) / 6e4)} min ago, the browser's alarm held back by sleep): running it now`);
+  log(
+    'info',
+    `auto-save: the ${EVERY_MINUTES}-minute run is overdue (last one ${Math.round((Date.now() - last) / 6e4)} min ago, the browser's alarm held back by sleep): running it now`,
+  );
   api.alarms.create(ALARM, { periodInMinutes: EVERY_MINUTES, delayInMinutes: EVERY_MINUTES });
   await run();
 }

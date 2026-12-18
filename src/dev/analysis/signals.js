@@ -19,16 +19,19 @@ const EXPECTED = /subscriber-only/i;
  * The player stops its own requests all the time (seeking, another quality):
  * Twitch's says "Request cancelled", the browser "aborted".
  */
-export const isAborted = (d) => d.kind === 'play' && d.status === 'error' && /abort|cancel/i.test(String(d.error || ''));
+export const isAborted = (d) =>
+  d.kind === 'play' && d.status === 'error' && /abort|cancel/i.test(String(d.error || ''));
 export const HANG_MS = 30000;
 /**
  * An SSAI bypass that really failed. One the player called off itself (it left
  * the VOD) is not: 3.0.0 logged those as 'fallback' with "Request cancelled".
  */
-export const ssaiCancelled = (x) => x.outcome === 'cancelled' || (x.outcome === 'fallback' && /abort|cancel/i.test(String(x.error || '')));
+export const ssaiCancelled = (x) =>
+  x.outcome === 'cancelled' || (x.outcome === 'fallback' && /abort|cancel/i.test(String(x.error || '')));
 /** Whether the SSAI bypass failed (not cancelled). */
 export const ssaiBad = (x) => (x.outcome === 'fallback' || x.outcome === 'unbypassed') && !ssaiCancelled(x);
-const FAILED = /\bfailed\b|not saved: |: not saved$|no quality could be downloaded|no answer after|broke off|could not|no sound found|no audio stream|unknown \(network|had no AAC frames|storage unavailable/i;
+const FAILED =
+  /\bfailed\b|not saved: |: not saved$|no quality could be downloaded|no answer after|broke off|could not|no sound found|no audio stream|unknown \(network|had no AAC frames|storage unavailable/i;
 const GONE = /deleted everywhere|known as deleted|deleted \(\d+\)/i;
 
 /**
@@ -36,7 +39,7 @@ const GONE = /deleted everywhere|known as deleted|deleted \(\d+\)/i;
  * An encoder that started again went on: ''.
  */
 export function severity(l) {
-  const d = (l.data && typeof l.data === 'object') ? l.data : {};
+  const d = l.data && typeof l.data === 'object' ? l.data : {};
   if (l.stage === 'crash' || l.level === 'error') return 'bad';
   if (/player aborted/i.test(l.text) || isAborted(d) || EXPECTED.test(l.text)) return '';
   if (l.level === 'warn') return 'bad';
@@ -52,7 +55,15 @@ export function severity(l) {
   if (d.stalled) return d.waiting ? '' : 'bad';
   if (l.stage === 'message') return d.outcome === 'answered' ? '' : 'bad';
   if (l.stage === 'sound') return d.bad ? 'bad' : '';
-  if (l.stage === 'storage' || l.stage === 'lock' || l.stage === 'queue' || l.stage === 'buffer' || l.stage === 'conflict' || d.partTimes) return '';
+  if (
+    l.stage === 'storage' ||
+    l.stage === 'lock' ||
+    l.stage === 'queue' ||
+    l.stage === 'buffer' ||
+    l.stage === 'conflict' ||
+    d.partTimes
+  )
+    return '';
   if (GONE.test(l.text)) return 'gone';
   return FAILED.test(l.text) ? 'bad' : '';
 }
@@ -62,7 +73,11 @@ const list = (v) => (Array.isArray(v) && v.length ? new Set(v) : null);
 /** Whether a filter has a value. */
 const has = (v) => v !== undefined && v !== null && v !== '';
 /** A filter's words, lower case. */
-const wordsOf = (w) => String(w || '').toLowerCase().split(/\s+/).filter(Boolean);
+const wordsOf = (w) =>
+  String(w || '')
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean);
 
 /**
  * A function telling whether a line matches `f`:
@@ -74,7 +89,9 @@ const wordsOf = (w) => String(w || '').toLowerCase().split(/\s+/).filter(Boolean
  *   words: all must be in the text (or the data's JSON), any case
  */
 export function matcher(f = {}) {
-  const stages = list(f.stages), levels = list(f.levels), wheres = list(f.wheres);
+  const stages = list(f.stages),
+    levels = list(f.levels),
+    wheres = list(f.wheres);
   const words = wordsOf(f.words);
   const seg = has(f.seg) ? Number(f.seg) : null;
   const minMs = Number(f.minMs) || 0;
@@ -94,7 +111,9 @@ export function matcher(f = {}) {
     const d = l.data || {};
     if (f.kind && d.kind !== f.kind) return false;
     if (has(f.status)) {
-      if (f.status === 'bad') { if (!(isBusyStatus(d.status) || d.status === 'error')) return false; } else if (String(d.status) !== String(f.status)) return false;
+      if (f.status === 'bad') {
+        if (!(isBusyStatus(d.status) || d.status === 'error')) return false;
+      } else if (String(d.status) !== String(f.status)) return false;
     }
     if (minMs && !(d.ms - (l.asleep || 0) >= minMs)) return false;
     if (f.problems && severity(l) !== 'bad') return false;

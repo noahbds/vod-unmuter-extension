@@ -10,9 +10,14 @@ import { gql } from './twitch-names.js';
  * one (playlists.js). `token`, `fetchImpl`: as for gql().
  */
 export function askPlaybackToken(vodId, platform, { token, fetchImpl } = {}) {
-  return gql(`query($id: ID!) { videoPlaybackAccessToken(id: $id, params: {platform: "${platform}", playerBackend: "mediaplayer", playerType: "site"}) { value signature } }`, {
-    variables: { id: String(vodId) }, token, fetchImpl,
-  });
+  return gql(
+    `query($id: ID!) { videoPlaybackAccessToken(id: $id, params: {platform: "${platform}", playerBackend: "mediaplayer", playerType: "site"}) { value signature } }`,
+    {
+      variables: { id: String(vodId) },
+      token,
+      fetchImpl,
+    },
+  );
 }
 
 /**
@@ -23,5 +28,7 @@ export function askPlaybackToken(vodId, platform, { token, fetchImpl } = {}) {
 export function usherPlaylistUrl(vodId, tok, v2 = true) {
   if (!tok) return `https://usher.ttvnw.net/vod/v2/${vodId}.m3u8`;
   const qs = `?sig=${tok.signature}&token=${encodeURIComponent(tok.value)}&allow_source=true&allow_audio_only=true&player_backend=mediaplayer`;
-  return v2 ? `https://usher.ttvnw.net/vod/v2/${vodId}.m3u8${qs}&supported_codecs=av1,h265,h264` : `https://usher.ttvnw.net/vod/${vodId}.m3u8${qs}`;
+  return v2
+    ? `https://usher.ttvnw.net/vod/v2/${vodId}.m3u8${qs}&supported_codecs=av1,h265,h264`
+    : `https://usher.ttvnw.net/vod/${vodId}.m3u8${qs}`;
 }

@@ -29,31 +29,55 @@ export const SAVE_PARALLEL = 8;
  *   asked to slow down.)
  */
 export function makeLimiter(max, recoverMs = 5000, name = 'requests') {
-  let active = 0, limit = max, lastBusy = 0;
+  let active = 0,
+    limit = max,
+    lastBusy = 0;
   const waiting = [];
-  const next = () => { while (active < limit && waiting.length) waiting.shift()(); };
+  const next = () => {
+    while (active < limit && waiting.length) waiting.shift()();
+  };
   /** - for the task to read as it starts (dev version's trace) */
-  const limited = (task) => new Promise((resolve, reject) => {
-    const asked = Date.now();
-    waiting.push(() => {
-      active++;
-      limited.waited = Date.now() - asked;
-      task().then(resolve, reject).finally(() => { active--; next(); });
+  const limited = (task) =>
+    new Promise((resolve, reject) => {
+      const asked = Date.now();
+      waiting.push(() => {
+        active++;
+        limited.waited = Date.now() - asked;
+        task()
+          .then(resolve, reject)
+          .finally(() => {
+            active--;
+            next();
+          });
+      });
+      next();
     });
-    next();
-  });
   limited.slowDown = () => {
     lastBusy = Date.now();
     if (limit <= 1) return false;
     const before = limit;
     limit = Math.max(1, Math.floor(limit / 2));
-    trace('limit', null, `${name}: Twitch busy, ${before} → ${limit} at a time`, { limiter: name, from: before, to: limit, max, active, waiting: waiting.length });
+    trace('limit', null, `${name}: Twitch busy, ${before} → ${limit} at a time`, {
+      limiter: name,
+      from: before,
+      to: limit,
+      max,
+      active,
+      waiting: waiting.length,
+    });
     return true;
   };
   limited.calm = () => {
     if (limit < max && Date.now() - lastBusy >= recoverMs) {
-      trace('limit', null, `${name}: ${recoverMs / 1000} s without a busy answer, back to ${max} at a time`, { limiter: name, from: limit, to: max, active, waiting: waiting.length });
-      limit = max; next();
+      trace('limit', null, `${name}: ${recoverMs / 1000} s without a busy answer, back to ${max} at a time`, {
+        limiter: name,
+        from: limit,
+        to: max,
+        active,
+        waiting: waiting.length,
+      });
+      limit = max;
+      next();
     }
   };
   limited.limit = () => limit;
@@ -66,7 +90,9 @@ export function makeLimiter(max, recoverMs = 5000, name = 'requests') {
   limited.setMax = (n) => {
     if (n === max) return;
     trace('limit', null, `${name}: at most ${n} at a time (was ${max})`, { limiter: name, from: max, to: n });
-    max = n; limit = n; next();
+    max = n;
+    limit = n;
+    next();
   };
   return limited;
 }
@@ -85,20 +111,37 @@ export function makeBytesGate(max) {
       const { bytes, go } = waiting.shift();
       held += bytes;
       let given = false;
-      go(() => { if (!given) { given = true; held -= bytes; next(); } });
+      go(() => {
+        if (!given) {
+          given = true;
+          held -= bytes;
+          next();
+        }
+      });
     }
   };
-  const take = (bytes) => new Promise((go) => { waiting.push({ bytes, go }); next(); });
+  const take = (bytes) =>
+    new Promise((go) => {
+      waiting.push({ bytes, go });
+      next();
+    });
   return { take, held: () => held, waiting: () => waiting.length };
 }
 /** About 4 Source files, or every slot with smaller ones. */
 export const saveBytes = makeBytesGate(45e6);
 /** takes the room for `seg`'s download; a real wait is traced. */
 export async function takeRoom(seg, dir, bytes) {
-  const t0 = Date.now(), held = saveBytes.held();
+  const t0 = Date.now(),
+    held = saveBytes.held();
   const giveBack = await saveBytes.take(bytes);
   const ms = Date.now() - t0;
-  if (ms >= 20) trace('limit', seg, `part ${seg.num}: waited ${ms} ms for room (45 MB of downloads at once)`, { waitedForRoomMs: ms, heldBytes: held, bytes, quality: dir });
+  if (ms >= 20)
+    trace('limit', seg, `part ${seg.num}: waited ${ms} ms for room (45 MB of downloads at once)`, {
+      waitedForRoomMs: ms,
+      heldBytes: held,
+      bytes,
+      quality: dir,
+    });
   return giveBack;
 }
 /**
@@ -113,7 +156,9 @@ export function expectedBytes(job, dir) {
   return height >= 1080 ? 11e6 : height >= 720 ? 5e6 : height >= 480 ? 2e6 : 1e6;
 }
 /** Notes the size of one of a quality's files (expectedBytes). */
-export const noteFileBytes = (job, dir, bytes) => { (job.fileBytes || (job.fileBytes = {}))[dir] = bytes; };
+export const noteFileBytes = (job, dir, bytes) => {
+  (job.fileBytes || (job.fileBytes = {}))[dir] = bytes;
+};
 
 const limited = makeLimiter(MAX_PARALLEL, 5000, 'checks');
 export const saveLimited = makeLimiter(SAVE_PARALLEL, 5000, 'saves');
@@ -144,11 +189,21 @@ export async function backOff(limiter, response, attempt) {
   const slower = limiter.slowDown();
   if (Date.now() - lastBusyLog > 10000) {
     lastBusyLog = Date.now();
-    log('info', `Twitch answered ${response.status} (too busy): ${slower ? `now ${limiter.limit()} request(s) at a time` : 'already one request at a time'}, waiting before trying again`);
+    log(
+      'info',
+      `Twitch answered ${response.status} (too busy): ${slower ? `now ${limiter.limit()} request(s) at a time` : 'already one request at a time'}, waiting before trying again`,
+    );
   }
   const asked = Number(response.headers && response.headers.get('Retry-After'));
   const wait = Math.min(30000, asked > 0 ? asked * 1000 : 300 * (attempt + 1));
-  trace('limit', null, `HTTP ${response.status}: waiting ${wait} ms before try ${attempt + 2}`, { url: response.url, status: response.status, retryAfter: asked || null, waitMs: wait, attempt: attempt + 1, limit: limiter.limit() });
+  trace('limit', null, `HTTP ${response.status}: waiting ${wait} ms before try ${attempt + 2}`, {
+    url: response.url,
+    status: response.status,
+    retryAfter: asked || null,
+    waitMs: wait,
+    attempt: attempt + 1,
+    limit: limiter.limit(),
+  });
   await sleep(wait);
 }
 
@@ -168,14 +223,42 @@ export async function fetchPatient(limiter, url, init, kind = 'save') {
     try {
       const r = await timedFetch(url, init);
       countRequest(url, kind, r.status, r.ok ? bodySize(r) : 0);
-      if (tracing()) trace('request', aboutUrl(url), `${kind} GET ${r.status}${r.ok ? ` ${bodySize(r)} B` : ''} in ${msSince(t0)} ms: ${url}`, { kind, url, status: r.status, bytes: r.ok ? bodySize(r) : 0, ms: msSince(t0), attempt: attempt + 1, headers: headersOf(r), part: numOf(url) });
-      if (!isBusy(r.status)) { limiter.calm(); return r; }
+      if (tracing())
+        trace(
+          'request',
+          aboutUrl(url),
+          `${kind} GET ${r.status}${r.ok ? ` ${bodySize(r)} B` : ''} in ${msSince(t0)} ms: ${url}`,
+          {
+            kind,
+            url,
+            status: r.status,
+            bytes: r.ok ? bodySize(r) : 0,
+            ms: msSince(t0),
+            attempt: attempt + 1,
+            headers: headersOf(r),
+            part: numOf(url),
+          },
+        );
+      if (!isBusy(r.status)) {
+        limiter.calm();
+        return r;
+      }
       last = r;
-      try { r.body && r.body.cancel(); } catch (e) {}
+      try {
+        r.body && r.body.cancel();
+      } catch (e) {}
       if (attempt < 2) await backOff(limiter, r, attempt);
     } catch (e) {
       countRequest(url, kind, 'error');
-      trace('request', aboutUrl(url), `${kind} GET failed (network) after ${msSince(t0)} ms: ${url}`, { kind, url, status: 'error', error: e, ms: msSince(t0), attempt: attempt + 1, part: numOf(url) });
+      trace('request', aboutUrl(url), `${kind} GET failed (network) after ${msSince(t0)} ms: ${url}`, {
+        kind,
+        url,
+        status: 'error',
+        error: e,
+        ms: msSince(t0),
+        attempt: attempt + 1,
+        part: numOf(url),
+      });
       if (attempt < 2) await sleep(300 * (attempt + 1));
     }
   }
@@ -187,7 +270,15 @@ export async function fetchPatient(limiter, url, init, kind = 'save') {
  * ends. (No `status`: it isn't another request.)
  */
 export function traceBody(url, kind, bytes, t0) {
-  if (tracing()) trace('request', aboutUrl(url), `${kind}: ${bytes} B downloaded in ${msSince(t0)} ms: ${url}`, { phase: 'body', bodyOf: kind, url, size: bytes, bodyMs: msSince(t0), part: numOf(url) });
+  if (tracing())
+    trace('request', aboutUrl(url), `${kind}: ${bytes} B downloaded in ${msSince(t0)} ms: ${url}`, {
+      phase: 'body',
+      bodyOf: kind,
+      url,
+      size: bytes,
+      bodyMs: msSince(t0),
+      part: numOf(url),
+    });
 }
 
 /**
@@ -206,7 +297,14 @@ export async function downloadPatient(limiter, url, init, kind) {
       traceBody(url, kind, bytes.length, t0);
       return { r, bytes, ms: { head: t0 - asked, body: msSince(t0) } };
     } catch (e) {
-      trace('request', aboutUrl(url), `${kind}: the download broke off after ${msSince(t0)} ms: ${url}`, { kind, url, error: e, ms: msSince(t0), attempt: attempt + 1, part: numOf(url) });
+      trace('request', aboutUrl(url), `${kind}: the download broke off after ${msSince(t0)} ms: ${url}`, {
+        kind,
+        url,
+        error: e,
+        ms: msSince(t0),
+        attempt: attempt + 1,
+        part: numOf(url),
+      });
       if (attempt) throw e;
     }
   }
@@ -240,38 +338,84 @@ async function probeOnce(url, kind = 'check', waitMs = 0) {
     try {
       const r = await timedFetch(url, { cache: 'no-store' }, ctrl);
       let taken = false;
-      try { taken = r.ok && !!handOff.take && handOff.take(url, r); } catch (e) {}
+      try {
+        taken = r.ok && !!handOff.take && handOff.take(url, r);
+      } catch (e) {}
       if (!taken) ctrl.abort();
       countRequest(url, kind, r.status, taken ? bodySize(r) : 0);
       if (taken) countHanded(url);
       note.ms += Date.now() - t0;
       note.tries.push(r.status);
       if (tracing()) {
-        trace('request', aboutUrl(url), `${kind} GET ${r.status} in ${Date.now() - t0} ms (${taken ? 'body handed to saving' : 'body aborted after the headers'}): ${url}`,
-          { kind, url, status: r.status, bytes: taken ? bodySize(r) : 0, ms: Date.now() - t0, attempt: attempt + 1, headers: headersOf(r), bodyHandedToSaving: taken, waitMs: attempt ? undefined : waitMs, part: numOf(url), method: 'GET + abort (HEAD fails CORS on Twitch\'s CDN)' });
+        trace(
+          'request',
+          aboutUrl(url),
+          `${kind} GET ${r.status} in ${Date.now() - t0} ms (${taken ? 'body handed to saving' : 'body aborted after the headers'}): ${url}`,
+          {
+            kind,
+            url,
+            status: r.status,
+            bytes: taken ? bodySize(r) : 0,
+            ms: Date.now() - t0,
+            attempt: attempt + 1,
+            headers: headersOf(r),
+            bodyHandedToSaving: taken,
+            waitMs: attempt ? undefined : waitMs,
+            part: numOf(url),
+            method: "GET + abort (HEAD fails CORS on Twitch's CDN)",
+          },
+        );
       }
       if (isBusy(r.status)) {
         await backOff(limited, r, attempt);
         continue;
       }
       limited.calm();
-      if (r.ok) { known.set(url, true); return true; }
-      if (isMiss(r.status)) { markMissing(url, jobOf(url)); return false; }
+      if (r.ok) {
+        known.set(url, true);
+        return true;
+      }
+      if (isMiss(r.status)) {
+        markMissing(url, jobOf(url));
+        return false;
+      }
     } catch (e) {
-      ctrl.abort(); countRequest(url, kind, 'error'); note.ms += Date.now() - t0; note.tries.push('network error');
-      trace('request', aboutUrl(url), `${kind} GET failed (network) after ${Date.now() - t0} ms, try ${attempt + 1} of 3: ${url}`, { kind, url, status: 'error', error: e, ms: Date.now() - t0, attempt: attempt + 1, part: numOf(url) });
+      ctrl.abort();
+      countRequest(url, kind, 'error');
+      note.ms += Date.now() - t0;
+      note.tries.push('network error');
+      trace(
+        'request',
+        aboutUrl(url),
+        `${kind} GET failed (network) after ${Date.now() - t0} ms, try ${attempt + 1} of 3: ${url}`,
+        { kind, url, status: 'error', error: e, ms: Date.now() - t0, attempt: attempt + 1, part: numOf(url) },
+      );
     }
     await sleep(300 * (attempt + 1));
   }
-  trace('request', aboutUrl(url), `${kind}: no answer after 3 tries (${note.tries.join(', ')}): unknown, asked again later`, { url, tries: note.tries, ms: note.ms, part: numOf(url) });
+  trace(
+    'request',
+    aboutUrl(url),
+    `${kind}: no answer after 3 tries (${note.tries.join(', ')}): unknown, asked again later`,
+    { url, tries: note.tries, ms: note.ms, part: numOf(url) },
+  );
   return null;
 }
 /** For the trace: a file URL's quality folder and part number. */
-const dirOf = (url) => { const p = String(url).split('?')[0].split('/'); return p[p.length - 2]; };
+const dirOf = (url) => {
+  const p = String(url).split('?')[0].split('/');
+  return p[p.length - 2];
+};
 /** For the trace: what a file URL is about (its job's VOD, quality, part, run), or null. */
-export const aboutUrl = (url) => { const j = jobOf(url); return j ? { vodKey: j.vodKey, dir: dirOf(url), num: numOf(url), run: j.run } : null; };
+export const aboutUrl = (url) => {
+  const j = jobOf(url);
+  return j ? { vodKey: j.vodKey, dir: dirOf(url), num: numOf(url), run: j.run } : null;
+};
 /** For the trace: a file URL's part number. */
-const numOf = (url) => { const m = /\/(\d+)(?:-muted|-unmuted)?\.(?:ts|mp4)(?:\?|$)/.exec(String(url)); return m ? +m[1] : undefined; };
+const numOf = (url) => {
+  const m = /\/(\d+)(?:-muted|-unmuted)?\.(?:ts|mp4)(?:\?|$)/.exec(String(url));
+  return m ? +m[1] : undefined;
+};
 
 /** urgent = the player is waiting for it: skip the background queue. */
 export function probe(url, urgent) {

@@ -21,7 +21,9 @@ let timer = null;
 const known = () => !!settings.version;
 
 /** Whether the dev log wants lines: Dev mode on, or settings not known yet. */
-export function devWanted() { return !!settings.dev || !known(); }
+export function devWanted() {
+  return !!settings.dev || !known();
+}
 
 /**
  * Writes the lines waiting, unless the settings are still awaited (then they
@@ -41,14 +43,37 @@ function flush() {
 
 /** (dev/collect/hook/hook-tools.js) */
 devSink.add = (line) => {
-  if (known() && !settings.dev) { queue = []; return; }
-  queue.push(Object.assign({ tab: scope.__vodUnmuterTab || '' }, line, devSink.faults && devSink.faults() ? { fault: 1 } : null));
-  if (!known()) { if (queue.length > HOLD) queue.splice(0, queue.length - HOLD); return; }
-  if (queue.length >= FLUSH_AT) { devSink.flush(); return; }
+  if (known() && !settings.dev) {
+    queue = [];
+    return;
+  }
+  queue.push(
+    Object.assign({ tab: scope.__vodUnmuterTab || '' }, line, devSink.faults && devSink.faults() ? { fault: 1 } : null),
+  );
+  if (!known()) {
+    if (queue.length > HOLD) queue.splice(0, queue.length - HOLD);
+    return;
+  }
+  if (queue.length >= FLUSH_AT) {
+    devSink.flush();
+    return;
+  }
   if (!timer) timer = setTimeout(flush, FLUSH_MS);
 };
 devSink.wanted = devWanted;
 /** Right away (tests, and before the auto-save tab closes). */
-devSink.flush = () => { if (timer) { clearTimeout(timer); timer = null; } flush(); };
+devSink.flush = () => {
+  if (timer) {
+    clearTimeout(timer);
+    timer = null;
+  }
+  flush();
+};
 /** Drops the lines waiting to be written. */
-devSink.clear = () => { if (timer) { clearTimeout(timer); timer = null; } queue = []; };
+devSink.clear = () => {
+  if (timer) {
+    clearTimeout(timer);
+    timer = null;
+  }
+  queue = [];
+};

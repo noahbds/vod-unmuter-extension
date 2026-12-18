@@ -51,7 +51,11 @@ function esdsConfig(buf, esds) {
   const desc = () => {
     const tag = buf[o++];
     let len = 0;
-    for (let i = 0; i < 4; i++) { const b = buf[o++]; len = (len << 7) | (b & 0x7f); if (!(b & 0x80)) break; }
+    for (let i = 0; i < 4; i++) {
+      const b = buf[o++];
+      len = (len << 7) | (b & 0x7f);
+      if (!(b & 0x80)) break;
+    }
     return { tag, len, at: o };
   };
   let d = desc();
@@ -108,7 +112,12 @@ export function readMp4Init(buf) {
   const mvex = childOf(buf, moov, 'mvex');
   for (const trex of mvex ? childrenOf(buf, mvex, 'trex') : []) {
     const t = tracks.get(dv.getUint32(trex.body + 4));
-    if (t) t.defaults = { duration: dv.getUint32(trex.body + 12), size: dv.getUint32(trex.body + 16), flags: dv.getUint32(trex.body + 20) };
+    if (t)
+      t.defaults = {
+        duration: dv.getUint32(trex.body + 12),
+        size: dv.getUint32(trex.body + 16),
+        flags: dv.getUint32(trex.body + 20),
+      };
   }
   const audio = [...tracks.values()].find((t) => t.handler === 'soun');
   return audio ? { tracks, audioId: audio.id, audio } : null;
@@ -129,16 +138,32 @@ function readTraf(buf, traf, moof, init, fallbackBase) {
   if (!tfhd) return null;
   const tf = dv.getUint32(tfhd.body) & 0xffffff;
   let o = tfhd.body + 4;
-  const trackId = dv.getUint32(o); o += 4;
+  const trackId = dv.getUint32(o);
+  o += 4;
   const track = init.tracks.get(trackId);
   const d = Object.assign({}, track ? track.defaults : { duration: 0, size: 0, flags: 0 });
-  let base = (tf & 0x20000) ? moof.start : fallbackBase;
+  let base = tf & 0x20000 ? moof.start : fallbackBase;
   let sdi = null;
-  if (tf & 0x1) { base = u64(dv, o); o += 8; }
-  if (tf & 0x2) { sdi = dv.getUint32(o); o += 4; }
-  if (tf & 0x8) { d.duration = dv.getUint32(o); o += 4; }
-  if (tf & 0x10) { d.size = dv.getUint32(o); o += 4; }
-  if (tf & 0x20) { d.flags = dv.getUint32(o); o += 4; }
+  if (tf & 0x1) {
+    base = u64(dv, o);
+    o += 8;
+  }
+  if (tf & 0x2) {
+    sdi = dv.getUint32(o);
+    o += 4;
+  }
+  if (tf & 0x8) {
+    d.duration = dv.getUint32(o);
+    o += 4;
+  }
+  if (tf & 0x10) {
+    d.size = dv.getUint32(o);
+    o += 4;
+  }
+  if (tf & 0x20) {
+    d.flags = dv.getUint32(o);
+    o += 4;
+  }
   const tfdt = kids.find((b) => b.type === 'tfdt');
   const time = tfdt ? (buf[tfdt.body] === 1 ? u64(dv, tfdt.body + 4) : dv.getUint32(tfdt.body + 4)) : 0;
   const samples = [];
@@ -147,17 +172,42 @@ function readTraf(buf, traf, moof, init, fallbackBase) {
     const version = buf[trun.body];
     const rf = dv.getUint32(trun.body) & 0xffffff;
     let p = trun.body + 4;
-    const count = dv.getUint32(p); p += 4;
+    const count = dv.getUint32(p);
+    p += 4;
     let at = next;
-    if (rf & 0x1) { at = base + dv.getInt32(p); p += 4; }
+    if (rf & 0x1) {
+      at = base + dv.getInt32(p);
+      p += 4;
+    }
     let firstFlags = null;
-    if (rf & 0x4) { firstFlags = dv.getUint32(p); p += 4; }
+    if (rf & 0x4) {
+      firstFlags = dv.getUint32(p);
+      p += 4;
+    }
     for (let i = 0; i < count; i++) {
-      const s = { duration: d.duration, size: d.size, flags: i === 0 && firstFlags !== null ? firstFlags : d.flags, cto: 0, offset: at };
-      if (rf & 0x100) { s.duration = dv.getUint32(p); p += 4; }
-      if (rf & 0x200) { s.size = dv.getUint32(p); p += 4; }
-      if (rf & 0x400) { s.flags = dv.getUint32(p); p += 4; }
-      if (rf & 0x800) { s.cto = version ? dv.getInt32(p) : dv.getUint32(p); p += 4; }
+      const s = {
+        duration: d.duration,
+        size: d.size,
+        flags: i === 0 && firstFlags !== null ? firstFlags : d.flags,
+        cto: 0,
+        offset: at,
+      };
+      if (rf & 0x100) {
+        s.duration = dv.getUint32(p);
+        p += 4;
+      }
+      if (rf & 0x200) {
+        s.size = dv.getUint32(p);
+        p += 4;
+      }
+      if (rf & 0x400) {
+        s.flags = dv.getUint32(p);
+        p += 4;
+      }
+      if (rf & 0x800) {
+        s.cto = version ? dv.getInt32(p) : dv.getUint32(p);
+        p += 4;
+      }
       if (p > trun.end) return null;
       at += s.size;
       samples.push(s);
@@ -166,7 +216,9 @@ function readTraf(buf, traf, moof, init, fallbackBase) {
   }
   if (samples.some((s) => s.offset < 0 || s.offset + s.size > buf.length)) return null;
   if (kids.some((b) => b.type === 'saio' || b.type === 'senc')) return null;
-  const others = kids.filter((b) => !['tfhd', 'tfdt', 'trun'].includes(b.type)).map((b) => buf.subarray(b.start, b.end));
+  const others = kids
+    .filter((b) => !['tfhd', 'tfdt', 'trun'].includes(b.type))
+    .map((b) => buf.subarray(b.start, b.end));
   return { trackId, sdi, time, samples, others, end: next };
 }
 
@@ -190,7 +242,13 @@ export function readMp4Fragment(buf, init) {
       trafs.push(t);
       base = t.end;
     }
-    pairs.push({ index: i, moof, mdat, trafs, others: kids.filter((b) => b.type !== 'traf').map((b) => buf.subarray(b.start, b.end)) });
+    pairs.push({
+      index: i,
+      moof,
+      mdat,
+      trafs,
+      others: kids.filter((b) => b.type !== 'traf').map((b) => buf.subarray(b.start, b.end)),
+    });
   }
   return pairs.length ? { top, pairs } : null;
 }
@@ -209,7 +267,13 @@ export function extractMp4Audio(buf, initBytes) {
       if (t.trackId !== init.audioId) continue;
       let time = t.time;
       for (const s of t.samples) {
-        samples.push({ time, duration: s.duration, flags: s.flags, cto: s.cto, bytes: buf.subarray(s.offset, s.offset + s.size) });
+        samples.push({
+          time,
+          duration: s.duration,
+          flags: s.flags,
+          cto: s.cto,
+          bytes: buf.subarray(s.offset, s.offset + s.size),
+        });
         time += s.duration;
       }
     }
