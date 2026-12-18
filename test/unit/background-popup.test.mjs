@@ -1,5 +1,5 @@
 // src/background/background.js (bundled, run in a fake browser) and
-// popup/channel-form.js: batched GQL channel checks, multi-channel paste,
+// src/pages/page-parts/channel-input.js: batched GQL channel checks, multi-channel paste,
 // stale autoBusyUntil recovery, the extension's own Twitch tab, followed
 // channels, and missing twitch.tv access.
 import test from 'node:test';
@@ -9,7 +9,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { buildBundles } from '../../tools/build.mjs';
-import { checkTwitchChannels, parseChannelLogins } from '../../popup/channel-form.js';
+import { checkTwitchChannels, parseChannelLogins } from '../../src/pages/page-parts/channel-input.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -82,7 +82,7 @@ async function runBackground({ sync = {}, local = {}, session = {}, tabs = {}, a
     setTimeout, clearTimeout, Date, Promise, Object, Array, Set, Map, JSON, Math, String, Number, Error, RegExp, encodeURIComponent,
   });
   ctx.globalThis = ctx;
-  vm.runInContext(bundles['src/background.js'], ctx);
+  vm.runInContext(bundles['background.js'], ctx);
   const message = (msg, sender = {}) => new Promise((resolve) => { for (const fn of listeners.message) fn(msg, sender, (r) => resolve(JSON.parse(JSON.stringify(r ?? null)))); });
   return {
     stores, alarms,
@@ -135,7 +135,7 @@ test('background.js batches channel checks into 15-channel GQL queries and clear
 });
 
 test('popup checkDeletedVods uses aliased video(id:) queries and ignores GraphQL errors', async () => {
-  const src = fs.readFileSync(path.join(ROOT, 'popup/saved-list.js'), 'utf8');
+  const src = fs.readFileSync(path.join(ROOT, 'src/pages/menu/saved-audio-tab.js'), 'utf8');
   assert.ok(src.includes('video(id:'), 'uses Twitch GQL singular video(id:) alias query');
   assert.ok(!src.includes('videos(ids:'), 'does not use unsupported videos(ids:) field');
   assert.ok(src.includes('storage.append(...storageNodes)'), 'filters null children before native Element.append');
@@ -425,7 +425,7 @@ test('Twitch\'s mute info: a live stream is saved again only when Twitch muted m
 });
 
 test('a pasted VOD link is not read as a channel called "videos"', async () => {
-  const { parseChannelLogin } = await import('../../popup/channel-form.js');
+  const { parseChannelLogin } = await import('../../src/pages/page-parts/channel-input.js');
   assert.equal(parseChannelLogin('https://www.twitch.tv/videos/12345'), null);
   assert.equal(parseChannelLogin('https://www.twitch.tv/xqc/videos'), 'xqc');
   assert.equal(parseChannelLogin('@Lirik'), 'lirik');

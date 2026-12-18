@@ -1,5 +1,5 @@
-// src/ui/*.js and popup/channel-form.js: UI formatting, explanations,
-// auto-skipping still-muted stretches, and the bundled dist/src/ui.js.
+// src/ui/*.js and src/pages/page-parts/channel-input.js: UI formatting, explanations,
+// auto-skipping still-muted stretches, and the bundled dist/ui.js.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
@@ -11,10 +11,10 @@ import { browserName } from '../../src/ui/diagnostics.js';
 import { checkingText, explainSource, mainReason, reasonText, savedCopyText, unreachableMessage, verdictLines } from '../../src/ui/explanations.js';
 import { findMutedRangeToSkip, maybeSkipMuted } from '../../src/ui/skip-muted.js';
 import { dotColor, renderBadge } from '../../src/ui/counter-panel.js';
-import { parseChannelLogin } from '../../popup/channel-form.js';
+import { parseChannelLogin } from '../../src/pages/page-parts/channel-input.js';
 
-test('the bundled src/ui.js is a plain script that boots in the page sandbox', async () => {
-  const { 'src/ui.js': code, inputs } = await buildBundles();
+test('the bundled ui.js is a plain script that boots in the page sandbox', async () => {
+  const { 'ui.js': code, inputs } = await buildBundles();
   for (const m of ['ui/ui-dom.js', 'ui/ui-state.js', 'ui/diagnostics.js', 'ui/explanations.js', 'ui/counter-panel.js', 'ui/seekbar.js']) {
     assert.ok(inputs.ui.includes(`src/${m}`), m);
   }

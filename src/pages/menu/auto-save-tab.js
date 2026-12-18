@@ -1,8 +1,8 @@
 // Popup: the Auto-save tab.
-import { h as el } from '../src/common/dom.js';
-import { $, ago, api } from './shared.js';
-import { bindChannelForm } from './channel-form.js';
-import { VU_AUTO_CHECK_NOW } from '../src/common/messages.js';
+import { h as el } from '../../common/dom.js';
+import { $, ago, api } from '../page-parts/background-request.js';
+import { bindChannelForm } from '../page-parts/channel-input.js';
+import { VU_AUTO_CHECK_NOW } from '../../common/messages.js';
 
 function channelStatus(autoState, login, ch) {
   const vods = Object.entries(autoState.vods || {})

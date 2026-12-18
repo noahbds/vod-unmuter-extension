@@ -150,7 +150,7 @@ test('export -> import gives back the same records and totals', async () => {
     assert.equal(w.bytes, v.bytes);
     assert.equal(w.channel, v.channel);
   }
-  // (The backup page tells open tabs about r.vodKeys: popup/backup.js.)
+  // (The backup page tells open tabs about r.vodKeys: ui/full-pages/backup-page.js.)
 
   // Again: everything is already there.
   const again = await backup.importSaved(asFile(out.blob));

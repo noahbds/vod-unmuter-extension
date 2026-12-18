@@ -1,6 +1,6 @@
 // Menu: "are you sure?", drawn in the page. The browser's own
 // confirm() is wider than the menu, which cuts off its text and buttons.
-import { h as el } from '../src/common/dom.js';
+import { h as el } from '../../common/dom.js';
 
 // Resolves to true (the button) or false (Cancel, Escape, a click outside).
 export function confirmBox({ title, text, button }) {

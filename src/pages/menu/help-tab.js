@@ -1,7 +1,7 @@
 // Popup: the Help tab. Self-check and diagnostic report: the page part comes
 // from an open Twitch tab (the player, saved audio), the auto-save
 // part from here.
-import { $, api, ask } from './shared.js';
+import { $, api, ask } from '../page-parts/background-request.js';
 
 async function autoSaveReport() {
   const { autoChannels: own, autoFollowed } = await api.storage.sync.get({ autoChannels: [], autoFollowed: false });

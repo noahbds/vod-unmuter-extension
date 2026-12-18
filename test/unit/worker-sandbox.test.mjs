@@ -1,4 +1,4 @@
-// The bundled src/hook.js (as build.mjs makes it), run in fake page and player
+// The bundled hook.js (as tools/build.mjs makes it), run in fake page and player
 // worker globals: no browser, no network. (Objects made inside the sandbox
 // have its own Array/Object, so they are copied before deepEqual.)
 import test from 'node:test';
@@ -57,7 +57,7 @@ async function fetchStub(input, init) {
   return res;
 }
 
-const { 'src/hook.js': code, inputs } = await buildBundles();
+const { 'hook.js': code, inputs } = await buildBundles();
 // The storage host (src/store-worker/, the extension's frame in real life) runs
 // here in Node, on a fake IndexedDB, and serves the page's port.
 const storeIdb = createFakeIndexedDB();

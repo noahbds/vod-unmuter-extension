@@ -27,7 +27,7 @@ Do these in order for every version.
 
 3. **Texts:**
    - [ ] `CHANGELOG.md`: remove "in progress", add the date.
-   - [ ] `STORE_LISTING.md`: description, release notes, and a justification
+   - [ ] `docs/STORE_LISTING.md`: description, release notes, and a justification
          for any new permission.
    - [ ] `PRIVACY.md`: anything new stored or sent? Update the date.
 

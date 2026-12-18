@@ -32,7 +32,7 @@ async function send() {
   // The WebAssembly AAC encoder's address (store-worker/aac/aac-wasm.js): the page
   // can't know the extension's.
   let aacEncoderUrl = null;
-  try { aacEncoderUrl = api.runtime.getURL('src/aac-encoder.js'); } catch (e) { /* ignore */ }
+  try { aacEncoderUrl = api.runtime.getURL('aac-encoder.js'); } catch (e) { /* ignore */ }
   postToPage(window, { settings: Object.assign({}, settings, { version, followedLogins, aacEncoderUrl }) });
 }
 

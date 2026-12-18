@@ -6,7 +6,7 @@ export default {
   sourceDir: 'dist/firefox',
   artifactsDir: 'dist/web-ext-artifacts',
   lint: {
-    // RELEASE.md expects 0 errors and 0 warnings.
+    // docs/RELEASE.md expects 0 errors and 0 warnings.
     warningsAsErrors: true,
   },
   run: {

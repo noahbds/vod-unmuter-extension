@@ -15,7 +15,7 @@ export const defaultSettings = () => Object.assign({}, DEFAULTS, { autoChannels:
 // Auto-save has something to do: saving is on, and channels are picked.
 export const autoSaveOn = (s) => !!s.saveAudio && (!!s.autoFollowed || (s.autoChannels || []).length > 0);
 
-// The values the menu offers (popup/popup.html) for the settings that are a
+// The values the menu offers (src/pages/menu/menu.html) for the settings that are a
 // choice: anything else coming from outside the menu is dropped.
 const CHOICES = {
   saveMode: ['whole', 'unplayed'],

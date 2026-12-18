@@ -4,6 +4,9 @@
 //
 // Output (in dist/):
 //   chrome/                                    unpacked, for "Load unpacked"
+//                                              (manifest.json, background.js,
+//                                              bridge.js, hook.js, ui.js,
+//                                              aac-encoder.js, pages/, icons/)
 //   firefox/                                   unpacked, for about:debugging
 //   twitch-vod-unmuter-chrome-<version>.zip    for the Chrome Web Store
 //   twitch-vod-unmuter-firefox-<version>.zip   for addons.mozilla.org (signing)
@@ -14,15 +17,18 @@
 // gets its add-on settings (id, minimum version).
 //
 // esbuild bundles the page scripts from their ES modules, unminified:
-//   src/hook.js   from src/hook/hook-page.js. It carries, as strings, the
+//   hook.js       from src/hook/hook-page.js. It carries, as strings, the
 //                 player worker's copy of the hook (src/hook/hook-worker.js,
-//                 which must not contain anything from src/hook/page-only/ or src/ui/:
-//                 checked from esbuild's metafile), and the storage worker
-//                 (src/store-worker/store-worker.js), which the page starts.
-//   src/ui.js     from src/ui/ui.js.
-//   src/background.js, src/bridge.js   from src/background/.
-//   popup/popup.js, popup/welcome.js   (they import popup/channel-form.js).
+//                 which must not contain anything from src/hook/page-only/
+//                 or src/ui/: checked from esbuild's metafile), and the
+//                 storage worker (src/store-worker/store-worker.js), which
+//                 the page starts.
+//   ui.js         from src/ui/ui.js.
+//   background.js, bridge.js   from src/background/ and src/bridge/.
+//   pages/menu/menu.js, pages/welcome/welcome.js   from src/pages/ (they
+//                 import src/pages/page-parts/).
 // Shared code lives in src/common/ (settings, Twitch API, DOM helpers).
+// Other files are copied: src/pages/ to pages/, assets/icons/ to icons/.
 // Each bundle is wrapped in a guard so it runs once per page or worker. The
 // build then boots them in a sandbox (tools/verify-bundles.mjs) and stops
 // if anything is wrong. Every other file is copied as it is.
@@ -40,23 +46,25 @@ import { sandboxCheck, uiSandboxCheck } from './verify-bundles.mjs';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = path.join(ROOT, 'dist');
-const FILES = ['src', 'popup', 'icons', 'LICENSE']; // everything the extension needs
-const HOOK = 'src/hook.js';
-const UI = 'src/ui.js';
+const FILES = ['src', 'assets/icons', 'LICENSE']; // everything the extension needs
+const HOOK = 'hook.js';
+const UI = 'ui.js';
 // Scripts bundled without a guard: dist path -> entry module.
 const SCRIPTS = {
-  'src/background.js': 'src/background/background.js',
-  'src/bridge.js': 'src/bridge/bridge.js',
-  'popup/popup.js': 'popup/popup.js',
-  'popup/welcome.js': 'popup/welcome.js',
+  'background.js': 'src/background/background.js',
+  'bridge.js': 'src/bridge/bridge.js',
+  'pages/menu/menu.js': 'src/pages/menu/menu.js',
+  'pages/welcome/welcome.js': 'src/pages/welcome/welcome.js',
 };
+// Where a copied source file goes in dist/.
+const distPath = (rel) => rel.replace(/^src\//, '').replace(/^assets\/icons\//, 'icons/');
 
 // Third-party files shipped unchanged: dist path -> file under node_modules.
 // The WebAssembly AAC encoder for browsers whose WebCodecs has none
 // (src/store-worker/aac/aac-wasm.js), with its licenses (MPL-2.0; FFmpeg: LGPL-2.1).
 const AAC = 'node_modules/@mediabunny/aac-encoder/';
 const VENDOR = {
-  'src/aac-encoder.js': AAC + 'dist/bundles/mediabunny-aac-encoder.worker.js',
+  'aac-encoder.js': AAC + 'dist/bundles/mediabunny-aac-encoder.worker.js',
   'licenses/aac-encoder/LICENSE': AAC + 'LICENSE',
   'licenses/aac-encoder/ffmpeg/LICENSE.md': AAC + 'licenses/ffmpeg/LICENSE.md',
   'licenses/aac-encoder/ffmpeg/COPYING.LGPLv2.1': AAC + 'licenses/ffmpeg/COPYING.LGPLv2.1',
@@ -76,8 +84,8 @@ function listFiles(dir) {
   return out;
 }
 
-// Every .js file under src/ and popup/ is a module that ends up in a bundle.
-const isModule = (rel) => /^(src|popup)\//.test(rel) && rel.endsWith('.js');
+// Every .js file under src/ is a module that ends up in a bundle.
+const isModule = (rel) => /^src\//.test(rel) && rel.endsWith('.js');
 
 function sourceFiles() {
   const files = [];
@@ -97,7 +105,7 @@ function copyInto(target, bundles) {
     fs.writeFileSync(path.join(target, rel), data);
     files.push(rel);
   };
-  for (const rel of sourceFiles()) if (!isModule(rel)) write(rel, fs.readFileSync(path.join(ROOT, rel)));
+  for (const rel of sourceFiles()) if (!isModule(rel)) write(distPath(rel), fs.readFileSync(path.join(ROOT, rel)));
   for (const [rel, code] of Object.entries(bundles)) write(rel, code);
   for (const [rel, from] of Object.entries(VENDOR)) write(rel, fs.readFileSync(path.join(ROOT, from)));
   return files;
@@ -241,7 +249,7 @@ function sourceZip(outFile) {
     console.warn('source   skipped: git is not available');
     return;
   }
-  names = names.filter((n) => !/^(dist|art)\//.test(n) && !n.endsWith('.DS_Store') && fs.existsSync(path.join(ROOT, n)));
+  names = names.filter((n) => !/^(dist|assets\/art)\//.test(n) && !n.endsWith('.DS_Store') && fs.existsSync(path.join(ROOT, n)));
   zip(ROOT, names, outFile);
 }
 
@@ -285,7 +293,7 @@ async function main() {
     if (!fs.existsSync(path.join(ROOT, from))) throw new Error(`${from} is missing: run npm ci`);
     if (rel.endsWith('.js')) checkSyntax([rel], { [rel]: readText(from) });
   }
-  if (!(base.web_accessible_resources || []).some((w) => w.resources.includes('src/aac-encoder.js'))) throw new Error('manifest.json: src/aac-encoder.js must be web-accessible (the storage worker fetches it)');
+  if (!(base.web_accessible_resources || []).some((w) => w.resources.includes('aac-encoder.js'))) throw new Error('manifest.json: aac-encoder.js must be web-accessible (the storage worker fetches it)');
   await sandboxCheck(bundles[HOOK]);
   await uiSandboxCheck(bundles[UI]);
   const kb = (code) => (code.length / 1024).toFixed(0) + ' KB';

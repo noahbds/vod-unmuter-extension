@@ -4,10 +4,10 @@
 // every www.twitch.tv page, see hook/page-only/store-relay.js and bridge.js), then a
 // fresher one from an already open Twitch tab, if any. Viewing never opens a
 // tab; deleting, pinning and compressing do when none is open (shared.js ask).
-import { gql } from '../src/common/twitch-names.js';
-import { h as el, mb } from '../src/common/dom.js';
-import { $, ago, api, ask, BACKUP_URL } from './shared.js';
-import { confirmBox } from './confirm.js';
+import { gql } from '../../common/twitch-names.js';
+import { h as el, mb } from '../../common/dom.js';
+import { $, ago, api, ask, BACKUP_URL } from '../page-parts/background-request.js';
+import { confirmBox } from '../page-parts/confirm-box.js';
 
 const sessionStore = api.storage.session || api.storage.local;
 let lastReply = null;

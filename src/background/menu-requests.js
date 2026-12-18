@@ -2,7 +2,7 @@
 // compress, diagnostic report). Saved audio lives in twitch.tv's storage, so
 // they go to a Twitch tab (tabs.js): an open one, or (`open`) our own, closed
 // a minute after the last request. (Just looking needs none: the popup shows
-// the extension's copy of the list first, see popup/saved-list.js.)
+// the extension's copy of the list first, see src/pages/menu/saved-audio-tab.js.)
 import { noteDeleted } from './leave-alone.js';
 import { menuUsedOwnTab, pickTab, send } from './work-tab.js';
 import { ACTION_DELETE, ACTION_LIST, VU_STORAGE } from '../common/messages.js';

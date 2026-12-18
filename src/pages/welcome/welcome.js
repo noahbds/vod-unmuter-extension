@@ -1,8 +1,8 @@
 // First-run page: sets expectations (how long Twitch keeps the sound) and lets the
 // user add auto-save channels right away.
-import { bindChannelForm } from './channel-form.js';
-import { canEncodeAac } from '../src/common/aac-config.js';
-import { askTwitchAccess, hasTwitchAccess } from '../src/common/host-access.js';
+import { bindChannelForm } from '../page-parts/channel-input.js';
+import { canEncodeAac } from '../../common/aac-config.js';
+import { askTwitchAccess, hasTwitchAccess } from '../../common/host-access.js';
 
 const api = globalThis.browser || globalThis.chrome;
 const $ = (id) => document.getElementById(id);

@@ -1,8 +1,8 @@
 // Popup: the Settings tab.
-import { DEFAULTS, SETTING_KEYS } from '../src/common/settings-defaults.js';
-import { canEncodeAac } from '../src/common/aac-config.js';
-import { $, api, ask } from './shared.js';
-import { reloadSaved } from './saved-list.js';
+import { DEFAULTS, SETTING_KEYS } from '../../common/settings-defaults.js';
+import { canEncodeAac } from '../../common/aac-config.js';
+import { $, api, ask } from '../page-parts/background-request.js';
+import { reloadSaved } from './saved-audio-tab.js';
 
 const NUMBERS = ['keepDays', 'maxStorageMB'];
 const QUALITY_HELP = {

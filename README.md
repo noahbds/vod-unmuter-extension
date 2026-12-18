@@ -256,7 +256,7 @@ Firefox's WebCodecs decodes AAC but can't encode it. There, compressing uses
 FFmpeg's AAC encoder built to WebAssembly, from
 [@mediabunny/aac-encoder](https://www.npmjs.com/package/@mediabunny/aac-encoder)
 (MPL-2.0; FFmpeg is LGPL-2.1: licenses in `licenses/aac-encoder/`). Its file,
-`src/aac-encoder.js` (0.9 MB), is shipped unchanged and only loaded the first
+`aac-encoder.js` (0.9 MB), is shipped unchanged and only loaded the first
 time something is compressed, in a worker of its own that stops when
 compressing is over. Speed: 30 seconds of stereo in about 0.5 s. A browser
 with neither (no WebCodecs AAC decoder) keeps saves lossless (*Original*,
@@ -416,7 +416,7 @@ separately.
    4. the muted file, so playback never breaks.
 3. **In the background**, it checks every muted part to fill the counter and
    seek bar, and (if enabled) saves the sound.
-4. **Auto-save** (`src/background.js`): a timer asks a Twitch tab to do steps
+4. **Auto-save** (`src/background/`): a timer asks a Twitch tab to do steps
    2–3 for recent VODs of the chosen channels, without playing them.
 
 It only reports on the quality you're actually watching, since each quality
@@ -616,51 +616,56 @@ extension. Firefox: `about:debugging`, *This Firefox*, then *Inspect*.
 
 ## Project files
 
+The folders under `src/` say where their code runs.
+
 ```
 CHANGELOG.md           What changed in each version
-RELEASE.md             Release checklist
+docs/                  RELEASE.md (release checklist), STORE_LISTING.md
 tools/                 build.mjs: builds dist/ for Chrome and Firefox (folders
                        + zips, and a source zip): bundles every script with
                        esbuild, then checks the page and worker bundles;
                        verify-bundles.mjs: boots the bundles in a fake page
                        and player worker (used by the build);
                        check-version.mjs (npm run check-version)
-test/                  Unit tests (npm test) and browser tests (test/README.md)
+test/                  Unit tests (npm test), one folder per src/ folder, and
+                       browser tests (test/README.md)
 manifest.json          Extension manifest (Manifest V3, Chrome + Firefox)
 package.json           npm scripts (build, test, lint, format, start:*)
 eslint.config.mjs      ESLint (npm run lint:code); .prettierrc.json: Prettier
 web-ext-config.mjs     web-ext settings (lint, run)
-.github/workflows/     CI: build and lint on every push and pull request
-src/hook/              Bundle entries of src/hook.js, which runs in the page
-                       and in the player's worker: core.js (both),
-                       worker-entry.js (the worker's copy), page-entry.js
-  shared/              constants, shared state, logging, scope (window/self)
-  media/               MPEG-TS (find, extract, splice audio), ADTS <-> TS,
-                       compression (deflate, AAC re-encoding with WebCodecs,
-                       or WebAssembly where it can't: aac-wasm.js)
-  storage/             the hook's side of saved audio and the deleted-files
-                       cache (asks src/store/)
-src/store/             The storage worker: a worker each Twitch page starts
+.github/workflows/     CI: build, lint and test on every push and pull request
+src/background/        The extension's background (built as background.js):
+                       auto-save timer, finds recent VODs, picks a Twitch tab
+src/bridge/            Content script (bridge.js): passes settings, menu and
+                       auto-save requests to the page
+src/hook/              hook.js, which runs in Twitch's page and, copied, in
+                       the player's worker: hook-core.js (both),
+                       hook-worker.js (the worker's copy), hook-page.js
+  base/                shared state, logging, scope (window/self), constants
+  player/              playlist and segment requests, worker messages, SSAI
+  recovery/            checking muted parts, saving them, what the UI is told
+  saved-audio/         the hook's side of saved audio and the deleted-files
+                       cache (asks src/store-worker/)
+  page-only/           never in the worker: backups, auto-save, getting the
+                       hook into the player's worker, the page's side of
+                       bridge.js
+src/store-worker/      The storage worker: a worker each Twitch page starts
                        (on twitch.tv's origin) that owns the IndexedDB: saved
                        audio, deleted files, backups, compression to AAC
-  recovery/            checking muted parts, what the UI is told, saving
-  player/              playlist and segment requests, channel messages
-  page/                page only, never in the worker: backups, auto-save,
-                       getting the hook into the player's worker, the page's
-                       side of bridge.js
-  ui/                  src/ui.js (entry.js): counter, panel, seek bar colors,
-                       hover details, backup page
-src/extension/         bridge.js: passes settings, popup and auto-save requests
-                       to the page; background.js: auto-save timer, finds recent
-                       VODs, picks a Twitch tab
-src/common/            Shared by every part: settings defaults, Twitch API,
-                       DOM helpers, log style
-popup/                 Settings, saved-audio manager, first-run page, shared
-                       channel input helper
-icons/                 Extension icons (16, 32, 48, 128 px)
+                       (aac/: WebCodecs, or WebAssembly where it can't)
+src/ui/                ui.js: counter, panel, seek bar colors, hover details;
+                       full-pages/: the Back up and work pages
+src/pages/             The extension's own pages: menu/ (the toolbar menu),
+                       welcome/ (first run), page-parts/ (used by both)
+src/common/            Used by every part: settings defaults, Twitch API,
+                       messages, DOM helpers, log style, saved-audio format
+src/media/             MPEG-TS (find, extract, splice audio), fragmented MP4,
+                       ADTS, deflate
+assets/icons/          Extension icons (16, 32, 48, 128 px)
+assets/art/            Logo sources (SVG), 512 px logo, store images and
+                       screenshots; original-*: alternative logo without
+                       Twitch's shape
 licenses/              Built in: licenses of the WebAssembly AAC encoder
                        (tools/build.mjs ships its worker build unchanged, from
-                       node_modules, as src/aac-encoder.js)
-art/                   Logo sources (SVG), 512 px logo, store images (1280x800,
-                       440x280); original-*: alternative logo without Twitch's shape
+                       node_modules, as aac-encoder.js)
 ```

@@ -1,8 +1,8 @@
-// Shared by popup/popup.js and popup/welcome.js: parses one or more Twitch
+// Shared by src/pages/menu/menu.js and src/pages/welcome/welcome.js: parses one or more Twitch
 // channel inputs ("name", "@name", twitch.tv links, or comma/newline lists),
 // and checks them in one batched GQL request.
-import { gql, isTwitchLogin } from '../src/common/twitch-names.js';
-import { VU_AUTO_CHECK_NOW } from '../src/common/messages.js';
+import { gql, isTwitchLogin } from '../../common/twitch-names.js';
+import { VU_AUTO_CHECK_NOW } from '../../common/messages.js';
 
 // twitch.tv pages whose address starts with a word that isn't a channel
 // (a pasted VOD link, twitch.tv/videos/123, names no channel).

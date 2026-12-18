@@ -3,7 +3,7 @@
 // The AAC encoder for browsers whose WebCodecs has none (Firefox; Chrome on
 // Linux): FFmpeg's AAC encoder built to WebAssembly, from
 // @mediabunny/aac-encoder (MPL-2.0; FFmpeg: LGPL-2.1). Its worker build is
-// shipped unchanged as src/aac-encoder.js (build.mjs), a web-accessible file
+// shipped unchanged as aac-encoder.js (tools/build.mjs), a web-accessible file
 // of the extension: bridge.js tells the page its address with the settings,
 // the page tells this worker (setAacEncoder). It's fetched only the first
 // time something is compressed without WebCodecs, and runs in a worker of
@@ -35,7 +35,7 @@ let makeWorker = async (url) => {
 // Only the extension's own file (any page script on twitch.tv can reach the
 // storage worker's functions).
 export function setAacEncoder(url) {
-  if (typeof url === 'string' && /^(moz|chrome)-extension:\/\/[^/]+\/src\/aac-encoder\.js$/.test(url)) encoderUrl = url;
+  if (typeof url === 'string' && /^(moz|chrome)-extension:\/\/[^/]+\/aac-encoder\.js$/.test(url)) encoderUrl = url;
   return !!encoderUrl;
 }
 

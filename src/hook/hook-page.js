@@ -1,4 +1,4 @@
-// Bundle entry: dist/*/src/hook.js. Runs in the page's own JavaScript world
+// Bundle entry: dist/*/hook.js. Runs in the page's own JavaScript world
 // (MAIN) at document_start.
 //
 // How it works:

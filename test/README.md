@@ -5,7 +5,7 @@
 No browser, no network, about a second; Node 22 or later. They cover the code
 that needs no Twitch: MPEG-TS and ADTS parsing and splicing, saved audio
 accounting, backup files, what the UI is told, the background's auto-save
-logic, and the built `src/hook.js` run in a fake page and player worker.
+logic, and the built `hook.js` run in a fake page and player worker.
 
 ```bash
 npm test      # from the repository root
@@ -29,14 +29,14 @@ node run.cjs --quick              # main tests (about 4 min)
 node run.cjs                      # everything, Chromium + Firefox (about 15 min)
 node run.cjs two-tabs backup      # only some tests
 node run.cjs --no-firefox         # Chromium only
-node store-screenshots.cjs [VOD id]  # retakes art/screenshot-1…5.png (build first; --menu: only the menu ones)
+node store-screenshots.cjs [VOD id]  # retakes assets/art/screenshots/screenshot-1…5.png (build first; --menu: only the menu ones)
 ```
 
 Known: `live-checking` fails (it also fails on 1.7).
 
 ## Before a release
 
-Run these first, then follow RELEASE.md:
+Run these first, then follow docs/RELEASE.md:
 
 1. `node twitch-check.cjs`: if a check fails, Twitch changed something the
    extension relies on: fix that first.

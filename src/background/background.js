@@ -48,7 +48,7 @@ api.runtime.onInstalled.addListener((details) => {
   schedule();
   // First install: explain what the extension can and can't do, before
   // anyone is disappointed by an old VOD that stays muted.
-  if (details && details.reason === 'install') api.tabs.create({ url: api.runtime.getURL('popup/welcome.html') }).catch(() => {});
+  if (details && details.reason === 'install') api.tabs.create({ url: api.runtime.getURL('pages/welcome/welcome.html') }).catch(() => {});
 });
 api.runtime.onStartup.addListener(schedule);
 api.alarms.onAlarm.addListener((alarm) => {

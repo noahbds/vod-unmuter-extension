@@ -1,4 +1,4 @@
-// Bundle entry: dist/*/src/ui.js. Runs in the page's MAIN world. Adds the
+// Bundle entry: dist/*/ui.js. Runs in the page's MAIN world. Adds the
 // unmute counter next to the player's settings button, recolors the seek bar
 // (green = audio restored, red = still muted), shows details when hovering a
 // part of the seek bar, lets you click a part in the panel to jump to it, and

@@ -34,8 +34,8 @@ test('only the extension\'s own encoder file is accepted', () => {
   assert.equal(setAacEncoder('https://evil.example/src/aac-encoder.js'), false);
   assert.equal(setAacEncoder('moz-extension://abc/src/other.js'), false);
   assert.equal(wasmAvailable(), false);
-  assert.equal(setAacEncoder('moz-extension://0f3c-uuid/src/aac-encoder.js'), true);
-  assert.equal(setAacEncoder('chrome-extension://abcdefgh/src/aac-encoder.js'), true);
+  assert.equal(setAacEncoder('moz-extension://0f3c-uuid/aac-encoder.js'), true);
+  assert.equal(setAacEncoder('chrome-extension://abcdefgh/aac-encoder.js'), true);
   assert.equal(wasmAvailable(), true);
 });
 

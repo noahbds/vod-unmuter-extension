@@ -1,5 +1,5 @@
 // Popup: what every section uses.
-import { VU_MENU } from '../src/common/messages.js';
+import { VU_MENU } from '../../common/messages.js';
 export const api = globalThis.browser || globalThis.chrome;
 export const $ = (id) => document.getElementById(id);
 // "just now", "5 min ago", "3 h ago", "2 days ago".

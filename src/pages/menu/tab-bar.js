@@ -1,5 +1,5 @@
 // Popup: the tab bar.
-import { $ } from './shared.js';
+import { $ } from '../page-parts/background-request.js';
 
 // The last tab is remembered (a per-viewer convenience: fine to lose).
 function showTab(name) {

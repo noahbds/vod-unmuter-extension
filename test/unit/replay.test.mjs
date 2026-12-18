@@ -48,7 +48,7 @@ async function fetchStub(input) {
   return res;
 }
 
-const { 'src/hook.js': code } = await buildBundles();
+const { 'hook.js': code } = await buildBundles();
 globalThis.__vuScope = { indexedDB: createFakeIndexedDB() };
 globalThis.IDBKeyRange = FakeKeyRange;
 const { serve } = await import('../../src/store-worker/port-server.js');
