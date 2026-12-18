@@ -1,6 +1,6 @@
 // Settings for Mozilla's web-ext tool (npm run lint / start:firefox /
 // start:chrome). It works on the built extension in dist/, so run
-// `node build.mjs` first (the npm scripts do). web-ext reloads the extension
+// `npm run build` first (the npm scripts do). web-ext reloads the extension
 // when dist/ changes: run `npm run build` again after editing src/.
 export default {
   sourceDir: 'dist/firefox',
