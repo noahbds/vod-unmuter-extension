@@ -13,7 +13,7 @@ const sessionStore = api.storage.session || api.storage.local;
 let lastReply = null;
 let deletedVodIds = new Set();
 
-/** - offline: skip */
+/** Asks Twitch which saved VODs it deleted (kept 15 minutes; offline: skipped). */
 async function checkDeletedVods(vods) {
   const ids = [...new Set((vods || []).map((v) => v.vodId).filter(Boolean).map(String))];
   if (!ids.length) return;
@@ -226,7 +226,7 @@ const change = (what, vodKeys, pinned) => (vodKeys.length ? askBackground(what, 
 const amount = (vods) => `${vods.length} VOD${vods.length === 1 ? '' : 's'}, ${mb(vods.reduce((n, v) => n + v.bytes, 0))}.`;
 const GONE_FOR_GOOD = 'If Twitch has already deleted the original sound, those VODs will be muted again.';
 
-/** - A fresher list from a Twitch tab that's already open (never opens one). */
+/** Shows the saved list: the copy kept, then a fresher list from a Twitch tab that's already open (never opens one). */
 export async function loadSavedList() {
   const copy = await readCopy();
   if (copy) render(copy);

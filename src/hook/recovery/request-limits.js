@@ -115,7 +115,7 @@ export function setGentle(on) {
  */
 export const isBusy = (status) => status === 429 || status === 503;
 let lastBusyLog = 0;
-/** - same pace as other retries unless Twitch asks for more */
+/** Waits before a retry: the same pace as other retries, unless Twitch asks for more. */
 export async function backOff(limiter, response, attempt) {
   const slower = limiter.slowDown();
   if (Date.now() - lastBusyLog > 10000) {

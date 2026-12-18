@@ -19,7 +19,7 @@ import { unlessStuck } from './codec-watchdog.js';
  */
 const delays = new Map();
 
-/** - already closed */
+/** Decodes AAC frames to PCM channels with WebCodecs (a decoder already closed is fine). */
 export async function decodeFrames(frames, info) {
   const out = Array.from({ length: info.channels }, () => []);
   let failed = null, heard = 0;

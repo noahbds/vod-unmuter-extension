@@ -73,7 +73,7 @@ export async function buildDiag() {
   return { text: lines.join('\n'), problems, notes };
 }
 
-/** - fall back */
+/** Copies `text`: the clipboard API, or else a hidden text field. True when it worked. */
 async function copyText(text) {
   try { await navigator.clipboard.writeText(text); return true; } catch (e) {}
   const ta = h('textarea', { style: 'position:fixed;opacity:0' });
