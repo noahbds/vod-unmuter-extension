@@ -85,7 +85,7 @@ tool, then:
 ```bash
 npm run start:firefox   # build, then open Firefox with the extension loaded
 npm run start:chrome    # same in Chrome
-npm run lint            # build, then Mozilla's add-on linter on dist/firefox
+npm run lint            # build, then Mozilla's add-on linter on dist/firefox, then ESLint
 npm test                # the unit tests (test/unit/): no browser, no network
 ```
 
@@ -627,7 +627,8 @@ tools/                 build.mjs: builds dist/ for Chrome and Firefox (folders
                        check-version.mjs (npm run check-version)
 test/                  Unit tests (npm test) and browser tests (test/README.md)
 manifest.json          Extension manifest (Manifest V3, Chrome + Firefox)
-package.json           npm scripts (build, test, lint, start:*)
+package.json           npm scripts (build, test, lint, format, start:*)
+eslint.config.mjs      ESLint (npm run lint:code); .prettierrc.json: Prettier
 web-ext-config.mjs     web-ext settings (lint, run)
 .github/workflows/     CI: build and lint on every push and pull request
 src/hook/              Bundle entries of src/hook.js, which runs in the page
