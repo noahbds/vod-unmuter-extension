@@ -1,17 +1,7 @@
-// Background: auto-save right after a stream ends.
-//
-// Twitch mutes a VOD's parts a few minutes after its stream ends (measured:
-// never while live, then muted 2–4 minutes after the end), and deletes the
-// originals of some muted parts from minutes to hours later. The 20-minute
-// auto-save run can come up to 20 minutes after the muting (hours, if the
-// computer was asleep). So while an auto-save channel is live, and for
-// WATCH_HOURS after its stream ends, Twitch's API is asked every
-// WATCH_EVERY_MINUTES how much of the VOD is muted (one small request for
-// all of them, no Twitch tab), and new muting starts an auto-save run at once.
-//
-// Kept in each VOD's record (background-state.js autoState.vods): `live`, `endedAt` and
-// `mutedSeconds` from the last look, and `watchAskedFor`, the muted seconds
-// a run was started for (so the same muting starts only one).
+// Background: auto-save right after a stream ends. While an auto-save channel
+// is live, and for WATCH_HOURS after, Twitch's API is asked every
+// WATCH_EVERY_MINUTES how much of the VOD is muted, and new muting starts an
+// auto-save run at once (WATCH_EVERY_MINUTES says why).
 import { autoSaveOn, DEFAULTS } from '../common/settings-defaults.js';
 import { minutes } from '../common/format.js';
 import { GQL_MAX_FIELDS, gqlJson } from '../common/twitch-names.js';
@@ -20,6 +10,17 @@ import { coveredSeconds, isLagging, mutedSecondsOf } from './channel-vods.js';
 
 /** The alarm of the 2-minute look. */
 export const WATCH_ALARM = 'vu-end-watch';
+/**
+ * How often the watched VODs are looked at. Twitch mutes a VOD's parts a few
+ * minutes after its stream ends (measured: never while live, then muted 2–4
+ * minutes after the end), and deletes the originals of some muted parts from
+ * minutes to hours later. The 20-minute auto-save run can come up to 20
+ * minutes after the muting (hours, if the computer was asleep). A look is one
+ * small request for all of them, with no Twitch tab. Kept in each VOD's record
+ * (background-state.js autoState.vods): `live`, `endedAt` and `mutedSeconds`
+ * from the last look, and `watchAskedFor`, the muted seconds a run was
+ * started for (so the same muting starts only one).
+ */
 export const WATCH_EVERY_MINUTES = 2;
 /** How long after a stream ends it is watched; the 20-minute runs go on after. */
 const WATCH_HOURS = 3;

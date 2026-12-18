@@ -1,9 +1,8 @@
 // Background: "Auto-save channels I follow". The list of followed channels is
 // read in a Twitch tab (it needs the viewer's Twitch login, which only the
-// page has: bridge.js → page-bridge.js → hook/page-only/auto-save-runner.js) and kept in
-// storage.local ("followedChannels": { logins, at, nextAt, error }),
-// refreshed every few hours. Auto-save then treats those channels like the
-// ones added by hand.
+// page has: bridge.js → page-bridge.js → hook/page-only/follows-reader.js),
+// kept in storage.local ("followedChannels": { logins, at, nextAt, error })
+// and refreshed every few hours. Auto-save treats them like the hand-added.
 import { api, log } from './background-state.js';
 import { sendToTab, sendTo, TWITCH_TABS } from './work-tab.js';
 import { ACTION_FOLLOWS, VU_STORAGE } from '../common/messages.js';

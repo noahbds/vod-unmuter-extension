@@ -1,11 +1,6 @@
 // Background: the VODs auto-save leaves alone, because you don't need their
-// sound (any more):
-//  - you deleted what was saved (in the menu, or on the VOD's page). Kept in
-//    autoState.deleted: vodId -> when. "Save it again" on its page undoes it.
-//  - you watched it whole (common/watched-ranges.js). What was played is kept in
-//    storage.local "watchedVods": vodId -> { at, played: [[from, to], …] }.
-// (Saves removed by the storage limit or the "delete after" setting are not
-// in here: those VODs just stay done.)
+// sound (any more): you deleted what was saved, or you watched it whole
+// (leaveAlone).
 import { api, log, updateState } from './background-state.js';
 import { addPlayed, watchedWhole } from '../common/watched-ranges.js';
 
@@ -70,6 +65,14 @@ export const watchedVods = async () => (await api.storage.local.get({ watchedVod
 /**
  * Why to leave this VOD alone: '' | 'deleted' | 'watched'. Not while it's
  * live: what was watched isn't the whole of it yet.
+ * - deleted: you deleted what was saved (in the menu, or on the VOD's page).
+ *   Kept in autoState.deleted: vodId -> when. "Save it again" on its page
+ *   undoes it.
+ * - watched: you watched it whole (common/watched-ranges.js). What was played
+ *   is kept in storage.local "watchedVods": vodId -> { at, played: [[from,
+ *   to], …] }.
+ * (Saves removed by the storage limit or the "delete after" setting are not
+ * in here: those VODs just stay done.)
  */
 export function leaveAlone(id, { deleted, watched, live, length }) {
   if (deleted && deleted[id]) return 'deleted';
