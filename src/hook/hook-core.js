@@ -28,6 +28,7 @@ import './recovery/check-order.js';
 import './recovery/part-packing.js';
 import './recovery/save-parts.js';
 import './recovery/compress-requests.js';
+import './player/ssai-unwrap.js';
 import './player/playlists.js';
 import './player/worker-messages.js';
 import './player/segments.js';
