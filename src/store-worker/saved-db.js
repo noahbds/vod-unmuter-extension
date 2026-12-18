@@ -1,42 +1,51 @@
-// Storage worker: saved audio. Every function here is called by the hook
-// through the worker's port (see store-requests.js), so arguments and results are plain
-// data: no callbacks, no job objects. Layout: see database.js.
-//
-// A VOD's `segments` and `bytes` are added up from `parts` when read, never
-// stored: no write has to keep counters right.
+// Storage worker: saved audio. Called by the hook through the worker's port
+// (store-requests.js), so arguments and results are plain data. Layout: see
+// database.js. A VOD's `segments` and `bytes` are added up from `parts` when
+// read, never stored: no write has to keep counters right.
 import { log } from './store-log.js';
 import { audioRange, idb } from './database.js';
 import { expireGone } from './deleted-db.js';
 import { partEntry, recBytes, vodInfo } from '../common/saved-format.js';
 
-// Total size of everything saved, cached for the storage limit (makeRoom).
+/** Total size of everything saved, cached for the storage limit (makeRoom). */
 let cachedTotalBytes = null;
+/** When cachedTotalBytes was counted. */
 let cachedTotalAt = 0;
+/** Forgets the cached total: it is counted again when next needed. */
 export function invalidateSavedTotal() { cachedTotalBytes = null; cachedTotalAt = 0; }
 
-// Every open Twitch tab has its own storage worker on the same database:
-// when this one changes what is saved, the others forget their cached total.
+/**
+ * Every open Twitch tab has its own storage worker on the same database:
+ * when this one changes what is saved, the others forget their cached total.
+ */
 const totalChannel = (() => { try { return new BroadcastChannel('vod-unmuter-saved-total'); } catch (e) { return null; } })();
 if (totalChannel) {
   totalChannel.onmessage = () => invalidateSavedTotal();
-  if (typeof totalChannel.unref === 'function') totalChannel.unref(); // Node: don't keep the process alive
+  // Node: don't keep the process alive
+  if (typeof totalChannel.unref === 'function') totalChannel.unref();
 }
+/** Tells the other tabs' storage workers that what is saved changed. */
 export function savedChanged() {
-  try { if (totalChannel) totalChannel.postMessage(1); } catch (e) { /* ignore */ }
+  try { if (totalChannel) totalChannel.postMessage(1); } catch (e) {}
 }
 
+/** Whether an error is the browser's storage being full. */
 const isQuota = (e) => !!e && e.name === 'QuotaExceededError';
+/** The VOD of a part's key ("vod|num"). */
 const vodOf = (key) => String(key).slice(0, String(key).lastIndexOf('|'));
+/** The bytes of these parts, added up. */
 const sum = (parts) => parts.reduce((n, p) => n + ((p && p.bytes) || 0), 0);
 
-// A new VOD's record, from what is known about it (`m`: a backup record,
-// or nothing).
+/**
+ * A new VOD's record, from what is known about it (`m`: a backup record,
+ * or nothing).
+ */
 function newVod(vod, m = {}) {
   const info = vodInfo(vod);
   return mergeInfo({ vod, channel: m.channel || info.channel, streamedAt: m.streamedAt || info.streamedAt, savedAt: Date.now() }, m);
 }
 
-// What a VOD's record keeps from another copy of it (a backup).
+/** What a VOD's record keeps from another copy of it (a backup). */
 function mergeInfo(info, m) {
   if (m.vodId && !info.vodId) info.vodId = m.vodId;
   if (m.title && !info.title) info.title = m.title;
@@ -46,6 +55,7 @@ function mergeInfo(info, m) {
   return info;
 }
 
+/** The segment numbers saved for a VOD (empty if storage can't be read). */
 export async function loadSavedNums(vod) {
   try {
     const keys = await idb('parts', 'readonly', (parts, out) => {
@@ -56,6 +66,7 @@ export async function loadSavedNums(vod) {
   } catch (e) { return new Set(); }
 }
 
+/** A saved part's record, or null. */
 export async function loadRecord(vod, num) {
   try {
     return await idb('audio', 'readonly', (audio, out) => {
@@ -65,13 +76,15 @@ export async function loadRecord(vod, num) {
   } catch (e) { return null; }
 }
 
-// Adds a segment (or replaces it, for compression). Returns the VOD's
-// record with its totals, undefined when it was already saved (and not
-// `replace`), or { quotaExceeded } when storage is full. `notify` false:
-// the caller tells the other tabs once it's done with a batch (savedChanged).
-// `totals`: false to leave out the VOD's segments and bytes (they read every
-// part entry of the VOD: compression, which writes each part in turn, asks
-// vodTotals once at the end instead).
+/**
+ * Adds a segment (or replaces it, for compression). Returns the VOD's
+ * record with its totals, undefined when it was already saved (and not
+ * `replace`), or { quotaExceeded } when storage is full. `notify` false:
+ * the caller tells the other tabs once it's done with a batch (savedChanged).
+ * `totals`: false to leave out the VOD's segments and bytes (they read every
+ * part entry of the VOD: compression, which writes each part in turn, asks
+ * vodTotals once at the end instead).
+ */
 export async function putRecord(vod, num, rec, replace, notify = true, totals = true) {
   const bytes = recBytes(rec);
   const key = vod + '|' + num;
@@ -104,8 +117,10 @@ export async function putRecord(vod, num, rec, replace, notify = true, totals = 
   }
 }
 
-// A VOD's record with its segments and bytes, as putRecord gives it; null
-// when it has none.
+/**
+ * A VOD's record with its segments and bytes, as putRecord gives it; null
+ * when it has none.
+ */
 export function vodTotals(vod) {
   return idb(['parts', 'vods'], 'readonly', (parts, vods, out) => {
     const v = vods.get(vod);
@@ -117,8 +132,10 @@ export function vodTotals(vod) {
   }).catch(() => null);
 }
 
-// Removes saved copies. The VOD's record stays, even with no part left: it
-// remembers the position ("Parts ahead of me").
+/**
+ * Removes saved copies. The VOD's record stays, even with no part left: it
+ * remembers the position ("Parts ahead of me").
+ */
 export async function deleteSavedSegments(vod, nums) {
   if (!nums || !nums.length) return;
   try {
@@ -140,6 +157,7 @@ export async function deleteSavedSegments(vod, nums) {
   } catch (e) { log('warn', `could not remove saved copies (${nums.length} part(s)) of VOD ${vod}`, e); }
 }
 
+/** - After the write: another tab re-counting now sees the deletion. */
 export async function deleteSavedVods(vodList) {
   if (!vodList || !vodList.length) return;
   invalidateSavedTotal();
@@ -150,13 +168,14 @@ export async function deleteSavedVods(vodList) {
       vods.delete(vod);
     }
   });
-  // After the write: another tab re-counting now sees the deletion.
   invalidateSavedTotal();
   savedChanged();
 }
 
-// Changes fields of a saved VOD's record (not its audio). Returns false
-// when the VOD has no record, { quotaExceeded } when storage is full.
+/**
+ * Changes fields of a saved VOD's record (not its audio). Returns false
+ * when the VOD has no record, { quotaExceeded } when storage is full.
+ */
 export async function updateVodInfo(vod, fields) {
   try {
     return await idb('vods', 'readwrite', (vods, out) => {
@@ -174,16 +193,19 @@ export async function updateVodInfo(vod, fields) {
   }
 }
 
-// Saved VODs, each with `segments` and `bytes` added up from its parts.
-// (Records with no part, which only remember a position, are left out
-// unless `all`.)
+/**
+ * Saved VODs, each with `segments` and `bytes` added up from its parts.
+ * (Records with no part, which only remember a position, are left out
+ * unless `all`.) Parts with no VOD record (shouldn't happen) are listed,
+ * so they can be deleted.
+ */
 export async function listSaved(all) {
   const list = (await idb(['vods', 'parts'], 'readonly', (vods, parts, out) => {
     const v = vods.getAll();
     const k = parts.getAllKeys();
     const p = parts.getAll();
     p.onsuccess = () => {
-      const totals = new Map(); // vod -> { segments, bytes }
+      const totals = new Map();
       k.result.forEach((key, i) => {
         const vod = vodOf(key);
         const t = totals.get(vod) || { segments: 0, bytes: 0 };
@@ -192,7 +214,6 @@ export async function listSaved(all) {
         totals.set(vod, t);
       });
       const known = new Set(v.result.map((x) => x.vod));
-      // Parts with no VOD record (shouldn't happen): listed, so they can be deleted.
       const orphans = [...totals.keys()].filter((vod) => !known.has(vod)).map((vod) => Object.assign(vodInfo(vod), { vod, savedAt: 0 }));
       out.value = v.result.concat(orphans).map((x) => Object.assign(x, totals.get(x.vod) || { segments: 0, bytes: 0 }));
     };
@@ -200,17 +221,20 @@ export async function listSaved(all) {
   return all ? list : list.filter((v) => v.segments > 0);
 }
 
+/** - 0 = keep forever */
 export async function expireSaved(keepDays) {
   expireGone();
-  if (!keepDays) return; // 0 = keep forever
+  if (!keepDays) return;
   const limit = Date.now() - keepDays * 864e5;
   const expired = (await listSaved(true)).filter((v) => v.savedAt < limit && !v.pinned).map((v) => v.vod);
   if (expired.length) await deleteSavedVods(expired);
 }
 
-// Storage limit (`maxMB`, 0 = none): deletes the oldest other unpinned saves
-// until `incoming` more bytes of `vod` fit. Returns { ok, deleted }: `ok` is
-// false when this VOD alone doesn't fit; `deleted` lists the VODs removed.
+/**
+ * Storage limit (`maxMB`, 0 = none): deletes the oldest other unpinned saves
+ * until `incoming` more bytes of `vod` fit. Returns { ok, deleted }: `ok` is
+ * false when this VOD alone doesn't fit; `deleted` lists the VODs removed.
+ */
 export async function makeRoom(vod, incoming, maxMB) {
   const deleted = [];
   if (!maxMB) return { ok: true, deleted };
@@ -230,11 +254,13 @@ export async function makeRoom(vod, incoming, maxMB) {
   return { ok: total <= limit, deleted };
 }
 
-// Saves one part within the storage limit (`maxMB`, 0 = none): makes room,
-// then writes, as one step. Several Twitch tabs can save at once, each with
-// its own worker: a lock shared by all of them (Web Locks) makes them take
-// turns, so together they can't go past the limit. Returns { record }
-// (putRecord's answer) or { limitReached }, plus `deleted` (see makeRoom).
+/**
+ * Saves one part within the storage limit (`maxMB`, 0 = none): makes room,
+ * then writes, as one step. Several Twitch tabs can save at once, each with
+ * its own worker: a lock shared by all of them (Web Locks) makes them take
+ * turns, so together they can't go past the limit. Returns { record }
+ * (putRecord's answer) or { limitReached }, plus `deleted` (see makeRoom).
+ */
 export function saveRecord(vod, num, rec, maxMB) {
   const run = async () => {
     const room = await makeRoom(vod, recBytes(rec), maxMB);
@@ -245,10 +271,12 @@ export function saveRecord(vod, num, rec, maxMB) {
   return locks ? locks.request('vod-unmuter-save', run) : run();
 }
 
-// Adds records (from a backup file) to what is saved: keys already saved
-// here are kept as they are. `vodMeta` (vod -> its backup record) fills in
-// what a new VOD record lacks. Returns { added, skipped, bytes, vods (the
-// VODs touched) }, or { quotaExceeded } when storage is full.
+/**
+ * Adds records (from a backup file) to what is saved: keys already saved
+ * here are kept as they are. `vodMeta` (vod -> its backup record) fills in
+ * what a new VOD record lacks. Returns { added, skipped, bytes, vods (the
+ * VODs touched) }, or { quotaExceeded } when storage is full.
+ */
 export async function addRecords(batch, vodMeta) {
   const meta = vodMeta instanceof Map ? vodMeta : new Map(Object.entries(vodMeta || {}));
   const out = { added: 0, skipped: 0, bytes: 0, vods: [] };

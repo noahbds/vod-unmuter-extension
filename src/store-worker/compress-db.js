@@ -1,15 +1,7 @@
 // Storage worker: making saved audio smaller ("High" / "Small" saved quality),
 // right next to the database. It used to run in Twitch's player worker,
-// competing with the video player; here it has a worker of its own.
-// No network: the end of the part before a muted stretch, needed for a
-// seamless join, was saved with its first part (`lead`, see
-// hook/recovery/save-parts.js).
-//
-// Each part is re-encoded with the end of the part before it in front and
-// the start of the part after it behind, then cut exactly at its own start
-// and end (see store-worker/aac/aac-encode.js reencode). Around a muted stretch, the
-// parts before and after aren't saved: their frames were saved with it
-// (`lead` with its first part, `trail` with its last: hook/recovery/save-parts.js).
+// competing with the video player; here it has a worker of its own. No
+// network: what a join needs was saved with the parts (compressOne).
 import { log } from './store-log.js';
 import { audioRange, idb, withCompressLock } from './database.js';
 import { listSaved, loadRecord, putRecord, savedChanged, vodTotals } from './saved-db.js';
@@ -20,20 +12,22 @@ import { MAX_ENCODERS } from './aac/aac-wasm.js';
 import { inflate } from '../media/deflate.js';
 import { partEntry, recBytes } from '../common/saved-format.js';
 
-// Parts in a row whose encoder or decoder stopped answering (store-worker/aac/codec-watchdog.js)
-// before giving up until the next time: it isn't the parts.
+/**
+ * Parts in a row whose encoder or decoder stopped answering (store-worker/aac/codec-watchdog.js)
+ * before giving up until the next time: it isn't the parts.
+ */
 const STUCK_IN_A_ROW = 3;
 const LEAD_FRAMES = 8;
-// Of the next saved part, encoded after each part (see reencode's nextHead).
+/** Of the next saved part, encoded after each part (see reencode's nextHead). */
 const NEXT_FRAMES = 3;
 
-// The ADTS frames of an "adts" or "aac" record ([] for anything else).
+/** The ADTS frames of an "adts" or "aac" record ([] for anything else). */
 async function framesOf(rec) {
   if (!rec || (rec.fmt !== 'adts' && rec.fmt !== 'aac')) return [];
   return splitAdts(rec.fmt === 'adts' && rec.packed ? await inflate(rec.data) : rec.data);
 }
 
-// A VOD's parts: num -> its `parts` entry (database.js), in order.
+/** A VOD's parts: num -> its `parts` entry (database.js), in order. */
 async function savedParts(vod) {
   const got = (await idb('parts', 'readonly', (parts, out) => {
     const k = parts.getAllKeys(audioRange(vod));
@@ -43,8 +37,10 @@ async function savedParts(vod) {
   return new Map(got.sort((x, y) => x[0] - y[0]));
 }
 
-// Adds what was learned about some parts (num -> fields) to their entries,
-// unless the part was replaced meanwhile (another size).
+/**
+ * Adds what was learned about some parts (num -> fields) to their entries,
+ * unless the part was replaced meanwhile (another size).
+ */
 async function noteParts(vod, notes, read) {
   if (!notes.size) return;
   await idb('parts', 'readwrite', (parts) => {
@@ -56,26 +52,33 @@ async function noteParts(vod, notes, read) {
   }).catch((e) => log('info', `could not note how the parts of VOD ${vod} are stored (read again next time)`, e));
 }
 
+/** A part already AAC at this bitrate or lower. */
 const isDone = (p, kbps) => p.fmt === 'aac' && (!p.kbps || p.kbps <= kbps);
+/** A part that didn't get smaller at this bitrate or a higher one. */
 const wontShrink = (p, kbps) => p.notBelow > 0 && kbps >= p.notBelow;
-// A part whose encoding stopped answering, at this bitrate, on HUNG_TRIES
-// separate passes: left lossless from then on. (Seen 2026-12-16: one part,
-// its sound clean, stuck the encoder on every pass, 4 passes in 15 min,
-// each costing about 70 s and two encoder restarts.) Noted in its entry as
-// `hung` (passes) and `hungKbps`; a new bitrate tries it again.
+/**
+ * A part whose encoding stopped answering, at this bitrate, on HUNG_TRIES
+ * separate passes: left lossless from then on. (Seen 2026-12-16: one part,
+ * its sound clean, stuck the encoder on every pass, 4 passes in 15 min,
+ * each costing about 70 s and two encoder restarts.) Noted in its entry as
+ * `hung` (passes) and `hungKbps`; a new bitrate tries it again.
+ */
 const HUNG_TRIES = 2;
+/** A part left lossless at this bitrate (HUNG_TRIES). */
 const isHung = (p, kbps) => p.hung >= HUNG_TRIES && p.hungKbps === kbps;
 
-// One VOD's saved parts, to AAC at `kbps` (0 = "Original", or no AAC
-// encoder: nothing to do). Parts already AAC at this bitrate or lower, and
-// those that didn't get smaller at it, are left alone, without reading
-// their sound. `lanes`: muted stretches compressed at once, each with an
-// encoder of its own (only for the WebAssembly encoder: aac-wasm.js).
-// Returns { changed, freed, count, info (the VOD's record after),
-// quotaExceeded?, stuck? (gave up before the end) }.
-// One Twitch tab at a time compresses (Web Locks, shared by every tab's
-// storage worker): two would decode and encode at once for nothing. The
-// other tabs hear about the new sizes once, at the end.
+/**
+ * One VOD's saved parts, to AAC at `kbps` (0 = "Original", or no AAC
+ * encoder: nothing to do). Parts already AAC at this bitrate or lower, and
+ * those that didn't get smaller at it, are left alone, without reading
+ * their sound. `lanes`: muted stretches compressed at once, each with an
+ * encoder of its own (only for the WebAssembly encoder: aac-wasm.js).
+ * Returns { changed, freed, count, info (the VOD's record after),
+ * quotaExceeded?, stuck? (gave up before the end) }.
+ * One Twitch tab at a time compresses (Web Locks, shared by every tab's
+ * storage worker): two would decode and encode at once for nothing. The
+ * other tabs hear about the new sizes once, at the end.
+ */
 export function compressVod(vod, kbps, lanes, onProgress) {
   return withCompressLock(async () => {
     const r = await compressOne(vod, kbps, lanes, onProgress);
@@ -84,6 +87,17 @@ export function compressVod(vod, kbps, lanes, onProgress) {
   });
 }
 
+/**
+ * compressVod, once it's this tab's turn. Each part is re-encoded with the
+ * end of the part before it in front and the start of the part after it
+ * behind, then cut exactly at its own start and end (aac/aac-encode.js
+ * reencode). Around a muted stretch, the parts before and after aren't
+ * saved: their frames were saved with it (`lead` with its first part,
+ * `trail` with its last: hook/recovery/save-parts.js). So the parts are
+ * looked at as stretches: parts of different stretches don't need each
+ * other's sound. Two encoders at once only help where encoding is the slow,
+ * WebAssembly one.
+ */
 async function compressOne(vod, kbps, lanes, onProgress) {
   const count = { aac: 0, already: 0, kept: 0, failed: 0, hung: 0 };
   let freed = 0, info = null, done = 0, full = false, stuckNow = 0, gaveUp = false;
@@ -94,8 +108,6 @@ async function compressOne(vod, kbps, lanes, onProgress) {
     done++;
     if (onProgress && (done % 5 === 0 || done === parts.size)) onProgress(done, parts.size);
   };
-  // The parts to look at, as stretches: parts of different stretches don't
-  // need each other's sound.
   const stretches = [];
   let last = null;
   for (const [num, p] of parts) {
@@ -105,9 +117,14 @@ async function compressOne(vod, kbps, lanes, onProgress) {
   }
   const todo = stretches.filter((x) => x.length);
 
+  /**
+   * Compresses one stretch, in order. `ahead` ({ num, rec }) is the next
+   * part, already read for its start. A part saved before 2.2.0 (no `fmt`)
+   * gets its entry noted.
+   */
   async function compressStretch(nums) {
     let prev = { num: null, frames: null };
-    let ahead = null; // { num, rec }: the next part, already read for its start
+    let ahead = null;
     for (const num of nums) {
       if (full || gaveUp) return;
       tick();
@@ -115,7 +132,7 @@ async function compressOne(vod, kbps, lanes, onProgress) {
       ahead = null;
       if (!rec) continue;
       const entry = partEntry(rec);
-      if (!parts.get(num).fmt) notes.set(num, entry); // saved before 2.2.0
+      if (!parts.get(num).fmt) notes.set(num, entry);
       if (isDone(entry, kbps)) { count.already++; prev = { num: null, frames: null }; continue; }
       let next = null;
       const frames = await framesOf(rec);
@@ -168,7 +185,6 @@ async function compressOne(vod, kbps, lanes, onProgress) {
       }
     }
   }
-  // Two encoders only help where encoding is the slow, WebAssembly one.
   const atOnce = lanes > 1 && todo.length > 1 && !(await pickAacConfig(48000, 2, kbps)) ? Math.min(lanes, MAX_ENCODERS) : 1;
   const lane = async () => { while (todo.length && !full && !gaveUp) await compressStretch(todo.shift()); };
   await Promise.all(Array.from({ length: atOnce }, lane));
@@ -177,8 +193,10 @@ async function compressOne(vod, kbps, lanes, onProgress) {
   return Object.assign({ changed: count.aac, freed, count, info }, full ? { quotaExceeded: true } : {}, gaveUp ? { stuck: true } : {});
 }
 
-// Several saved VODs (all when `vodKeys` is null): the backup page and the
-// popup's "Saved quality" change. Progress counts parts over all of them.
+/**
+ * Several saved VODs (all when `vodKeys` is null): the backup page and the
+ * popup's "Saved quality" change. Progress counts parts over all of them.
+ */
 export async function compressVods(vodKeys, kbps, lanes, onProgress) {
   const vods = (await listSaved()).filter((v) => !vodKeys || vodKeys.includes(v.vod));
   const total = vods.reduce((n, v) => n + v.segments, 0);

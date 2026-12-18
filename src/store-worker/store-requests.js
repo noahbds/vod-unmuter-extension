@@ -7,7 +7,7 @@ import { openDb } from './database.js';
 import { compressVod, compressVods } from './compress-db.js';
 import { setAacEncoder } from './aac/aac-wasm.js';
 
-// Whether the database opens here (false e.g. in a private window).
+/** Whether the database opens here (false e.g. in a private window). */
 const available = async () => !!(await openDb());
 
 export const storeApi = {

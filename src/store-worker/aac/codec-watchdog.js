@@ -1,16 +1,21 @@
-// Used by the storage worker's encoders and decoders (aac-encode.js,
-// aac-wasm.js). A browser's decoder, or the WebAssembly encoder's worker, can
-// stop without a word (seen: Firefox, one part "encoding" for more than 15
-// minutes, with every Twitch tab's compression waiting behind it). Nothing
-// tells us, so silence for too long counts as an error. A part of 10 s of
-// sound takes about 0.1 s.
-//
-// Counted in short looks rather than by the clock: a computer that slept
-// for hours only missed one of them.
-export const limits = { lookMs: 5000, looks: 6 }; // 30 s of silence (tests: less)
+/**
+ * Used by the storage worker's encoders and decoders (aac-encode.js,
+ * aac-wasm.js). A browser's decoder, or the WebAssembly encoder's worker, can
+ * stop without a word (seen: Firefox, one part "encoding" for more than 15
+ * minutes, with every Twitch tab's compression waiting behind it). Nothing
+ * tells us, so silence for too long counts as an error. A part of 10 s of
+ * sound takes about 0.1 s.
+ *
+ * Counted in short looks rather than by the clock: a computer that slept
+ * for hours only missed one of them.
+ * 30 s of silence (tests: less)
+ */
+export const limits = { lookMs: 5000, looks: 6 };
 
-// `work`, or an error with `stuck: true` once `progress()` (anything that
-// changes as the work goes on) hasn't changed for that long.
+/**
+ * `work`, or an error with `stuck: true` once `progress()` (anything that
+ * changes as the work goes on) hasn't changed for that long.
+ */
 export function unlessStuck(work, what, progress = () => 0) {
   let timer = null;
   const silence = new Promise((_, reject) => {
