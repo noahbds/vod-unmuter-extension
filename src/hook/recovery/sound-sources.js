@@ -1,12 +1,13 @@
 // Hook module (page and player worker): see src/hook/hook-core.js.
 
-import { capSize, FALLBACK_DIRS, fileLabel, fmtTime, isMiss, jobName, MAX_PARALLEL, partName, prettyQuality, SAVE_PARALLEL, sleep, SUFFIXES } from '../base/constants.js';
+import { capSize, FALLBACK_DIRS, fileLabel, fmtTime, isMiss, jobName, MAX_PARALLEL, partName, prettyQuality, SAVE_PARALLEL, SUFFIXES } from '../base/constants.js';
 import { dirExts, handOff, known, mp4Dirs, mp4Inits, pending, renditions } from '../base/hook-state.js';
 import { readBody, timedFetch } from '../base/timed-fetch.js';
 import { log } from '../base/hook-log.js';
 import { markMissing } from '../saved-audio/deleted-files.js';
 import { jobOf } from './recovery-state.js';
 import { reasonOf } from './ui-updates.js';
+import { sleep } from '../../common/timing.js';
 
 // ------------------------------------------------------------ probing
 // Runs at most `max` tasks at once, in order. When Twitch says "too many

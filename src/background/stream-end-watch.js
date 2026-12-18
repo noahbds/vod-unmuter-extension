@@ -13,6 +13,7 @@
 // `mutedSeconds` from the last look, and `watchAskedFor`, the muted seconds
 // a run was started for (so the same muting starts only one).
 import { autoSaveOn, DEFAULTS } from '../common/settings-defaults.js';
+import { minutes } from '../common/format.js';
 import { GQL_MAX_FIELDS, gql as twitchGql } from '../common/twitch-names.js';
 import { api, log, updateState } from './background-state.js';
 import { coveredSeconds, isLagging, mutedSecondsOf } from './channel-vods.js';
@@ -33,7 +34,6 @@ const emit = (e) => { for (const fn of watchListeners) try { fn(e); } catch (err
 // (Not those auto-save leaves alone: leave-alone.js.)
 const watched = (rec, now) => !rec.skip && ((rec.live && !rec.done) || (rec.endedAt && now - rec.endedAt < WATCH_HOURS * 36e5));
 const name = (rec, id) => `${rec.channel || 'a channel'}'s VOD ${id}`;
-const minutes = (ms) => `${Math.max(0, Math.round(ms / 6e4))} min`;
 
 let ticking = null;
 // One look. `requestCheck()` starts an auto-save run (background.js check)

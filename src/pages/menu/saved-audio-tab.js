@@ -5,9 +5,10 @@
 // fresher one from an already open Twitch tab, if any. Viewing never opens a
 // tab; deleting, pinning and compressing do when none is open (shared.js ask).
 import { gql } from '../../common/twitch-names.js';
-import { h as el, mb } from '../../common/dom.js';
-import { $, ago, api, ask, BACKUP_URL } from '../page-parts/background-request.js';
+import { h as el } from '../../common/dom.js';
+import { $, api, ask, BACKUP_URL } from '../page-parts/background-request.js';
 import { confirmBox } from '../page-parts/confirm-box.js';
+import { mb, timeAgo } from '../../common/format.js';
 
 const sessionStore = api.storage.session || api.storage.local;
 let lastReply = null;
@@ -106,7 +107,7 @@ function render(reply) {
       ? el('small', { class: 'note' }, `Browser storage quota here is ${mb(quotaBytes)}.`) : null,
   ].filter(Boolean);
   storage.append(...storageNodes);
-  if (reply.cached && reply.at) storage.append(el('small', { class: 'note', title: 'The extension\'s copy of the list, from the last Twitch page it saw' }, `Updated ${ago(reply.at)}`));
+  if (reply.cached && reply.at) storage.append(el('small', { class: 'note', title: 'The extension\'s copy of the list, from the last Twitch page it saw' }, `Updated ${timeAgo(reply.at)}`));
 
   if (!allVods.length) {
     box.append(el('p', { class: 'muted' }, $('saveAudio').checked

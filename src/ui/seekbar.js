@@ -2,12 +2,13 @@
 // Seek bar recoloring, watched fill and hover details (auto-skipping still-muted
 // stretches: skip-muted.js).
 
-import { cleanVodTitle, clock, currentVodId, findPlayer, h, span, UI_CSS } from './ui-dom.js';
+import { cleanVodTitle, currentVodId, findPlayer, h, UI_CSS } from './ui-dom.js';
 import { dismissSkipToast, maybeSkipMuted } from './skip-muted.js';
 import { applyUiSettings, settings, ui, UNREACHABLE_AFTER_MS } from './ui-state.js';
 import { explainSource, reasonText, savedCopyLine } from './explanations.js';
 import { highlightCurrentRange, placeBadge, renderBadge, setPanelPinned } from './counter-panel.js';
 import { CHANNEL } from '../common/messages.js';
+import { clock, span } from '../common/format.js';
 
 function renderBars() {
   const state = ui.state;

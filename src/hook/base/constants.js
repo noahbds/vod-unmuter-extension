@@ -70,7 +70,6 @@ export const notAhead = (job, s) => isBehind(job, s) || (job.position !== undefi
 export const POSITION_WAIT_MS = 15000; // "ahead of me" waits this long for the player's position
 
 export const isMiss = (status) => status === 403 || status === 404 || status === 410;
-export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export const requestFor = (url, input) =>
   (typeof input === 'string' || input instanceof URL || !input) ? url : new Request(url, input);
 export const prettyQuality = (dir) => (dir === 'chunked' ? 'Source' : dir);

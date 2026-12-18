@@ -1,8 +1,9 @@
 // Popup: the Auto-save tab.
 import { h as el } from '../../common/dom.js';
-import { $, ago, api } from '../page-parts/background-request.js';
+import { $, api } from '../page-parts/background-request.js';
 import { bindChannelForm } from '../page-parts/channel-input.js';
 import { VU_AUTO_CHECK_NOW } from '../../common/messages.js';
+import { timeAgo } from '../../common/format.js';
 
 function channelStatus(autoState, login, ch) {
   const vods = Object.entries(autoState.vods || {})
@@ -12,7 +13,7 @@ function channelStatus(autoState, login, ch) {
   let status;
   if (ch.error) status = el('small', { class: 'status-bad' }, ch.error);
   else if (!ch.lastCheck) status = el('small', null, 'Not checked yet');
-  else if (!latest) status = el('small', null, `No recent VOD · checked ${ago(ch.lastCheck)}`);
+  else if (!latest) status = el('small', null, `No recent VOD · checked ${timeAgo(ch.lastCheck)}`);
   else if (latest.running) status = el('small', { class: 'status-run' }, `Saving ${latest.live ? 'the live stream' : 'the latest VOD'}…`);
   else if (latest.error && /subscriber-only/i.test(latest.error)) status = el('small', null, /loads its code from the web/.test(latest.error) ? 'Latest VOD is subscriber-only: this TwitchNoSub version can\'t be used (see Help)' : /TwitchNoSub is installed/.test(latest.error) ? 'Latest VOD is subscriber-only: TwitchNoSub could not open it' : 'Latest VOD is subscriber-only: needs a subscription (or TwitchNoSub) to save');
   else if (latest.error) status = el('small', { class: 'status-bad' }, latest.error);
@@ -21,8 +22,8 @@ function channelStatus(autoState, login, ch) {
       latest.muted ? `${latest.live ? 'Live' : 'Latest VOD'}: ${latest.saved}/${latest.restorable} saved` +
         (latest.muted > latest.restorable ? ` (${latest.muted - latest.restorable} already deleted by Twitch)` : '')
         : `${latest.live ? 'Live' : 'Latest VOD'}: nothing muted`,
-      ` · ${ago(latest.lastRun)}`);
-  } else status = el('small', null, `Waiting to save · checked ${ago(ch.lastCheck)}`);
+      ` · ${timeAgo(latest.lastRun)}`);
+  } else status = el('small', null, `Waiting to save · checked ${timeAgo(ch.lastCheck)}`);
   return status;
 }
 
@@ -41,7 +42,7 @@ function renderFollowed(on, followed, autoChannels, autoState) {
   if (!followed || !followed.at) text = 'Channels you follow: not read yet';
   else if (followed.error && !logins.length) text = `Channels you follow: ${followed.error}`;
   else text = `Channels you follow: ${logins.length}${followed.partial ? '+ (the 100 most recent: open a Twitch tab to read the rest)' : ''}` + (recent.length ? ` · ${recent.length} with a recent VOD` : '') +
-    (followed.error ? ` · last read failed: ${followed.error}` : ` · read ${ago(followed.at)}`);
+    (followed.error ? ` · last read failed: ${followed.error}` : ` · read ${timeAgo(followed.at)}`);
   $('followedSummary').textContent = text;
   $('followedSummary').classList.toggle('status-bad', !!followed && !!followed.error);
   const list = $('followedList');

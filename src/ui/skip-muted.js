@@ -2,10 +2,11 @@
 // "Skip parts that stay muted": jumps the player past parts whose sound
 // Twitch already deleted, with an Undo toast.
 
-import { clock, findPlayer, h } from './ui-dom.js';
+import { findPlayer, h } from './ui-dom.js';
 import { settings, ui } from './ui-state.js';
 import { seekToTime } from './counter-panel.js';
 import { skippedOver } from './watch-log.js';
+import { clock } from '../common/format.js';
 
 // Pure helper: finds a confirmed still-muted range ('no', not 'pending' or 'wait')
 // covering `currentTime` that hasn't just been auto-skipped. If an immediately

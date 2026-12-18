@@ -1,8 +1,8 @@
 // UI module (page MAIN world): see src/ui/ui.js. Pure formatting and DOM helpers.
 
-import { h, mb } from '../common/dom.js';
+import { h } from '../common/dom.js';
 
-export { h, mb };
+export { h };
 
 // The extension's own full pages: twitch.tv/robots.txt with `hash` (e.g.
 // "#vod-unmuter-work"), in the top window.
@@ -47,27 +47,6 @@ export function speakerIcon(on) {
     path('M16 9l5 6M21 9l-5 6', { fill: 'none', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round' });
   }
   return svg;
-}
-
-const pad = (n) => String(Math.floor(n)).padStart(2, '0');
-export function clock(s) {
-  s = Math.max(0, Math.round(s));
-  const hh = Math.floor(s / 3600), mm = Math.floor((s % 3600) / 60), ss = s % 60;
-  return hh ? `${hh}:${pad(mm)}:${pad(ss)}` : `${mm}:${pad(ss)}`;
-}
-export function span(s) {
-  s = Math.round(s);
-  if (s < 60) return `${s}s`;
-  if (s < 3600) return `${Math.floor(s / 60)}m ${pad(s % 60)}s`;
-  return `${Math.floor(s / 3600)}h ${pad((s % 3600) / 60)}m`;
-}
-export const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
-
-export function agoText(ms) {
-  const hours = ms / 36e5;
-  if (hours < 1) return 'less than an hour ago';
-  if (hours < 48) return `${Math.round(hours)} hours ago`;
-  return `${Math.round(hours / 24)} days ago`;
 }
 
 export const UI_CSS = `

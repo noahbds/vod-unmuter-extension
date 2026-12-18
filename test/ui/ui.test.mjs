@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { buildBundles } from '../../tools/build.mjs';
 import { uiSandboxCheck } from '../../tools/verify-bundles.mjs';
-import { agoText, cleanVodTitle, clock, currentVodId, plural, span } from '../../src/ui/ui-dom.js';
+import { cleanVodTitle, currentVodId } from '../../src/ui/ui-dom.js';
 import { applyUiSettings, ui } from '../../src/ui/ui-state.js';
 import { browserName } from '../../src/ui/diagnostics.js';
 import { checkingText, explainSource, mainReason, reasonText, savedCopyText, unreachableMessage, verdictLines } from '../../src/ui/explanations.js';
@@ -49,18 +49,7 @@ test('currentVodId and cleanVodTitle parse Twitch VOD URLs and page titles', () 
   assert.equal(cleanVodTitle(''), '');
 });
 
-test('clock, span, agoText, plural and browserName format times and user agents', () => {
-  assert.equal(clock(0), '0:00');
-  assert.equal(clock(125), '2:05');
-  assert.equal(clock(3661), '1:01:01');
-  assert.equal(span(45), '45s');
-  assert.equal(span(125), '2m 05s');
-  assert.equal(span(7500), '2h 05m');
-  assert.equal(agoText(10 * 60 * 1000), 'less than an hour ago');
-  assert.equal(agoText(5 * 36e5), '5 hours ago');
-  assert.equal(agoText(72 * 36e5), '3 days ago');
-  assert.equal(plural(1, 'part'), '1 part');
-  assert.equal(plural(3, 'part'), '3 parts');
+test('browserName names the browser and system from the user agent', () => {
   assert.equal(browserName('Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15) Gecko/20100101 Firefox/140.0'), 'Firefox 140 (macOS)');
   assert.equal(browserName('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/142.0.0.0 Edg/142.0.0.0'), 'Edge 142 (Windows)');
 });
