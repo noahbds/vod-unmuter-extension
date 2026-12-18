@@ -1,6 +1,6 @@
 // Dev page: the Failures tab: problems over time, each distinct error once,
 // and what the failed ones have in common (src/dev/analysis/failures.js).
-import { findings, RULES } from '../../../dev/analysis/findings.js';
+import { findings, RULES } from '../../../dev/analysis/findings/rules.js';
 import { ASKED, errorGroups, justBefore, outcomes, sharedTraits } from '../../../dev/analysis/failures.js';
 import { lanes } from '../kit/charts.js';
 import { later, markersOf } from '../kit/graphs.js';

@@ -13,7 +13,7 @@
 //   dev-story.js, dev-timeline.js, dev-coverage.js, dev-requests.js, dev-sound.js, dev-rules.js   those tabs
 //   dev-channel.js / dev-rundiff.js / dev-vod-more.js / dev-space.js   one channel, two runs, the rest of a VOD's page and of Storage
 //   dev-export.js / dev-import.js   everything as a ZIP, and back
-// What counts as a problem: src/dev/analysis/findings.js, the same on both.
+// What counts as a problem: src/dev/analysis/findings/rules.js, the same on both.
 import { $, api, askBackground as askMenu } from '../page-parts/background-request.js';
 import { askBackground, devAsk, fromParts, loadLive, readPage, setStats } from './data/data.js';
 import { allTraces } from './data/gather.js';
@@ -50,7 +50,9 @@ import { archiveOf } from '../../dev/analysis/archive.js';
 import { marksOf } from '../../dev/analysis/compare.js';
 import { vodPage, vodsTab } from './tabs/vods-tab.js';
 import { markSleep } from '../../dev/analysis/awake.js';
-import { findings, runsOf, sleepsOf, vodList } from '../../dev/analysis/findings.js';
+import { findings } from '../../dev/analysis/findings/rules.js';
+import { runsOf, sleepsOf } from '../../dev/analysis/findings/runs.js';
+import { vodList } from '../../dev/analysis/findings/vods.js';
 import { sliceOf } from '../../dev/analysis/slice.js';
 import { matcher } from '../../dev/analysis/signals.js';
 import { ACTION_DEVLOG_CLEAR } from '../../common/messages.js';

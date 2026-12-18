@@ -1,7 +1,7 @@
 // Dev page: the Compression tab. What it's doing now, down to the part and
 // the step, what waits for it, how it ended after each run, where it stood
 // still, the encoder's restarts, and every VOD compressed.
-import { COMPRESS, runsOf } from '../../../dev/analysis/findings.js';
+import { COMPRESS, runsOf } from '../../../dev/analysis/findings/runs.js';
 import { STALL_MS } from '../../../dev/analysis/stall.js';
 import { compressBadge, runFacts, runKey, squeezed } from './runs-tab.js';
 import { devAsk, runTool } from '../data/data.js';

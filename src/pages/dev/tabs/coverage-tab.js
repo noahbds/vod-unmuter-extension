@@ -1,7 +1,7 @@
 // Dev page: the Coverage tab: when the extension could work. A stream that
 // ends in a hole is checked late, and that is when sound is lost.
 import { calendar, coveredMs, stretchesOf, weekGrid } from '../../../dev/analysis/coverage.js';
-import { span } from '../../../dev/analysis/findings.js';
+import { span } from '../../../dev/analysis/findings/words.js';
 import { wakes } from '../../../dev/analysis/inspect.js';
 import { grid, later } from '../kit/graphs.js';
 import { card, el, fill, legend, muted, num, plural, table, when } from '../kit/dev-ui.js';

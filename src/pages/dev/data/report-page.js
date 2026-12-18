@@ -2,7 +2,10 @@
 // that opens in any browser, without the extension. No script, nothing
 // loaded from anywhere; every text in it is escaped. (Also used without a
 // browser: it only makes text.)
-import { channels, findings, KEEPS, RESULTS, span, totals, vodList } from '../../../dev/analysis/findings.js';
+import { channels, KEEPS } from '../../../dev/analysis/findings/channels.js';
+import { findings, totals } from '../../../dev/analysis/findings/rules.js';
+import { RESULTS, vodList } from '../../../dev/analysis/findings/vods.js';
+import { span } from '../../../dev/analysis/findings/words.js';
 import { CAUSES, groupProblems, lossCauses, madeOf, offTime } from '../../../dev/analysis/causes.js';
 import { archiveOf } from '../../../dev/analysis/archive.js';
 import { perDay } from '../../../dev/analysis/lifespan.js';

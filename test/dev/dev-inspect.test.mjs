@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { answerCurves, blocksOf, clockDrift, downloadsOf, partStory, wakes } from '../../src/dev/analysis/inspect.js';
 import { brokenRules, strangeIn } from '../../src/dev/analysis/never.js';
 import { alertsIn, foldAll } from '../../src/dev/analysis/aggregate.js';
-import { findings } from '../../src/dev/analysis/findings.js';
+import { findings } from '../../src/dev/analysis/findings/rules.js';
 import { anonymize } from '../../src/dev/analysis/anonymize.js';
 import { patternOf, unusual } from '../../src/dev/analysis/failures.js';
 

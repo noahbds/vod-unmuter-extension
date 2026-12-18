@@ -2,7 +2,8 @@
 // Why a VOD's sound is gone, which VODs no check ever reached, and which
 // problems have one cause.
 import { stretchesOf } from './coverage.js';
-import { plural, sleepsOf, span } from './findings.js';
+import { plural, span } from './findings/words.js';
+import { sleepsOf } from './findings/runs.js';
 import { addSleep, asleepMs } from './sleep.js';
 
 const MIN = 6e4, H = 36e5, DAY = 864e5;
@@ -57,7 +58,7 @@ export function lossCauses(records, off) {
 }
 
 // Ended VODs of the last week that no check ever reached, and why:
-// [{ v, why }]. `reasons`: a VOD's last decision (findings.js decisionLines).
+// [{ v, why }]. `reasons`: a VOD's last decision (findings/decisions.js decisionLines).
 export function missedVods(d, vods, now, reasonOf = () => '') {
   const on = d.autoState && d.autoState.channels ? new Set(Object.keys(d.autoState.channels).map((c) => c.toLowerCase())) : null;
   return vods.filter((v) => (v.endedAt || v.streamedAt) > now - 7 * DAY && ['unknown', 'unchecked'].includes(v.result) && !(v.rec && v.rec.live) && !v.checks.length).map((v) => {

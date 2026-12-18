@@ -1,8 +1,8 @@
 // Dev version. Pure: the race against Twitch. A stream ends, Twitch mutes
 // parts of it minutes later and deletes their originals minutes to weeks
 // after: how long each step took, and how long the sound was still there.
-// `d`: see findings.js.
-import { vodList } from './findings.js';
+// `d`: see findings/rules.js.
+import { vodList } from './findings/vods.js';
 
 const MIN = 6e4, H = 36e5;
 

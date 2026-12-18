@@ -1,7 +1,7 @@
 // Dev page: the Auto-save runs tab. Every run on one time axis, then a row
 // each; a click opens the run (dev-run.js). Saving and compressing are told
 // apart everywhere: only saving races against Twitch.
-import { COMPRESS, runsOf, sleepsOf } from '../../../dev/analysis/findings.js';
+import { COMPRESS, runsOf, sleepsOf } from '../../../dev/analysis/findings/runs.js';
 import { VU_AUTO_CHECK_NOW } from '../../../common/messages.js';
 import { asleepMs } from '../../../dev/analysis/sleep.js';
 import { askBackground } from '../data/data.js';

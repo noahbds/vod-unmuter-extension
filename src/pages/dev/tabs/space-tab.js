@@ -1,6 +1,6 @@
 // Dev page: the Storage tab's top: the room saved sound takes, over time and
 // in the days to come, and everything that was removed, with the reason.
-import { span } from '../../../dev/analysis/findings.js';
+import { span } from '../../../dev/analysis/findings/words.js';
 import { forecast, growthFromSaves } from '../../../dev/analysis/lifespan.js';
 import { lineChart, markersOf, timeAxis } from '../kit/graphs.js';
 import { badge, card, el, legend, link, muted, num, plural, size, table, when } from '../kit/dev-ui.js';

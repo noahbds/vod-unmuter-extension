@@ -1,6 +1,6 @@
 // Dev page: the Speed tab. Where the time goes, over the whole log, and how
 // the rates change per day and version (src/dev/analysis/perf.js).
-import { totals } from '../../../dev/analysis/findings.js';
+import { totals } from '../../../dev/analysis/findings/rules.js';
 import { requestsOf } from '../../../dev/analysis/aggregate.js';
 import { byDay, byVersion, daysOf, partStepsOf, RATES } from '../../../dev/analysis/perf.js';
 import { columns } from '../kit/charts.js';

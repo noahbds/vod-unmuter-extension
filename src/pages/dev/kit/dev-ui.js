@@ -1,6 +1,6 @@
 // Dev page: what every tab uses (dates, sizes, tables, bars, the long list).
 import { h as el } from '../../../common/dom.js';
-import { span } from '../../../dev/analysis/findings.js';
+import { span } from '../../../dev/analysis/findings/words.js';
 export { el, span };
 
 // What is under the pointer (or focused), at once: any element with data-tip.

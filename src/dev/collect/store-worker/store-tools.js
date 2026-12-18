@@ -17,7 +17,7 @@ import { crashOf } from '../../analysis/crash.js';
 import { addSleep, sleepBetween, TICK_MS } from '../../analysis/sleep.js';
 import { limits, watchers } from '../../../store-worker/aac/codec-watchdog.js';
 import { stallsIn } from '../../analysis/stall.js';
-import { span } from '../../analysis/findings.js';
+import { span } from '../../analysis/findings/words.js';
 import { startStoreWatch, storeNow, takeTimes, watchCalls, watchStuck } from './store-watch.js';
 import { compareSound, holeAt, peaks, rms, toPcm16 } from '../../analysis/sound.js';
 

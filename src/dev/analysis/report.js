@@ -1,6 +1,9 @@
 // Dev version. Pure: a problem, a VOD or a run as short Markdown, for a bug
 // report; and a whole log as one, for an AI or a first look.
-import { findings, RESULTS, sleepsOf, span, totals, vodList } from './findings.js';
+import { findings, totals } from './findings/rules.js';
+import { RESULTS, vodList } from './findings/vods.js';
+import { sleepsOf } from './findings/runs.js';
+import { span } from './findings/words.js';
 import { markSleep } from './awake.js';
 import { ssaiBad as isSsaiBad } from './signals.js';
 import { lossCauses, CAUSES, groupProblems, madeOf, offTime } from './causes.js';

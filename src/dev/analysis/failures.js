@@ -3,7 +3,7 @@
 // the others don't, and whether a version is worse than the one before.
 import { byVersion, daysOf, RATES } from './perf.js';
 import { fileOf, isAborted, isBusyStatus, severity } from './signals.js';
-import { span } from './findings.js';
+import { span } from './findings/words.js';
 
 // ---- distinct errors
 // A text without what changes each time: numbers, ids, addresses.

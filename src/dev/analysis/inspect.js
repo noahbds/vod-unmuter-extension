@@ -1,6 +1,7 @@
 // Dev version (Dev page, command line, tests). Pure: closer looks at a VOD's
 // parts, at the computer's short wakes, and at how Twitch's answers spread.
-import { sleepsOf, span } from './findings.js';
+import { sleepsOf } from './findings/runs.js';
+import { span } from './findings/words.js';
 import { fileOf } from './signals.js';
 import { stretchesOf } from './coverage.js';
 
@@ -8,7 +9,7 @@ const isSaved = (l) => l.stage === 'save' && /^part \d+ saved/.test(l.text) && l
 const oldest = (a, b) => a.t - b.t;
 
 // Muted parts that follow each other, as blocks (Twitch mutes 3 minutes at a
-// time, often more). `parts`: findings.js partMap. [{ from, to, n, start,
+// time, often more). `parts`: findings/vods.js partMap. [{ from, to, n, start,
 // states: { state: n }, mixed }]
 export function blocksOf(parts) {
   const out = [];

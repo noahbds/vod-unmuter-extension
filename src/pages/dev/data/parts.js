@@ -3,7 +3,7 @@
 import { matcher } from '../../../dev/analysis/signals.js';
 import { foldAll } from '../../../dev/analysis/aggregate.js';
 import { markSleep, withoutSleep } from '../../../dev/analysis/awake.js';
-import { sleepsOf } from '../../../dev/analysis/findings.js';
+import { sleepsOf } from '../../../dev/analysis/findings/runs.js';
 
 // The background's lines that match. Its traces know a VOD by its Twitch id,
 // the page's by its folder: both are looked for.

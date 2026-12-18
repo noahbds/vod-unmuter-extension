@@ -2,7 +2,7 @@
 // and every opened export at once, then kept (storage.local devRules) and
 // looked for with the others on the Overview.
 import { api } from '../../page-parts/background-request.js';
-import { findings } from '../../../dev/analysis/findings.js';
+import { findings } from '../../../dev/analysis/findings/rules.js';
 import { PER, ruleError, runRule } from '../../../dev/analysis/rules.js';
 import { STAGES } from './log-and-trace-tab.js';
 import { badge, el, fill, link, muted, num, plural, select, table, when } from '../kit/dev-ui.js';

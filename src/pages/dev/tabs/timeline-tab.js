@@ -1,7 +1,7 @@
 // Dev page: the Timeline tab: every part of the extension on one axis, with
 // the messages between them, the queues and the locks.
 import { contextLanes, LANES, lockHistory, queueLooks } from '../../../dev/analysis/contexts.js';
-import { span } from '../../../dev/analysis/findings.js';
+import { span } from '../../../dev/analysis/findings/words.js';
 import { atOnce, requestBars } from '../../../dev/analysis/perf.js';
 import { lanes } from '../kit/charts.js';
 import { later, lineChart, markersOf, timeAxis } from '../kit/graphs.js';

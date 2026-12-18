@@ -1,6 +1,6 @@
 // Dev page: two auto-save runs side by side.
 import { runDiff } from '../../../dev/analysis/compare.js';
-import { runsOf } from '../../../dev/analysis/findings.js';
+import { runsOf } from '../../../dev/analysis/findings/runs.js';
 import { runKey, startedBy } from './runs-tab.js';
 import { badge, el, link, long, muted, num, table, vodName, when } from '../kit/dev-ui.js';
 

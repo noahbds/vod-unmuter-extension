@@ -1,6 +1,8 @@
 // Dev page: every VOD traced, and one VOD's whole story: timeline, part map,
 // downloads, checks, its saved sound, its traces, and what can be done to it.
-import { decisionLines, findings, LEFT_ALONE, leftAlone, isSelection, PART_STATES, partMap, RESULTS, soundProblems, timeline, vodList } from '../../../dev/analysis/findings.js';
+import { decisionLines, isSelection } from '../../../dev/analysis/findings/decisions.js';
+import { findings, soundProblems } from '../../../dev/analysis/findings/rules.js';
+import { LEFT_ALONE, leftAlone, PART_STATES, partMap, RESULTS, timeline, vodList } from '../../../dev/analysis/findings/vods.js';
 import { NUDGE_SEC, GIVEN, countsOf, sittings, stretches } from '../../../dev/analysis/playback.js';
 import { requestsOf } from '../../../dev/analysis/aggregate.js';
 import { lengthsOf } from '../../../dev/analysis/awake.js';

@@ -2,7 +2,8 @@
 // Lines about one VOD (or one part of the extension) without a long silence
 // are one episode; quiet episodes in a row become one sentence.
 import { addSleep } from './sleep.js';
-import { isRun, span } from './findings.js';
+import { isRun } from './findings/runs.js';
+import { span } from './findings/words.js';
 import { isBusyStatus, isGoneStatus, severity } from './signals.js';
 
 const SILENCE_MS = 5 * 6e4, WANTED = 20;

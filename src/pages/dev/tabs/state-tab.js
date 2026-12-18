@@ -2,7 +2,7 @@
 // log says: its alarms, its locks, the Twitch tabs and every copy of its code
 // in them, and the background's own life.
 import { badge, card, el, fill, link, muted, num, plural, size, span, table, when } from '../kit/dev-ui.js';
-import { sleepsOf } from '../../../dev/analysis/findings.js';
+import { sleepsOf } from '../../../dev/analysis/findings/runs.js';
 import { asleepMs } from '../../../dev/analysis/sleep.js';
 import { secondCopy, twitchsOwn } from '../../../dev/analysis/contexts.js';
 import { backgroundState, devAsk, session } from '../data/data.js';

@@ -1,6 +1,8 @@
 // Dev page: one channel: how long its sound stays, when it streams, how fast
 // Twitch mutes it, and all its VODs, also those no longer in the log.
-import { channels, KEEPS, RESULTS, span } from '../../../dev/analysis/findings.js';
+import { channels, KEEPS } from '../../../dev/analysis/findings/channels.js';
+import { RESULTS } from '../../../dev/analysis/findings/vods.js';
+import { span } from '../../../dev/analysis/findings/words.js';
 import { deadlineOf, habits, survivalCurve, usualLife } from '../../../dev/analysis/lifespan.js';
 import { columns } from '../kit/charts.js';
 import { lineChart, logHours } from '../kit/graphs.js';

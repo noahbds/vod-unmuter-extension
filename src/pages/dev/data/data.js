@@ -12,7 +12,7 @@
 import { api, askBackground as askMenu } from '../../page-parts/background-request.js';
 import { matcher } from '../../../dev/analysis/signals.js';
 import { markSleep } from '../../../dev/analysis/awake.js';
-import { sleepsOf } from '../../../dev/analysis/findings.js';
+import { sleepsOf } from '../../../dev/analysis/findings/runs.js';
 import { heldState } from '../../../dev/collect/background/held.js';
 import { bgLines, newest, setStats } from './parts.js';
 import { ACTION_DEV, ACTION_DEVLOG, ACTION_DEVTRACE } from '../../../common/messages.js';

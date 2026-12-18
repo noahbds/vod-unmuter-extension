@@ -1,7 +1,7 @@
 // Dev page: the rest of a VOD's page: what was left at each check, its
 // playlists compared, the player's buffer, and what its parts wait for now.
 import { bufferLooks } from '../../../dev/analysis/contexts.js';
-import { span } from '../../../dev/analysis/findings.js';
+import { span } from '../../../dev/analysis/findings/words.js';
 import { comparePlaylists, rangesOf, rewritten, sideBySide } from '../../../dev/analysis/playlist-compare.js';
 import { sittings } from '../../../dev/analysis/playback.js';
 import { checksOf } from '../../../dev/analysis/race.js';

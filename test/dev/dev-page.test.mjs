@@ -12,7 +12,7 @@ setupHookEnv({ page: true, idb, fetch: async (url) => { asked.push(url); return 
 await storeReady;
 const { severity, matcher, fileOf, parseRanges } = await import(src('dev/analysis/signals.js'));
 const { foldAll, AGG } = await import(src('dev/analysis/aggregate.js'));
-const F = await import(src('dev/analysis/findings.js'));
+const F = { ...(await import(src('dev/analysis/findings/words.js'))), ...(await import(src('dev/analysis/findings/runs.js'))), ...(await import(src('dev/analysis/findings/rules.js'))), ...(await import(src('dev/analysis/findings/vods.js'))), ...(await import(src('dev/analysis/findings/decisions.js'))), ...(await import(src('dev/analysis/findings/channels.js'))) };
 const { exportFiles } = await import('../../src/pages/dev/data/export.js');
 const { readExport, parseLog } = await import('../../src/pages/dev/data/import.js');
 const { makeZip, readZip } = await import('../../src/pages/dev/kit/zip.js');
@@ -213,7 +213,7 @@ test('test file: what Twitch had, with no title, channel or address in it', asyn
 });
 
 test('a run\'s VODs get the compression done after it, not an earlier or a later one', async () => {
-  const { runsOf } = await import('../../src/dev/analysis/findings.js');
+  const { runsOf } = { ...(await import('../../src/dev/analysis/findings/words.js')), ...(await import('../../src/dev/analysis/findings/runs.js')), ...(await import('../../src/dev/analysis/findings/rules.js')), ...(await import('../../src/dev/analysis/findings/vods.js')), ...(await import('../../src/dev/analysis/findings/decisions.js')), ...(await import('../../src/dev/analysis/findings/channels.js')) };
   const auto = { start: 1000, t: 5000, ms: 4000, check: 1000, save: 2000, compress: 0, ok: true, muted: 18, restorable: 18, saved: 18, run: 'r1', vodId: '1' };
   const d = { selections: [], runs: [{ id: 'r1', at: 900, kind: 'asked', ms: 50, work: ['1', '2'], result: 'saving 2 VOD(s)', finishedAt: 9000, compressedAt: 20000 }], stats: [
     { vod: 'a', auto: [auto], compress: [{ t: 4000, ms: 100 }, { t: 15000, ms: 3000, changed: 18, freed: 5 }, { t: 90000, ms: 100 }] },
@@ -226,7 +226,7 @@ test('a run\'s VODs get the compression done after it, not an earlier or a later
 });
 
 test('a VOD\'s page: auto-save\'s decision about that VOD, repeats as one line', async () => {
-  const { decisionLines, isSelection } = await import('../../src/dev/analysis/findings.js');
+  const { decisionLines, isSelection } = { ...(await import('../../src/dev/analysis/findings/words.js')), ...(await import('../../src/dev/analysis/findings/runs.js')), ...(await import('../../src/dev/analysis/findings/rules.js')), ...(await import('../../src/dev/analysis/findings/vods.js')), ...(await import('../../src/dev/analysis/findings/decisions.js')), ...(await import('../../src/dev/analysis/findings/channels.js')) };
   const M = 6e4, line = (t, data) => ({ t, stage: 'auto-save', where: 'background', level: 'trace', text: 'VOD selection: 0 to save of 2 recent VOD(s)', data });
   const full = (why) => ({ decisions: [{ vodId: '1', decision: 'done (0/0 saved)' }, { vodId: '2', decision: why }] });
   const cut = (why) => ({ truncated: true, json: JSON.stringify({ work: ['2'], decisions: [{ channel: 'a', vodId: '1', decision: 'other' }, { channel: 'b', vodId: '2', decision: why }, { channel: 'b', vodId: '3', decision: 'cut here' }] }).slice(0, -12) });
@@ -258,7 +258,7 @@ test('sleep: told from a slow or stopped tab, noted once by several tabs, cut ou
 });
 
 test('runs: a gap counts from the end of any run, and sleep during a run is known', async () => {
-  const { runsOf, findings } = await import('../../src/dev/analysis/findings.js');
+  const { runsOf, findings } = { ...(await import('../../src/dev/analysis/findings/words.js')), ...(await import('../../src/dev/analysis/findings/runs.js')), ...(await import('../../src/dev/analysis/findings/rules.js')), ...(await import('../../src/dev/analysis/findings/vods.js')), ...(await import('../../src/dev/analysis/findings/decisions.js')), ...(await import('../../src/dev/analysis/findings/channels.js')) };
   const H = 36e5, lines = [{ t: 9 * H, stage: 'sleep', level: 'trace', where: 'storage', text: 'x', data: { from: 8 * H + 5000, to: 9 * H } }];
   const d = { now: 17 * H, vods: [], bg: [], tools: [], muteWatch: {}, stats: [...foldAll(lines).values()], runs: [
     { id: 'a', at: 4 * H, kind: 'alarm', gap: null, ms: 2000, result: 'nothing to save' },

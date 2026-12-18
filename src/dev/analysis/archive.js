@@ -5,7 +5,7 @@
 // { c: channel, t: title, s: streamed, e: ended, mu: muting seen, m: muted
 //   parts, sv: saved, k: last saved, g: gone before the first check, l: lost,
 //   at: last news, n: [[at, left, of]] each look (the first and the newest) }
-import { vodList } from './findings.js';
+import { vodList } from './findings/vods.js';
 import { checksOf } from './race.js';
 
 export const ARCHIVE_KEPT = 3000;

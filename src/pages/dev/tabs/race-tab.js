@@ -2,7 +2,7 @@
 // then deletes their originals: how fast each VOD was noticed, checked and
 // saved, and how long the sound stays (src/dev/analysis/race.js).
 import { median, raceOf, survival } from '../../../dev/analysis/race.js';
-import { span as spanOf } from '../../../dev/analysis/findings.js';
+import { span as spanOf } from '../../../dev/analysis/findings/words.js';
 import { channelAges, LOOK_AGES } from '../../../dev/analysis/inspect.js';
 import { noticedVsLost, perDay } from '../../../dev/analysis/lifespan.js';
 import { sinceDots } from '../kit/charts.js';

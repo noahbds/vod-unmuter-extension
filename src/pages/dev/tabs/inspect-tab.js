@@ -1,7 +1,7 @@
 // Dev page: closer looks on a VOD's page: its muted blocks on a strip of the
 // whole VOD, what was downloaded to save it, its sound's clock, its loudness
 // and spectrogram, each player error with the parts around it, a part's story.
-import { PART_STATES, RESULTS } from '../../../dev/analysis/findings.js';
+import { PART_STATES, RESULTS } from '../../../dev/analysis/findings/vods.js';
 import { offTime, whyLost } from '../../../dev/analysis/causes.js';
 import { blocksOf, clockDrift, downloadsOf, partStory } from '../../../dev/analysis/inspect.js';
 import { sittings, stretches } from '../../../dev/analysis/playback.js';

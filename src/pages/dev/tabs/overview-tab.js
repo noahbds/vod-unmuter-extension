@@ -1,7 +1,9 @@
 // Dev page: the Overview, Channels, Storage, Tools and
 // Compare tabs. (Log and Trace: dev-lines.js. VODs: dev-vods.js. Auto-save runs: dev-runs.js.)
 import { api } from '../../page-parts/background-request.js';
-import { channels, decisionLines, findings, KEEPS, RULES, totals } from '../../../dev/analysis/findings.js';
+import { channels, KEEPS } from '../../../dev/analysis/findings/channels.js';
+import { decisionLines } from '../../../dev/analysis/findings/decisions.js';
+import { findings, RULES, totals } from '../../../dev/analysis/findings/rules.js';
 import { badge, bars, card, el, fold, link, muted, num, plural, qualityName, size, span, table, vodName, when } from '../kit/dev-ui.js';
 import { runTool } from '../data/data.js';
 import { keptRules, ownFindings } from './rules-tab.js';

@@ -2,7 +2,7 @@
 // bars on a time axis). Plain HTML and SVG. A mark that stands for something
 // opens it when clicked, and says its numbers (data-tip).
 import { el, span, when } from './dev-ui.js';
-import { sleepsOf } from '../../../dev/analysis/findings.js';
+import { sleepsOf } from '../../../dev/analysis/findings/runs.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 const svg = (tag, attrs, ...kids) => { const e = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs || {})) if (v !== null && v !== undefined) e.setAttribute(k, v); e.append(...kids.flat().filter(Boolean)); return e; };

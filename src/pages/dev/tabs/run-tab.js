@@ -1,7 +1,7 @@
 // Dev page: one auto-save run. What it did when (saving and compressing on a
 // scale each, sleep cut out), its VODs, its requests, where a part's time
 // went, how compressing ended, and why each VOD was taken or left.
-import { COMPRESS, runsOf, sleepsOf } from '../../../dev/analysis/findings.js';
+import { COMPRESS, runsOf, sleepsOf } from '../../../dev/analysis/findings/runs.js';
 import { compressPace } from '../../../dev/analysis/contexts.js';
 import { percentile, bucketOf } from '../../../dev/analysis/aggregate.js';
 import { lengthsOf } from '../../../dev/analysis/awake.js';

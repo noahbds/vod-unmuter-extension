@@ -7,7 +7,7 @@ import { setupHookEnv, src, storeReady } from '../helpers/env.mjs';
 
 setupHookEnv({ page: true, idb: createFakeIndexedDB() });
 await storeReady;
-const F = await import(src('dev/analysis/findings.js'));
+const F = { ...(await import(src('dev/analysis/findings/words.js'))), ...(await import(src('dev/analysis/findings/runs.js'))), ...(await import(src('dev/analysis/findings/rules.js'))), ...(await import(src('dev/analysis/findings/vods.js'))), ...(await import(src('dev/analysis/findings/decisions.js'))), ...(await import(src('dev/analysis/findings/channels.js'))) };
 const { addDays, foldAll, segsOf } = await import(src('dev/analysis/aggregate.js'));
 const { stallsIn, STALL_MS } = await import(src('dev/analysis/stall.js'));
 const { raceOf, survival, median } = await import(src('dev/analysis/race.js'));

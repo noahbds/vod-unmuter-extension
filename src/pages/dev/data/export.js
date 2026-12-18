@@ -19,7 +19,11 @@
 
 import { foldAll, requestsOf } from '../../../dev/analysis/aggregate.js';
 import { lengthsOf, markSleep, withoutSleep } from '../../../dev/analysis/awake.js';
-import { channels, COMPRESS, findings, KEEPS, LEFT_ALONE, leftAlone, PART_STATES, partMap, RESULTS, runsOf, sleepsOf, span, timeline, totals, vodList } from '../../../dev/analysis/findings.js';
+import { channels, KEEPS } from '../../../dev/analysis/findings/channels.js';
+import { COMPRESS, runsOf, sleepsOf } from '../../../dev/analysis/findings/runs.js';
+import { findings, totals } from '../../../dev/analysis/findings/rules.js';
+import { LEFT_ALONE, leftAlone, PART_STATES, partMap, RESULTS, timeline, vodList } from '../../../dev/analysis/findings/vods.js';
+import { span } from '../../../dev/analysis/findings/words.js';
 import { GIVEN, sittings } from '../../../dev/analysis/playback.js';
 import { raceOf } from '../../../dev/analysis/race.js';
 import { daysOf } from '../../../dev/analysis/perf.js';

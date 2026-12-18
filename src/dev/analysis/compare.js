@@ -1,7 +1,7 @@
 // Dev version. Pure: two things side by side: two auto-save runs, or the
 // problems now and at the last export.
 
-// A run's own words for comparing. `x`: findings.js runsOf.
+// A run's own words for comparing. `x`: findings/runs.js runsOf.
 export function runSummary(x) {
   const sum = (k) => x.phases.reduce((n, p) => n + (p[k] || 0), 0), len = (p) => p.awake || p;
   const took = (k) => x.phases.reduce((n, p) => n + (len(p)[k] || 0), 0);
