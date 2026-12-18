@@ -55,8 +55,7 @@ tools/                 build.mjs: builds dist/ (npm run build, npm run dev);
                        check-version.mjs: the version is the same everywhere
                        check-comments.mjs: the comment rules (npm run lint:comments)
                        read-export.mjs: reads a Dev page export (dev-debugging)
-docs/                  ARCHITECTURE.md (this file), RELEASE.md, STORE_LISTING.md,
-                       REORGANISATION-PLAN.md (the 3.1.0 reorganisation);
+docs/                  ARCHITECTURE.md (this file), RELEASE.md, STORE_LISTING.md;
                        dev/: the dev version's plans (dev-debugging)
 .github/workflows/     build and lint on every push to main and every pull request
 manifest.json          the manifest (Manifest V3), for Chrome and Firefox
@@ -244,10 +243,23 @@ users' data depends on is never renamed: storage keys, IndexedDB database and
 store names, message and channel names, the `#vod-unmuter-…` page addresses,
 the backup format and the Firefox add-on id.
 
-**Comments:** each file opens with a header of at most five lines. Every
-function has a JSDoc comment (`/** … */`) above it, and there are no comments
-inside function bodies or at line ends; a step that needs explaining becomes
-a function. `tools/check-comments.mjs` checks this.
+**Comments** (`tools/check-comments.mjs` checks the first four):
+
+1. Each file opens with a header of at most five lines: what the file is for,
+   and anything every function in it shares.
+2. Every function has a JSDoc comment (`/** … */`) directly above it,
+   arrow functions given a name included (inline callbacks don't need one).
+   It says what the function does or returns in one sentence; then, when it
+   isn't obvious, why, the measured numbers, Twitch's behaviour and the
+   limits; and the arguments, when their names don't say it.
+3. No comments inside a function's body, except the JSDoc of a function
+   defined there. A step that needs explaining becomes a small named
+   function, or the explanation goes in the function's comment as a
+   numbered list of its steps.
+4. No comments at the end of a line: a constant's or a table's comment goes
+   above it.
+5. No section banners (a file that needs them is split), and no
+   commented-out code.
 
 **Formatting:** Prettier (`npm run format`), width 120. Markdown is left as
 written.
