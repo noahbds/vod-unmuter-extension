@@ -27,7 +27,7 @@ import { sandboxCheck, uiSandboxCheck } from './verify-bundles.mjs';
 // page, pages/dev/dev.html: technical traces, auto-save runs, request counts,
 // export), named "… (dev)". The release builds leave the Dev page out and
 // never turn those tools on, however they are installed (__VU_DEV_BUILD__
-// in src/extension/background.js).
+// in src/background/background.js).
 //
 // The two builds differ only in manifest.json: Chrome runs the background
 // script as a service worker, Firefox as background scripts, and only Firefox

@@ -53,8 +53,10 @@ tools/                 build.mjs: builds dist/ (bundles, checks, zips, source zi
                          player worker (run by the build)
                        check-version.mjs: the version is the same everywhere
                        check-comments.mjs: the comment rules (npm run lint:comments)
+                       read-export.mjs: reads a Dev page export (dev-debugging)
 docs/                  ARCHITECTURE.md (this file), RELEASE.md, STORE_LISTING.md,
-                       REORGANISATION-PLAN.md (the 3.1.0 reorganisation)
+                       REORGANISATION-PLAN.md (the 3.1.0 reorganisation);
+                       dev/: the dev version's plans (dev-debugging)
 .github/workflows/     build and lint on every push to main and every pull request
 manifest.json          the manifest (Manifest V3), for Chrome and Firefox
 package.json           npm scripts; package-lock.json pins the tools
@@ -65,8 +67,9 @@ web-ext-config.mjs     web-ext (lint, run)
 README.md, CHANGELOG.md, PRIVACY.md, LICENSE
 ```
 
-`test/` (unit tests, `npm test`) is kept locally and not committed on `main`.
-The build writes `dist/`; it is not committed either.
+`test/` (unit tests, `npm test`) is kept locally and not committed on `main`;
+on `dev-debugging` it is committed (`test/README.md` describes it). The build
+writes `dist/`; it is not committed.
 
 ## `src/`, folder by folder
 
@@ -102,6 +105,8 @@ pages/                 the extension's own pages
   menu/                the toolbar menu, one file per tab
   welcome/             the first-run page
   page-parts/          used by both
+  dev/                 the Dev page (dev-debugging only)
+dev/                   dev-debugging only: the developer tools (below)
 common/                library, any bundle: settings defaults, messages, Twitch
                        names, files and API, formats, timing, saved-audio format
 media/                 library, the hook and the storage worker: MPEG-TS, ADTS,
@@ -246,3 +251,38 @@ Most of its own code lives in `src/dev/` and `src/pages/dev/`; its trace calls
 stay inside `main`'s files there. Its release build leaves the tools out, and
 its `docs/dev/` describes them. Releases are cut from `main`, never from
 `dev-debugging`.
+
+The rest of this section is on `dev-debugging` only.
+
+```
+src/dev/
+  analysis/            pure: reads a log or an export (summaries, findings,
+                       rules); used by the storage worker, the Dev page, the
+                       background and read-export.mjs
+    findings/          what is wrong, one file per group of rules
+  collect/             records what happens, one folder per place the code runs
+    background/        background-tools.js, the mute watch, exports, records
+    hook/              hook-tools.js, the dev log, request counts, traces
+    page/              page-tools.js
+    store-worker/      store-tools.js, the dev log's database (dev-db.js)
+src/pages/dev/         the Dev page: dev.html, dev.js
+  kit/                 charts, graphs, zip, the page's own UI parts
+  data/                loading the live data or an export, exporting
+  tabs/                one file per tab (*-tab.js)
+```
+
+**Two builds.** `npm run build` writes the release builds (`dist/chrome/`,
+`dist/firefox/`) and the dev version (`dist/chrome-dev/`, `dist/firefox-dev/`,
+and `-dev` zips). The dev tools come in through the `*-tools.js` modules of
+`src/dev/collect/`, which the main folders import only for what they do. The
+release build replaces those modules with empty ones and leaves out the Dev
+page. It then checks that no dev file or tool is left (`checkNoDevTools`).
+`__VU_DEV_BUILD__` tells the code which build it is in; unbundled (in the
+tests), the install type decides.
+
+**Imports.** On this branch, `hook/`, `store-worker/`, `ui/`, `background/`,
+`bridge/` and `pages/` may import `src/dev/`; `common/` and `media/` may not.
+
+**Tests.** `test/` is committed here: `main`'s unit tests, `test/dev/` for the
+dev tools, and browser tests (`test/README.md`). They run locally, not on
+GitHub.
