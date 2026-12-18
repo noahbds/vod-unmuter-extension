@@ -8,9 +8,13 @@
 //                                                only audio that isn't AAC (never
 //                                                seen on Twitch, see hook/recovery/part-packing.js)
 import { parseVodKey } from './twitch-files.js';
+/** The formats a saved part may be in. */
 export const FORMATS = new Set(['adts', 'aac', 'deflate']);
+/** How many bytes a saved part's sound takes. */
 export const recBytes = (rec) => rec.data.byteLength;
-// A part's entry in the `parts` store (store-worker/database.js): what compression needs
-// to know to leave it alone without reading its sound.
+/**
+ * A part's entry in the `parts` store (store-worker/database.js): what compression needs
+ * to know to leave it alone without reading its sound.
+ */
 export const partEntry = (rec) => Object.assign({ bytes: recBytes(rec), fmt: rec.fmt }, rec.kbps ? { kbps: rec.kbps } : {});
 export const vodInfo = parseVodKey;

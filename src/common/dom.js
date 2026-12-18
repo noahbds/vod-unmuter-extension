@@ -1,7 +1,9 @@
 // Library: the page UI (src/ui/) and the extension's pages. Building DOM elements.
 
-// h('a', { href, class, onclick }, ...children): an element. Attributes that
-// are null, undefined or false are left out; so are such children.
+/**
+ * h('a', { href, class, onclick }, ...children): an element. Attributes that
+ * are null, undefined or false are left out; so are such children.
+ */
 export function h(tag, attrs, ...children) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs || {})) {
