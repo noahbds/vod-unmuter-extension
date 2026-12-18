@@ -1,4 +1,4 @@
-// Checks the comment rules (docs/REORGANISATION-PLAN.md §5.1) on src/ and
+// Checks the comment rules (docs/ARCHITECTURE.md, "Rules for the code") on src/ and
 // tools/, and exits with 1 when one is broken: `npm run lint:comments` runs
 // it (locally only, not in the GitHub checks). Usage:
 // node tools/check-comments.mjs [--list] [files…]. `--list` prints every
@@ -181,6 +181,6 @@ if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(im
       );
     }
   }
-  console.log(total ? `comments: ${total} problem(s) (docs/REORGANISATION-PLAN.md §5.1)` : 'comments: ok');
+  console.log(total ? `comments: ${total} problem(s) (docs/ARCHITECTURE.md, "Rules for the code")` : 'comments: ok');
   process.exitCode = total ? 1 : 0;
 }
