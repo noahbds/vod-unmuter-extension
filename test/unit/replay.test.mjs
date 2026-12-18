@@ -51,7 +51,7 @@ async function fetchStub(input) {
 const { 'src/hook.js': code } = await buildBundles();
 globalThis.__vuScope = { indexedDB: createFakeIndexedDB() };
 globalThis.IDBKeyRange = FakeKeyRange;
-const { serve } = await import('../../src/store/serve.js');
+const { serve } = await import('../../src/store-worker/port-server.js');
 const { worker } = await sandboxCheck(code, { fetch: fetchStub, indexedDB: createFakeIndexedDB(), IDBKeyRange: FakeKeyRange, storeHost: (port) => serve(port), timers: true });
 for (const ch of worker.rec.channels) for (const fn of ch.listeners) await fn({ data: { type: 'settings', settings: { saveAudio: true, saveMode: 'whole', saveQuality: 'original', debug: false, version: 'sim' } } });
 const self = worker.global;

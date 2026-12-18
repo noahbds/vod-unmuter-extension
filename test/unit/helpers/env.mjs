@@ -33,9 +33,9 @@ export function setupHookEnv({ page = true, fetch, idb } = {}) {
     { indexedDB, fetch: fetch || (async () => new Response('', { status: 404 })), __vodUnmuterTab: 'testtab1' },
     page ? { document: { cookie: '' }, location: { origin: 'https://www.twitch.tv' } } : {},
   );
-  // Saved audio: an in-process storage host (src/store/, as in the
+  // Saved audio: an in-process storage host (src/store-worker/, as in the
   // extension's frame) on the fake IndexedDB, connected like the page does.
-  storeReady = Promise.all([import(src('hook/saved-audio/store-client.js')), import(src('store/serve.js'))]).then(([client, host]) => {
+  storeReady = Promise.all([import(src('hook/saved-audio/store-client.js')), import(src('store-worker/port-server.js'))]).then(([client, host]) => {
     const { port1, port2 } = new MessageChannel();
     host.serve(port1);
     client.connectStore(port2);

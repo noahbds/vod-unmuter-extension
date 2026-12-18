@@ -18,7 +18,7 @@
 //                 player worker's copy of the hook (src/hook/hook-worker.js,
 //                 which must not contain anything from src/hook/page-only/ or src/ui/:
 //                 checked from esbuild's metafile), and the storage worker
-//                 (src/store/worker-entry.js), which the page starts.
+//                 (src/store-worker/store-worker.js), which the page starts.
 //   src/ui.js     from src/ui/entry.js.
 //   src/background.js, src/bridge.js   from src/background/.
 //   popup/popup.js, popup/welcome.js   (they import popup/channel-form.js).
@@ -53,7 +53,7 @@ const SCRIPTS = {
 
 // Third-party files shipped unchanged: dist path -> file under node_modules.
 // The WebAssembly AAC encoder for browsers whose WebCodecs has none
-// (src/media/aac-wasm.js), with its licenses (MPL-2.0; FFmpeg: LGPL-2.1).
+// (src/store-worker/aac/aac-wasm.js), with its licenses (MPL-2.0; FFmpeg: LGPL-2.1).
 const AAC = 'node_modules/@mediabunny/aac-encoder/';
 const VENDOR = {
   'src/aac-encoder.js': AAC + 'dist/bundles/mediabunny-aac-encoder.worker.js',
@@ -207,10 +207,10 @@ export async function buildBundles() {
   if (leaks.length) throw new Error(`the player worker's hook must not import page-only code: ${leaks.join(', ')}`);
   const workerCode = guard('__vodUnmuterHooked', worker.code);
   // The storage worker, started by the page on its own origin (twitch.tv).
-  const store = await bundle('src/store/worker-entry.js');
+  const store = await bundle('src/store-worker/store-worker.js');
   const page = await bundle('src/hook/hook-page.js', { __VU_WORKER_HOOK__: JSON.stringify(workerCode), __VU_STORE_WORKER__: JSON.stringify(store.code) });
   // Saved audio is only ever touched by the storage worker (its own bundle).
-  const dbInPage = page.inputs.filter((f) => f.startsWith('src/store/'));
+  const dbInPage = page.inputs.filter((f) => f.startsWith('src/store-worker/'));
   if (dbInPage.length) throw new Error(`the page's hook must reach saved audio through hook/saved-audio/store-client.js, not import ${dbInPage.join(', ')}`);
   // The page's flag, and the core's own flag so a worker-less player isn't hooked twice.
   const hookCode = guard('__vodUnmuterLoaded', `  globalThis.__vodUnmuterHooked = true;\n${page.code}`);

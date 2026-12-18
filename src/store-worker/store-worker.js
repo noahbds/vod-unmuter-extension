@@ -9,7 +9,7 @@
 // never slows the page or Twitch's video player down.
 //
 // The page hands it one end of a MessageChannel; serve.js answers on it.
-import { serve, serveChannel } from './serve.js';
+import { serve, serveChannel } from './port-server.js';
 
 self.addEventListener('message', (ev) => {
   if (!ev.data || ev.data.type !== 'vod-unmuter-store' || !ev.ports || !ev.ports[0]) return;

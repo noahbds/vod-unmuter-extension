@@ -1,4 +1,4 @@
-// Shared by the hook and the storage worker (src/store/). Pure: no state.
+// Shared by the hook and the storage worker (src/store-worker/). Pure: no state.
 //
 // A saved segment is one of:
 //   { fmt: 'adts', type, pts, data, packed }     ADTS frames (no TS/PES headers), lossless
@@ -11,7 +11,7 @@ import { parseVodKey } from '../hook/base/constants.js';
 
 export const FORMATS = new Set(['adts', 'aac', 'deflate']);
 export const recBytes = (rec) => rec.data.byteLength;
-// A part's entry in the `parts` store (store/db.js): what compression needs
+// A part's entry in the `parts` store (store-worker/database.js): what compression needs
 // to know to leave it alone without reading its sound.
 export const partEntry = (rec) => Object.assign({ bytes: recBytes(rec), fmt: rec.fmt }, rec.kbps ? { kbps: rec.kbps } : {});
 export const vodInfo = parseVodKey;

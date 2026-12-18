@@ -1,4 +1,4 @@
-// src/store/compress-db.js: which saved parts are read and encoded. The
+// src/store-worker/compress-db.js: which saved parts are read and encoded. The
 // codec is a stand-in: an "AAC" packet only names the samples it stands for.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -6,10 +6,10 @@ import { setupHookEnv, src } from './helpers/env.mjs';
 
 setupHookEnv({ page: true });
 const { wrapAdts, concat } = await import(src('media/adts-muxer.js'));
-const { setAacWorkerFactory } = await import(src('media/aac-wasm.js'));
-const { compressVod } = await import(src('store/compress-db.js'));
-const db = await import(src('store/saved-db.js'));
-const { idb } = await import(src('store/db.js'));
+const { setAacWorkerFactory } = await import(src('store-worker/aac/aac-wasm.js'));
+const { compressVod } = await import(src('store-worker/compress-db.js'));
+const db = await import(src('store-worker/saved-db.js'));
+const { idb } = await import(src('store-worker/database.js'));
 
 const samples = new Map(); // packet id -> interleaved samples
 let packetSize = 100, workers = 0, encoding = new Set(), mostAtOnce = 0;
@@ -54,7 +54,7 @@ const fill = async (vod, nums, size) => { for (const n of nums) await db.putReco
 const entries = (vod) => idb('parts', 'readonly', (parts, out) => { const r = parts.getAll(IDBKeyRange.bound(vod + '|', vod + '|￿')); r.onsuccess = () => { out.value = r.result; }; });
 // How many times a part's sound is read while `fn` runs.
 async function reads(fn) {
-  const d = await (await import(src('store/db.js'))).openDb();
+  const d = await (await import(src('store-worker/database.js'))).openDb();
   const real = d.transaction;
   let n = 0;
   d.transaction = function (stores, mode) { if (stores === 'audio' && mode === 'readonly') n++; return real.call(d, stores, mode); };
@@ -114,7 +114,7 @@ test('two stretches at once when asked, each with its own encoder; same result a
 
 // An encoder that stops answering (seen in Firefox: 30 min, and every tab
 // waiting behind it). Three looks of 10 ms instead of 30 s.
-const { limits } = await import(src('media/stuck.js'));
+const { limits } = await import(src('store-worker/aac/codec-watchdog.js'));
 const quick = async (fn) => { const was = Object.assign({}, limits); Object.assign(limits, { lookMs: 10, looks: 3 }); try { return await fn(); } finally { Object.assign(limits, was); hangs = () => false; } };
 
 test('a part no encoder gets through stays as it was, the others are compressed', () => quick(async () => {

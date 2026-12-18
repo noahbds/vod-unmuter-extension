@@ -20,7 +20,7 @@
 //  4. Twitch deletes the originals, minutes to weeks after a stream. While they
 //     still exist, the hook saves just their sound (about 200 KB per 10 s) in
 //     the browser's storage for twitch.tv (IndexedDB, through a storage
-//     worker: src/store/), so the VOD stays unmuted after Twitch deletes them.
+//     worker: src/store-worker/), so the VOD stays unmuted after Twitch deletes them.
 //     It stays there when the extension is removed or reinstalled.
 //
 // The page runs the same core as the player worker (in case the player ever

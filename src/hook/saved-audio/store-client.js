@@ -1,7 +1,7 @@
 // Hook module (page and player worker): see src/hook/hook-core.js.
 //
 // Saved audio lives in twitch.tv's own storage, behind the storage worker
-// (src/store/, a worker the page starts: hook/page-only/store-relay.js). This asks it:
+// (src/store-worker/, a worker the page starts: hook/page-only/store-relay.js). This asks it:
 //   - the page: through the port it opened to it (connectStore);
 //   - a player worker: through the page, on a BroadcastChannel of its own tab
 //     ("vod-unmuter-store:<tab>"), which hook/page-only/store-relay.js answers.

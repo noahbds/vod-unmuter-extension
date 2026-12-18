@@ -1,6 +1,6 @@
 // Storage worker: backup files (export and import), run next to the database.
-import { log } from './log.js';
-import { audioRange, idb, withCompressLock } from './db.js';
+import { log } from './store-log.js';
+import { audioRange, idb, withCompressLock } from './database.js';
 import { addRecords, listSaved } from './saved-db.js';
 import { FORMATS } from '../storage/records.js';
 

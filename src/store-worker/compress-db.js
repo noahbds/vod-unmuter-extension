@@ -7,20 +7,20 @@
 //
 // Each part is re-encoded with the end of the part before it in front and
 // the start of the part after it behind, then cut exactly at its own start
-// and end (see media/aac-encode.js reencode). Around a muted stretch, the
+// and end (see store-worker/aac/aac-encode.js reencode). Around a muted stretch, the
 // parts before and after aren't saved: their frames were saved with it
 // (`lead` with its first part, `trail` with its last: hook/recovery/save-parts.js).
-import { log } from './log.js';
-import { audioRange, idb, withCompressLock } from './db.js';
+import { log } from './store-log.js';
+import { audioRange, idb, withCompressLock } from './database.js';
 import { listSaved, loadRecord, putRecord, savedChanged, vodTotals } from './saved-db.js';
 import { adtsInfo, splitAdts } from '../media/adts-muxer.js';
-import { decodeFrames, encoderDelay, reencode } from '../media/aac-encode.js';
+import { decodeFrames, encoderDelay, reencode } from './aac/aac-encode.js';
 import { pickAacConfig } from '../media/aac-config.js';
-import { MAX_ENCODERS } from '../media/aac-wasm.js';
+import { MAX_ENCODERS } from './aac/aac-wasm.js';
 import { inflate } from '../media/deflate.js';
 import { partEntry, recBytes } from '../storage/records.js';
 
-// Parts in a row whose encoder or decoder stopped answering (media/stuck.js)
+// Parts in a row whose encoder or decoder stopped answering (store-worker/aac/codec-watchdog.js)
 // before giving up until the next time: it isn't the parts.
 const STUCK_IN_A_ROW = 3;
 const LEAD_FRAMES = 8;

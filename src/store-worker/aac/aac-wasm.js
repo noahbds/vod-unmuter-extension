@@ -1,4 +1,4 @@
-// Storage worker only (src/store/compress-db.js, through aac-encode.js).
+// Storage worker only (src/store-worker/compress-db.js, through aac-encode.js).
 //
 // The AAC encoder for browsers whose WebCodecs has none (Firefox; Chrome on
 // Linux): FFmpeg's AAC encoder built to WebAssembly, from
@@ -15,9 +15,9 @@
 // channel), timestamp } → { packets }; flush { ctx } → { packets }, and the
 // encoder starts afresh (the same ctx encodes the next part). Packets are
 // raw AAC: each gets its 7-byte ADTS header here.
-import { log } from '../store/log.js';
-import { wrapAdts } from './adts-muxer.js';
-import { unlessStuck } from './stuck.js';
+import { log } from '../store-log.js';
+import { wrapAdts } from '../../media/adts-muxer.js';
+import { unlessStuck } from './codec-watchdog.js';
 
 const IDLE_MS = 30000; // the worker (and its memory) goes after this long unused
 

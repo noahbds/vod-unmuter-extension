@@ -1,11 +1,11 @@
 // Storage worker: everything the hook can ask of the storage, through the
 // worker's port (serve.js).
 import { addRecords, invalidateSavedTotal, deleteSavedSegments, deleteSavedVods, expireSaved, listSaved, loadRecord, loadSavedNums, makeRoom, putRecord, saveRecord, updateVodInfo } from './saved-db.js';
-import { clearGone, goneAdd, goneGet } from './gone-db.js';
+import { clearGone, goneAdd, goneGet } from './deleted-db.js';
 import { exportSaved, importSaved, readBackupHeader } from './backup-db.js';
-import { openDb } from './db.js';
+import { openDb } from './database.js';
 import { compressVod, compressVods } from './compress-db.js';
-import { setAacEncoder } from '../media/aac-wasm.js';
+import { setAacEncoder } from './aac/aac-wasm.js';
 
 // Whether the database opens here (false e.g. in a private window).
 const available = async () => !!(await openDb());

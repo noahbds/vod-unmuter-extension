@@ -1,4 +1,4 @@
-// src/media/aac-wasm.js: the WebAssembly AAC encoder (FFmpeg's, from
+// src/store-worker/aac/aac-wasm.js: the WebAssembly AAC encoder (FFmpeg's, from
 // @mediabunny/aac-encoder), for browsers whose WebCodecs can't encode AAC.
 // Runs the real encoder, in a Node worker thread instead of a web worker.
 import test from 'node:test';
@@ -7,8 +7,8 @@ import path from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
 import { adtsInfo } from '../../src/media/adts-muxer.js';
-import { setAacEncoder, setAacWorkerFactory, wasmAvailable, wasmEncodePcm } from '../../src/media/aac-wasm.js';
-import { reencode } from '../../src/media/aac-encode.js';
+import { setAacEncoder, setAacWorkerFactory, wasmAvailable, wasmEncodePcm } from '../../src/store-worker/aac/aac-wasm.js';
+import { reencode } from '../../src/store-worker/aac/aac-encode.js';
 import { canEncodeAac } from '../../src/media/aac-config.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');

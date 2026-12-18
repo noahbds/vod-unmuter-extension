@@ -4,9 +4,9 @@
 //
 // A VOD's `segments` and `bytes` are added up from `parts` when read, never
 // stored: no write has to keep counters right.
-import { log } from './log.js';
-import { audioRange, idb } from './db.js';
-import { expireGone } from './gone-db.js';
+import { log } from './store-log.js';
+import { audioRange, idb } from './database.js';
+import { expireGone } from './deleted-db.js';
 import { partEntry, recBytes, vodInfo } from '../storage/records.js';
 
 // Total size of everything saved, cached for the storage limit (makeRoom).

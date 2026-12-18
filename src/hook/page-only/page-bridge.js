@@ -82,7 +82,7 @@ export function startPageBridge() {
     if (!fromBridge(ev, window)) return;
     if (ev.data.work) work(ev.data.work);
     if (ev.data.settings) {
-      // The storage worker's WebAssembly AAC encoder (media/aac-wasm.js),
+      // The storage worker's WebAssembly AAC encoder (store-worker/aac/aac-wasm.js),
       // for browsers whose WebCodecs can't encode AAC.
       const url = ev.data.settings.aacEncoderUrl;
       if (url && !RESTRICTED && (!lastSettings || lastSettings.aacEncoderUrl !== url)) callStore('setAacEncoder', [url]).catch(() => {});

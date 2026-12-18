@@ -1,8 +1,8 @@
 // Storage worker: the files Twitch deleted, per VOD (the `gone` store, see
 // db.js; hook/saved-audio/deleted-files.js keeps the hook's side of it).
 //   gone: { vod, updated, files: { "<quality>/<suffix>": [segment numbers] } }
-import { log } from './log.js';
-import { idb } from './db.js';
+import { log } from './store-log.js';
+import { idb } from './database.js';
 
 const GONE_KEEP_DAYS = 90;
 

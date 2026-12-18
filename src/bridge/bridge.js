@@ -29,7 +29,7 @@ async function send() {
   } catch (e) { /* ignore */ }
   let version = '';
   try { version = api.runtime.getManifest().version; } catch (e) { /* ignore */ }
-  // The WebAssembly AAC encoder's address (media/aac-wasm.js): the page
+  // The WebAssembly AAC encoder's address (store-worker/aac/aac-wasm.js): the page
   // can't know the extension's.
   let aacEncoderUrl = null;
   try { aacEncoderUrl = api.runtime.getURL('src/aac-encoder.js'); } catch (e) { /* ignore */ }

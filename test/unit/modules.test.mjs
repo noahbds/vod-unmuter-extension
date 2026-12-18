@@ -11,7 +11,7 @@ setupHookEnv({ page: true });
 
 const modules = fs.readdirSync(path.join(ROOT, 'src'), { withFileTypes: true }).filter((d) => d.isDirectory() && !['background', 'bridge'].includes(d.name)) // extension scripts need the browser's API
   .flatMap((d) => fs.readdirSync(path.join(ROOT, 'src', d.name)).filter((f) => f.endsWith('.js')).map((f) => `${d.name}/${f}`))
-  .filter((m) => !/(entry|hook-page|hook-worker)\.js$/.test(m) && !/^dev\/background-/.test(m)); // bundle entries: only meaningful inside build.mjs's bundles
+  .filter((m) => !/(entry|hook-page|hook-worker|store-worker)\.js$/.test(m) && !/^dev\/background-/.test(m)); // bundle entries: only meaningful inside build.mjs's bundles
 
 test('every hook module loads as an ES module (all its imports exist)', async () => {
   assert.ok(modules.length >= 20, `${modules.length} modules`);

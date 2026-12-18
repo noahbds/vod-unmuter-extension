@@ -5,8 +5,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { donorSources, noteSmallerAnswer, noteSmallerSkip, saveDirs, saveOrder, smallerFirst, smallerOdds, smallerPromising } from '../../src/hook/recovery/sound-sources.js';
 import { channel } from '../../src/hook/base/hook-state.js';
-import { importSaved, readBackupHeader } from '../../src/store/backup-db.js';
-import { serveChannel } from '../../src/store/serve.js';
+import { importSaved, readBackupHeader } from '../../src/store-worker/backup-db.js';
+import { serveChannel } from '../../src/store-worker/port-server.js';
 
 test.after(() => { if (channel && typeof channel.close === 'function') channel.close(); });
 

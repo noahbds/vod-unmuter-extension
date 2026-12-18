@@ -29,7 +29,7 @@ export async function flushGone() {
   const batch = [...goneQueue];
   goneQueue.clear();
   if (!batch.length) return;
-  // [[vod, [["<quality>/<suffix>", [numbers]], ...]], ...] (see store/gone-db.js)
+  // [[vod, [["<quality>/<suffix>", [numbers]], ...]], ...] (see store-worker/deleted-db.js)
   await callStore('goneAdd', [batch.map(([vod, files]) => [vod, [...files].map(([k, nums]) => [k, [...nums]])])])
     .catch((e) => log('debug', 'could not remember deleted files (only a speed-up)', e));
 }

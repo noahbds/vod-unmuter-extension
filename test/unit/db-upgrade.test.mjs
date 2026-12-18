@@ -1,4 +1,4 @@
-// src/store/db.js: version 4. A database 1.x left behind is emptied (it isn't
+// src/store-worker/database.js: version 4. A database 1.x left behind is emptied (it isn't
 // read anymore), with its separate "vod-unmuter-gone"; 2.x's version 3 keeps
 // everything but the unused `meta` store.
 import test from 'node:test';
@@ -10,7 +10,7 @@ const idb = createFakeIndexedDB();
 setupHookEnv({ page: true, idb });
 let n = 0;
 // A fresh copy of db.js (its own connection), as a new tab would have.
-const freshDb = () => import(src('store/db.js') + '?copy' + (++n));
+const freshDb = () => import(src('store-worker/database.js') + '?copy' + (++n));
 const row = (store) => [...idb.dbs.get('vod-unmuter').stores.get(store).rows.entries()];
 function make(name, version, stores) {
   const s = new Map();

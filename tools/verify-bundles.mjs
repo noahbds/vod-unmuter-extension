@@ -57,7 +57,7 @@ function makeSandbox(kind, opts = {}) {
       navigator: {},
       // Workers are only recorded, except the storage worker (the page's
       // "vod-unmuter-store" message): its port goes to `opts.storeHost`
-      // (src/store/serve.js on a fake IndexedDB), or nowhere.
+      // (src/store-worker/port-server.js on a fake IndexedDB), or nowhere.
       Worker: class {
         constructor(url, options) { this.url = String(url); this.options = options; rec.workers.push(this); }
         addEventListener() {}

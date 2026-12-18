@@ -88,7 +88,7 @@ async function fetchStub(input) {
 const { 'src/hook.js': code } = await buildBundles();
 globalThis.__vuScope = { indexedDB: createFakeIndexedDB() };
 globalThis.IDBKeyRange = FakeKeyRange;
-const { serve } = await import('../../src/store/serve.js');
+const { serve } = await import('../../src/store-worker/port-server.js');
 const pageIdb = createFakeIndexedDB();
 async function boot() {
   const { worker } = await sandboxCheck(code, { fetch: fetchStub, indexedDB: pageIdb, IDBKeyRange: FakeKeyRange, storeHost: (port) => serve(port), timers: true });

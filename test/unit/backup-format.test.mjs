@@ -8,7 +8,7 @@ const { indexedDB } = setupHookEnv({ page: true });
 const saved = await import(src('hook/saved-audio/saved-parts.js'));
 await import(src('hook/page-only/backup-relay.js')); // the page's __vodUnmuterStore
 // Backup files are made and read by the storage host (the backup page calls it directly).
-const backup = await import(src('store/backup-db.js'));
+const backup = await import(src('store-worker/backup-db.js'));
 const { recBytes, vodInfo } = await import(src('storage/records.js'));
 const state = await import(src('hook/base/hook-state.js'));
 

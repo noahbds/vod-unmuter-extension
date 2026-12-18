@@ -1,7 +1,7 @@
 // Hook module (page and player worker): see src/hook/hook-core.js.
 //
 // Saving step 2: make what was saved smaller (AAC at the chosen quality).
-// The work happens in the storage worker (src/store/compress-db.js), not in
+// The work happens in the storage worker (src/store-worker/compress-db.js), not in
 // Twitch's player worker: this asks for it, follows its progress for the
 // panel, and logs the result.
 

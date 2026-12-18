@@ -1,6 +1,6 @@
 // Page only (src/hook/page-only/): never part of the player worker's copy of the hook.
 //
-// Starts the storage worker (src/store/worker-entry.js, carried as a string:
+// Starts the storage worker (src/store-worker/store-worker.js, carried as a string:
 // __VU_STORE_WORKER__) on the page's own origin, connects the hook to it,
 // and answers the player workers' storage requests (hook/saved-audio/store-client.js) on
 // this tab's own BroadcastChannel. On www.twitch.tv it also keeps the

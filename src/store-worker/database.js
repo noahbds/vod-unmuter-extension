@@ -1,8 +1,8 @@
-// Storage worker (src/store/): runs in a worker of the twitch.tv page, so
+// Storage worker (src/store-worker/): runs in a worker of the twitch.tv page, so
 // saved audio lives in twitch.tv's storage. See worker-entry.js.
 
 import { scope } from '../hook/base/global-scope.js';
-import { log } from './log.js';
+import { log } from './store-log.js';
 
 // IndexedDB "vod-unmuter" (twitch.tv's), version 4:
 //   audio: "<vod folder>|<segment number>" -> record (storage/records.js)

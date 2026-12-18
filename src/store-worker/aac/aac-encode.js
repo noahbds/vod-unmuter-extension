@@ -1,12 +1,12 @@
-// Used by the storage worker (src/store/compress-db.js), which compresses
+// Used by the storage worker (src/store-worker/compress-db.js), which compresses
 // saved audio. No state but a cache of measured encoder delays.
 
-import { scope } from '../hook/base/global-scope.js';
-import { pickAacConfig } from './aac-config.js';
-export { KBPS } from './aac-config.js';
-import { concat, wrapAdts } from './adts-muxer.js';
+import { scope } from '../../hook/base/global-scope.js';
+import { pickAacConfig } from '../../media/aac-config.js';
+export { KBPS } from '../../media/aac-config.js';
+import { concat, wrapAdts } from '../../media/adts-muxer.js';
 import { wasmAvailable, wasmEncodePcm } from './aac-wasm.js';
-import { unlessStuck } from './stuck.js';
+import { unlessStuck } from './codec-watchdog.js';
 
 
 // ---- re-encoding (saving step 2, "High" / "Small" quality) --------------

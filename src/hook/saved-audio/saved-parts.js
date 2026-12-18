@@ -1,7 +1,7 @@
 // Hook module (page and player worker): see src/hook/hook-core.js.
 //
 // Saved audio, as the rest of the hook sees it. The records themselves live
-// in twitch.tv's storage (src/store/saved-db.js, in the storage worker), asked through
+// in twitch.tv's storage (src/store-worker/saved-db.js, in the storage worker), asked through
 // hook/saved-audio/store-client.js; turning a record back into sound happens here.
 
 import { settings } from '../base/hook-state.js';

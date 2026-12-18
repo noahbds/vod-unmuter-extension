@@ -58,12 +58,12 @@ async function fetchStub(input, init) {
 }
 
 const { 'src/hook.js': code, inputs } = await buildBundles();
-// The storage host (src/store/, the extension's frame in real life) runs
+// The storage host (src/store-worker/, the extension's frame in real life) runs
 // here in Node, on a fake IndexedDB, and serves the page's port.
 const storeIdb = createFakeIndexedDB();
 globalThis.__vuScope = { indexedDB: storeIdb };
 globalThis.IDBKeyRange = FakeKeyRange;
-const { serve } = await import('../../src/store/serve.js');
+const { serve } = await import('../../src/store-worker/port-server.js');
 const run = await sandboxCheck(code, { fetch: fetchStub, indexedDB: createFakeIndexedDB(), IDBKeyRange: FakeKeyRange, storeHost: (port) => serve(port) });
 const { page, worker, workerCode } = run;
 
