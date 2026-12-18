@@ -758,6 +758,10 @@ until it's finished, so no new code lands in the old layout.
   - `read-export.mjs` goes to `tools/`.
 
 ### Phase 3: dev code out of `main`'s files (if §8 question 1 says so)
+
+**Not done:** the answer to §8 question 1 was no. The trace calls stay on
+`dev-debugging` only.
+
 - The `trace(...)` calls from the 44 files move onto `main`, inside a check
   that the release build removes (`__VU_DEV_BUILD__` is already defined to
   `false` there).
@@ -828,6 +832,9 @@ until it's finished, so no new code lands in the old layout.
 ---
 
 ## 8. Questions to settle before starting
+
+Answers: 1 no (trace calls stay dev-only), 2 JSDoc `/** */`, 3 width 120,
+4 change the built paths, 5 keep them in `docs/dev/`.
 
 1. **Dev trace calls on `main` (phase 3)?**
    - Yes: `main`'s source gets ~100 `trace(...)` lines. The release build
