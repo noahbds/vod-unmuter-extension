@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+/** A file of the repository, as text. */
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
 const version = JSON.parse(read('manifest.json')).version;
