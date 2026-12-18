@@ -7,10 +7,18 @@ import { noteDeleted } from './leave-alone.js';
 import { menuUsedOwnTab, pickTab, sendToTab } from './work-tab.js';
 import { ACTION_DELETE, ACTION_LIST, VU_STORAGE } from '../common/messages.js';
 
-// Dev version (src/dev/collect/background/background-tools.js): the Dev page's requests need a
-// Twitch tab whose page runs this version's code.
+/**
+ * Dev version (src/dev/collect/background/background-tools.js): the Dev page's requests need a
+ * Twitch tab whose page runs this version's code.
+ */
 export const relayHooks = { dev: null };
 
+/**
+ * Sends a request of the menu to a Twitch tab and returns its answer. After
+ * deleting saved audio, auto-save leaves those VODs alone from now on
+ * (leave-alone.js); their Twitch ids come from the list. `quiet`: the Dev
+ * page's live view doesn't keep our tab open.
+ */
 export async function askTwitchTab(request, open) {
   let picked = await pickTab({ open, front: true });
   if (relayHooks.dev) picked = await relayHooks.dev(request, picked, open);
@@ -25,6 +33,6 @@ export async function askTwitchTab(request, open) {
   }
   const reply = await sendToTab(tabId, Object.assign({ vu: VU_STORAGE }, request));
   if (deletedIds.length && reply && !reply.error) await noteDeleted(deletedIds);
-  if (picked.opened && !request.quiet) await menuUsedOwnTab(); // (quiet: the Dev page's live view doesn't keep our tab open)
+  if (picked.opened && !request.quiet) await menuUsedOwnTab();
   return reply || { error: 'the Twitch tab did not answer' };
 }

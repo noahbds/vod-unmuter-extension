@@ -26,9 +26,11 @@ const SAMPLE_SIZE = 24;
  */
 const SKIP_REST_AFTER_H = 36;
 
-// Once a VOD is checked, its saved record learns how much of it was muted
-// and could be restored (plus its Twitch id and title when known), so the menu
-// can say "182 / 204 saved", why, and link to the VOD.
+/**
+ * Once a VOD is checked, its saved record learns how much of it was muted
+ * and could be restored (plus its Twitch id and title when known), so the menu
+ * can say "182 / 204 saved", why, and link to the VOD.
+ */
 export function noteVodTotals(job, checked) {
   if (settings.dev) noteDevCheck(job, checked);
   if (job.skipped && !job.saved.size) return;
@@ -44,24 +46,27 @@ export function noteVodTotals(job, checked) {
   updateVodInfo(job.vodKey, fields);
 }
 
-// Dev version only (settings.dev, see bridge.js): each finished check goes
-// in the VOD's history, so the menu can tell parts Twitch had deleted before
-// any check from parts saving was too late for (see noteVodCheck in
-// store-worker/saved-db.js). `checked`: a check just ended (else: only write one
-// still waiting). A VOD with nothing saved has no record yet: the check
-// waits on the job until the first part is saved (noteSaved calls
-// noteVodTotals again then).
+/**
+ * Dev version only (settings.dev, see bridge.js): each finished check goes
+ * in the VOD's history, so the menu can tell parts Twitch had deleted before
+ * any check from parts saving was too late for (see noteVodCheck in
+ * store-worker/saved-db.js). `checked`: a check just ended (else: only write one
+ * still waiting). A VOD with nothing saved has no record yet: the check
+ * waits on the job until the first part is saved (noteSaved calls
+ * noteVodTotals again then). Only parts settled by this check count (not: a
+ * network error, skipped on an old VOD, or a saved copy dropped after
+ * watching, "Parts ahead of me"), with the requests so far in this tab
+ * (request-stats.js).
+ */
 function noteDevCheck(job, checked) {
   if (checked) {
-    // Parts settled by this check (not: a network error, skipped on an old
-    // VOD, or a saved copy dropped after watching, "Parts ahead of me").
     const settled = job.segs.filter((s) => s.source !== undefined && !s.unknown && !s.skippedCheck && !s.removedAfterWatch);
     job.devCheck = {
       at: Date.now(), endedAt: job.live ? null : job.endedAt || null, auto: !!job.auto, live: !!job.live,
       muted: settled.map((s) => s.num),
       restorable: settled.filter((s) => s.source).map((s) => s.num),
       saved: [...job.saved],
-      requests: requestSnapshot(job.vodBase), // so far, in this tab (request-stats.js)
+      requests: requestSnapshot(job.vodBase),
       where: job.auto ? 'auto-save' : IS_PAGE ? 'page' : 'player',
       quality: job.dir,
     };
@@ -71,8 +76,10 @@ function noteDevCheck(job, checked) {
   noteVodCheck(job.vodKey, pending).then((ok) => { if (ok && job.devCheck === pending) job.devCheck = null; });
 }
 
-// Picks the next segment to check: once the initial spread sample is done,
-// segments at or ahead of the viewer's playhead come first, then wrap around.
+/**
+ * Picks the next segment to check: once the initial spread sample is done,
+ * segments at or ahead of the viewer's playhead come first, then wrap around.
+ */
 export function pickNextSegment(pool, position) {
   if (!pool.length) return null;
   if (position !== undefined && Number.isFinite(position)) {
@@ -88,8 +95,9 @@ export function pickNextSegment(pool, position) {
  * and waits until it's played again.
  * `report` (optional) collects each part's result for the logs.
  * - Gate the rest behind the spread sample on non-live VODs so an all-deleted
- *   VOD (even under 36 h old) short-circuits after the 24-segment spread sample
- *   instead of sending thousands of 403 requests.
+ * VOD (even under 36 h old) short-circuits after the 24-segment spread sample
+ * instead of sending thousands of 403 requests.
+ * - Several checks of one job can wait at once (the main one, and a re-check).
  * - Several checks of one job can wait at once (the main one, and a re-check).
  */
 async function checkSegments(job, order, sample, report) {
@@ -130,7 +138,6 @@ async function checkSegments(job, order, sample, report) {
   for (;;) {
     await Promise.all(Array.from({ length: MAX_PARALLEL }, worker));
     if ((!sampleQueue.length && !restQueue.length) || (sample && job.skipRest) || !job.paused) break;
-    // Several checks of one job can wait at once (the main one, and a re-check).
     trace('check', job, `paused: the player isn't playing ${job.dir} (${sampleQueue.length + restQueue.length} parts left)`, { left: sampleQueue.length + restQueue.length });
     await new Promise((resolve) => { (job.onResume || (job.onResume = [])).push(resolve); });
   }
@@ -162,6 +169,7 @@ export async function recheckSaved(job, segs) {
 /**
  * New muted segments in a VOD that is still recording.
  * - Save the new ones too (or right after a save that is running now).
+ * - Save the new ones too (or right after a save that is running now).
  */
 export async function checkMore(job, segs) {
   const started = Date.now();
@@ -173,7 +181,6 @@ export async function checkMore(job, segs) {
     (restored < segs.length ? ` · not yet: ${partStretches(segs.filter((s) => !s.source))}` : '') + ` · checked in ${seconds(started)}`, report);
   sendResult(job);
   noteVodTotals(job, true);
-  // Save the new ones too (or right after a save that is running now).
   if (job.saving) job.saveAgain = true;
   else job.savedAll = false;
   if (isCurrent(job)) maybeSaveAll(job);

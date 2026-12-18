@@ -25,10 +25,13 @@ const SUB_ONLY = /subscriber-only/i;
 /** Whether a run's error needs the viewer's attention. */
 const isProblem = (err) => !!err && !SUB_ONLY.test(err);
 
-// Dev version: a mark of its own when nothing else is shown
-// (src/dev/collect/background/background-tools.js): async () => { text, title } or null.
+/**
+ * Dev version: a mark of its own when nothing else is shown
+ * (src/dev/collect/background/background-tools.js): async () => { text, title } or null.
+ */
 export const badgeHooks = { dev: null };
 
+/** Shows the badge from the stored state. Only channels still in the list count. */
 export async function refreshBadge() {
   if (!api.action) return;
   const { autoState } = await api.storage.local.get({ autoState: EMPTY_STATE });
@@ -44,7 +47,7 @@ export async function refreshBadge() {
     await api.action.setBadgeText({ text });
     await api.action.setBadgeBackgroundColor({ color: problem ? '#dc2626' : extra ? '#b45309' : '#9146ff' });
     await api.action.setTitle({ title: problem ? 'VOD Unmuter: auto-save needs attention (open the menu)' : running ? 'VOD Unmuter: auto-saving…' : extra ? extra.title : 'VOD Unmuter' });
-  } catch (e) { /* ignore */ }
+  } catch (e) {}
 }
 
 /**
@@ -73,7 +76,8 @@ async function notify(rec, result, before) {
 }
 
 /**
- * Records what a Twitch tab's run gave for one VOD (logged, stored, notified).
+ * Records what a Twitch tab's run gave for one VOD (logged, stored, notified;
+ * in the dev version, also on the mute watch's timeline).
  * - Done once the stream is over and everything still on Twitch is saved
  *   (originals only ever disappear, so there's nothing more to get later).
  *   Nothing muted yet: Twitch may still mute parts in the hours after the
@@ -87,7 +91,7 @@ async function notify(rec, result, before) {
  *   change that. Try again only every 3 hours (in case you subscribe).
  */
 export function recordResult(result) {
-  noteMuteResult(result).catch(() => {}); // dev version: the mute watch's timeline
+  noteMuteResult(result).catch(() => {});
   if (result.ok) {
     log('info', `VOD ${result.vodId}: ${result.muted ? `${result.saved || 0} of ${result.restorable || 0} restorable muted parts saved` +
       ` (${((result.bytes || 0) / 1e6).toFixed(1)} MB)` + (result.muted > result.restorable ? ` · ${result.muted - result.restorable} of ${result.muted} already deleted by Twitch` : '') +

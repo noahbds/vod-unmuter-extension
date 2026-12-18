@@ -41,11 +41,13 @@ export const canSaveFetched = (seg) =>
   !!(savingOn(seg.job) && !seg.job.saved.has(seg.num) &&
     (saveMode() === 'whole' || (seg.job.position !== undefined && !seg.played && !notAhead(seg.job, seg))));
 
-// Downloads the muted segment and puts `audio` into it (MP4 VOD: `ownInit`
-// is the init file of the quality being watched).
-// A request to Twitch for the player, counted (request-stats.js).
-// Traced too (stage 'request', like the check's and saving's requests):
-// the Dev page's Requests tab counts from those.
+/**
+ * Downloads the muted segment and puts `audio` into it (MP4 VOD: `ownInit`
+ * is the init file of the quality being watched).
+ * A request to Twitch for the player, counted (request-stats.js).
+ * Traced too (stage 'request', like the check's and saving's requests):
+ * the Dev page's Requests tab counts from those.
+ */
 function playFetch(url, input, init) {
   const t0 = Date.now();
   return realFetch.call(scope, requestFor(url, input), init).then(
@@ -61,8 +63,10 @@ function playFetch(url, input, init) {
     });
 }
 
-// `ev` (dev version's trace): gets the muted file's download and the
-// splice's details.
+/**
+ * `ev` (dev version's trace): gets the muted file's download and the
+ * splice's details.
+ */
 async function spliced(seg, input, init, audio, ownInit, ev) {
   const t0 = Date.now();
   const muted = await playFetch(seg.urls.muted, input, init);
@@ -89,7 +93,8 @@ async function spliced(seg, input, init, audio, ownInit, ev) {
 
 /**
  * A muted part's file, with its sound when it can be, tried in order (the
- * debug log says what was tried before the answer, and how long it took):
+ * debug log says what was tried before the answer, and how long it took; the
+ * dev version's trace, every step with URLs, statuses, sizes and timings):
  * - a. Same quality: just serve the original file (and save its sound).
  * - b. A copy saved on this computer earlier.
  * - c. Another quality still has the original: borrow its audio (even across
@@ -105,7 +110,6 @@ async function fetchSegment(seg, input, init) {
   let uncertain = false;
   const t0 = Date.now();
   const steps = [];
-  // Dev version's trace: every step, with URLs, statuses, sizes and timings.
   const ev = tracing() ? { num: seg.num, startSec: seg.start, durationSec: seg.duration, quality: job.dir, container: job.mp4 ? 'mp4' : 'ts', requested: seg.urls['.ts'], sourceBefore: seg.source, savedCopy: job.saved.has(seg.num), steps: [] } : null;
   const played = (how) => {
     log('debug', `${jobName(job)}: playing ${partName(seg)}: ${how}` +
@@ -179,8 +183,6 @@ async function fetchSegment(seg, input, init) {
   const donor = hitIdx >= 0 ? donors[hitIdx] : null;
   if (found.includes(null)) uncertain = true;
   if (ev) ev.steps.push({ step: 'other qualities (asked at once, urgent: no queue)', donors: donors.map((d, i) => ({ source: d, url: donorUrls[i], answer: found[i] ? 'exists' : found[i] === false ? 'deleted' : 'unknown', from: remembered[i] ? 'memory (no request)' : 'request' })), chosen: donor });
-  // Answers already known (from the check) cost no request: say so, as
-  // for the Source files above.
   if (donors.length) {
     const what = (i) => `${prettyQuality(donors[i].split('/')[0])} ${found[i] ? 'found' : found[i] === false ? 'deleted' : 'no answer'}`;
     const asked = donors.map((s, i) => i).filter((i) => !remembered[i]), knew = donors.map((s, i) => i).filter((i) => remembered[i]);

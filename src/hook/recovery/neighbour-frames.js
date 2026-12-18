@@ -55,13 +55,15 @@ export async function fetchNeighbor(job, num, side, query = '') {
         return concat(take(frames));
       }
       trace('save', { job, num }, `${side} for part ${num}: ${dir} answered but had no AAC frames`, { from: dir, bytes: bytes.length });
-    } catch (e) { trace('save', { job, num }, `${side} for part ${num}: ${dir} failed`, { from: dir, error: e }); /* try the next quality */ }
+    } catch (e) { trace('save', { job, num }, `${side} for part ${num}: ${dir} failed`, { from: dir, error: e }); }
   }
   trace('save', { job, num }, `${side} for part ${num}: no quality had part ${other}, saved without a ${side}`, null);
   return null;
 }
-/** Muted parts next to it (the part before / after isn't muted: it plays from Twitch). */
-/** Whether part `num` is muted in this VOD. */
+/**
+ * Muted parts next to it (the part before / after isn't muted: it plays from Twitch). 
+ * Whether part `num` is muted in this VOD. 
+ */
 const mutedPart = (job, num) => (job.byNum && job.byNum.has(num)) || job.segs.some((s) => s.num === num);
 /** Whether part `num` starts a muted stretch. */
 export const startsStretch = (job, num) => !mutedPart(job, num - 1);

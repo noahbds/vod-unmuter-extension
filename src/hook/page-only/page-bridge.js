@@ -45,6 +45,11 @@ export function startPageBridge() {
    * requests (saved audio lives in twitch.tv's storage, which only the page
    * reaches), the diagnostic report, auto-saves and the followed channels.
    * - Every hook instance (this tab's player, other tabs) forgets them.
+   * - The Dev page (src/pages/dev/dev.html), in the dev version only
+   *   (dev/collect/page/page-tools.js): the persistent log, the saved VODs (with
+   *   their check history) and the requests, from the persistent log: every
+   *   tab's and worker's (this page's own counts, request-stats.js, miss the
+   *   player's worker).
    */
   async function answerStorage(request) {
     if (request.action === ACTION_BUILD) return { build: BUILD };
@@ -67,10 +72,8 @@ export function startPageBridge() {
       return auto ? auto.follows() : { error: 'unavailable' };
     }
     const store = window.__vodUnmuterStore;
-    // Dev page (src/pages/dev/dev.html): the persistent log, the saved VODs (with
-    // their check history) and this tab's request counts.
     if (request.action === ACTION_DEV) {
-      const tools = window.__vodUnmuterDevTools; // dev/collect/page/page-tools.js: the dev version only
+      const tools = window.__vodUnmuterDevTools;
       return tools ? tools.run(request.dev || {}) : { error: 'unavailable' };
     }
     if (request.action === ACTION_DEVTRACE) {
@@ -87,8 +90,6 @@ export function startPageBridge() {
       return {
         lines: (await store.devLog(Math.min(Number(request.limit) || 20000, 40000), Number(request.since) || 0)) || [],
         vods: await store.list(),
-        // From the persistent log: every tab's and worker's requests (this
-        // page's own counts, request-stats.js, miss the player's worker).
         requests: store.devRequests ? await store.devRequests(0) : null,
         stats: await callStore('devStats', [0]).catch(() => null),
         tools: await callStore('devToolList').catch(() => null),

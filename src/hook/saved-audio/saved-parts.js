@@ -51,6 +51,7 @@ export function noteStorageFull(e) {
   if (!storageFull) log('warn', 'browser storage for twitch.tv is full: saving stopped', e || '');
   storageFull = true;
 }
+/** Storage has room again. */
 export function clearStorageFull() { storageFull = false; }
 
 /**
@@ -89,15 +90,19 @@ export async function updateVodInfo(vod, fields) {
   return !!res;
 }
 
-// Dev version only: adds a check to the VOD's history (see noteVodCheck in
-// store-worker/saved-db.js). False when the VOD has nothing saved yet.
+/**
+ * Dev version only: adds a check to the VOD's history (see noteVodCheck in
+ * store-worker/saved-db.js). False when the VOD has nothing saved yet.
+ */
 export async function noteVodCheck(vod, check) {
   const res = await callStore('noteVodCheck', [vod, check]).catch(() => false);
   return !!res && !res.quotaExceeded;
 }
 
-// Saved VODs (records left with no part, which only remember a position,
-// are left out unless `all`).
+/**
+ * Saved VODs (records left with no part, which only remember a position,
+ * are left out unless `all`).
+ */
 export async function listSaved(all) {
   return (await callStore('listSaved', [!!all])) || [];
 }

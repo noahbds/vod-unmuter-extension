@@ -10,11 +10,14 @@ import { watchedVods } from './leave-alone.js';
 import { autoList, followedIsStale, followedNeedsTab, getFollowed, refreshFollowed } from './followed-channels.js';
 import { EVERY_MINUTES } from './auto-save-schedule.js';
 
-const BUSY_MINUTES = 45;      // safety: forget a run that never reported back
-// Dev version: each run is recorded (src/pages/dev/dev.html shows them), and a run
-// that comes much later than the alarm's period says so: the computer was
-// asleep or off, or the browser closed, and Twitch may have deleted
-// originals meanwhile.
+/** Safety: forget a run that never reported back */
+const BUSY_MINUTES = 45;
+/**
+ * Dev version: each run is recorded (src/pages/dev/dev.html shows them), and a run
+ * that comes much later than the alarm's period says so: the computer was
+ * asleep or off, or the browser closed, and Twitch may have deleted
+ * originals meanwhile.
+ */
 const GAP_MINUTES = EVERY_MINUTES * 2.5;
 
 /**
@@ -60,18 +63,21 @@ export function check(force, kind = force ? 'asked' : 'alarm') {
   return queued;
 }
 
+/**
+ * checkRun, noted in the dev version's run list. The run is noted when it
+ * starts (with the time since the last run of any kind was over, not only
+ * started); what became of it is added as it's known: `ms` (choosing and
+ * sending), `vods`, finishedAt (all saved), compressedAt.
+ */
 async function checkLogged(force, kind) {
   if (!isDevMode()) return checkRun(force, kind);
   const at = Date.now();
-  // (Since the last run of any kind was over, not only started.)
   const before = (await devLastRuns()).filter((r) => ['alarm', 'asked', 'end-watch'].includes(r.kind)).map((r) => Math.max(r.at, r.finishedAt || 0, r.compressedAt || 0));
   const last = before.length ? Math.max(...before) : null;
   const gap = last === null ? null : Math.max(0, at - last);
   if (gap !== null && gap > GAP_MINUTES * 6e4) {
     log('info', `dev: no auto-save run for ${(gap / 36e5).toFixed(1)} h (since ${new Date(last).toLocaleString()}): the computer was asleep or off, or the browser closed`);
   }
-  // The run, noted when it starts; what became of it is added as it's known:
-  // `ms` (choosing and sending), `vods`, finishedAt (all saved), compressedAt.
   const id = 'r' + at.toString(36);
   await devRun({ id, at, kind, gap, ver: VERSION });
   let result = null, error = '';
@@ -80,6 +86,7 @@ async function checkLogged(force, kind) {
   }
   return result;
 }
+/** A run's result in a few words, for the dev version's run list. */
 function describeRun(r, error) {
   if (error) return 'error: ' + error;
   if (!r) return 'no result';
@@ -90,9 +97,23 @@ function describeRun(r, error) {
   return r.ok ? 'nothing to save' : 'could not reach the Twitch tab';
 }
 
+/**
+ * One run: picks the VODs to save and hands them to a Twitch tab.
+ * - The dev version's run record keeps the settings (the channels: how many,
+ *   not which).
+ * - The channels the viewer follows are read again every few hours, in a
+ *   Twitch page that is there anyway (followed-channels.js followedNeedsTab).
+ *   A tab running old code counts as none.
+ * - Every way out that doesn't hand a run to our tab closes it (a tab left
+ *   from earlier, e.g. a run that never reported back, used to stay open
+ *   until a run had work for it).
+ * - What's already saved comes from the extension's copy of the saved list.
+ * - When the followed list is only due, it is read after the VODs are handed
+ *   over, so it never delays saving; it is used from the next run.
+ * - Our tab is closed even if the run never reports back.
+ */
 async function checkRun(force, kind, runId) {
   const settings = await api.storage.sync.get(DEFAULTS);
-  // (The channels: how many, not which.)
   devRunUpdate(runId, (r) => { r.settings = Object.assign({}, settings, { autoChannels: (settings.autoChannels || []).length }); });
   if (!autoSaveOn(settings)) {
     if (force) log('info', `auto-save: nothing to do: ${!settings.saveAudio ? 'saving is off in the menu' : 'no channel in the auto-save list'}`);
@@ -196,8 +217,6 @@ async function checkRun(force, kind, runId) {
     return { ok: false };
   }
   await devRunUpdate(runId, (r) => { r.work = work; r.tab = { id: picked.tab.id, own: !!picked.opened }; });
-  // The followed list is only used from the next run: refresh it after
-  // dispatching urgent VOD saving so it never delays saving.
   if (followedLater) refreshFollowed(picked).catch(() => {});
   if (picked.opened) closeOwnTabAfter(BUSY_MINUTES + 1);
   return { ok: true, work: work.length };

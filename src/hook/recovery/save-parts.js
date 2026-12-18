@@ -74,8 +74,8 @@ export function noteSaved(job, info) {
 /**
  * Saves run one at a time, so the storage limit is checked against
  * what's really on disk.
+ * The last save written: the next one waits for it. 
  */
-/** The last save written: the next one waits for it. */
 let saveQueue = Promise.resolve();
 /** Runs `task` after the previous one: writing to storage one part at a time. */
 const serially = (task) => {
@@ -92,15 +92,20 @@ export function storageFullFor(vod) {
   for (const j of jobs) if (j.vodKey === vod) { j.limitReached = true; j.storageFull = true; scheduleResult(j); }
 }
 
-// For the trace: did Twitch still have this part's small audio_only file when
-// a bigger one was downloaded? (What is known: nothing is asked for this.)
+/**
+ * For the trace: did Twitch still have this part's small audio_only file when
+ * a bigger one was downloaded? (What is known: nothing is asked for this.)
+ */
 const audioOnlyOf = (seg) => {
   const answers = ['-unmuted.ts', '.ts'].map((sfx) => known.get(urlFor(seg, 'audio_only/' + sfx, '.ts')));
   return answers.includes(true) ? 'exists' : answers.every((a) => a === false) ? 'deleted' : 'not asked';
 };
 
-// `dir`: the quality `bytes` were downloaded from (MP4 files need its init
-// file to find the sound). `timing`: what came before, in ms, for the trace.
+/**
+ * `dir`: the quality `bytes` were downloaded from (MP4 files need its init
+ * file to find the sound). `timing`: what came before, in ms, for the trace.
+ * Counts the save in `savedAdds`, for compress-requests.js.
+ */
 export async function saveFromBytes(seg, bytes, dir, isMp4, timing) {
   const job = seg.job;
   if (!savingOn(job) || job.limitReached || job.saved.has(seg.num)) return;

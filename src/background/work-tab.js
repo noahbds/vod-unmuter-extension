@@ -55,16 +55,18 @@ export async function runsThisBuild(tab) {
   return false;
 }
 
-// A Twitch tab to work in: { tab, opened } (`opened`: it's our own), or
-// { noAccess: true } (Firefox: the extension isn't allowed on twitch.tv, so
-// no page of it would answer), or null (none open, and `open` is false).
-// `front`: prefer the tab the user is looking at (the menu); otherwise one
-// they aren't (auto-save).
-// `current`: only one whose page runs this build's code (auto-save), or our
-// own; { oldPage: true } when the open ones don't and `open` is false.
-// `fresh`: not one that is already open (dev version: they run older code).
-// One at a time: two requests at once (the menu and an auto-save run) would
-// each open a tab, and only one would be remembered (the other stayed open).
+/**
+ * A Twitch tab to work in: { tab, opened } (`opened`: it's our own), or
+ * { noAccess: true } (Firefox: the extension isn't allowed on twitch.tv, so
+ * no page of it would answer), or null (none open, and `open` is false).
+ * `front`: prefer the tab the user is looking at (the menu); otherwise one
+ * they aren't (auto-save).
+ * `current`: only one whose page runs this build's code (auto-save), or our
+ * own; { oldPage: true } when the open ones don't and `open` is false.
+ * `fresh`: not one that is already open (dev version: they run older code).
+ * One at a time: two requests at once (the menu and an auto-save run) would
+ * each open a tab, and only one would be remembered (the other stayed open).
+ */
 let picking = Promise.resolve();
 /**
  * A Twitch tab to work in: { tab, opened } (`opened`: it's our own), or
@@ -88,6 +90,7 @@ function queued(fn) {
   return run;
 }
 
+/** pickTab, once it's its turn. */
 async function pickTabNow({ open, front = false, fresh = false, current = false } = {}) {
   if (!(await hasTwitchAccess(api))) return { noAccess: true };
   const own = await ownTabNow();
@@ -139,15 +142,19 @@ async function closeStrayNow() {
   return stray.length;
 }
 
-// Dev version (dev/collect/background/background-watch.js): told of each message and its reply.
+/** Dev version (dev/collect/background/background-watch.js): told of each message and its reply. */
 export const sendHooks = { sent: null };
-// Sends a bridge.js message to a tab, waiting for its scripts to load.
+/** Sends a bridge.js message to a tab, waiting for its scripts to load. */
 export async function sendToTab(tabId, message) {
   const at = Date.now();
   const reply = await sendPatient(tabId, message);
   if (sendHooks.sent) sendHooks.sent(tabId, message, reply, Date.now() - at);
   return reply;
 }
+/**
+ * Sends a bridge.js message to a tab, asking again every second for 10 s: the
+ * page's scripts may still be loading. null if it never answered.
+ */
 async function sendPatient(tabId, message) {
   for (let i = 0; i < 10; i++) {
     try {

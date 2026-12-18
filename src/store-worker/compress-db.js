@@ -13,18 +13,22 @@ import { watchers } from './aac/codec-watchdog.js';
 import { inflate } from '../media/deflate.js';
 import { partEntry, recBytes } from '../common/saved-format.js';
 
-// Where compression is now, for the dev version (dev/collect/store-worker/store-tools.js), which
-// says so when it stays at the same place: lane -> { vod, num, step, at }.
+/**
+ * Where compression is now, for the dev version (dev/collect/store-worker/store-tools.js), which
+ * says so when it stays at the same place: lane -> { vod, num, step, at }.
+ */
 export const compressAt = new Map();
 
-// Parts in a row whose encoder or decoder stopped answering (store-worker/aac/codec-watchdog.js)
-// before giving up until the next time: it isn't the parts.
+/**
+ * Parts in a row whose encoder or decoder stopped answering (store-worker/aac/codec-watchdog.js)
+ * before giving up until the next time: it isn't the parts.
+ */
 const STUCK_IN_A_ROW = 3;
 const LEAD_FRAMES = 8;
 /** Of the next saved part, encoded after each part (see reencode's nextHead). */
 const NEXT_FRAMES = 3;
 
-// The ADTS frames of an "adts" or "aac" record ([] for anything else).
+/** The ADTS frames of an "adts" or "aac" record ([] for anything else). */
 export async function framesOf(rec) {
   if (!rec || (rec.fmt !== 'adts' && rec.fmt !== 'aac')) return [];
   return splitAdts(rec.fmt === 'adts' && rec.packed ? await inflate(rec.data) : rec.data);
@@ -105,7 +109,8 @@ export function compressVod(vod, kbps, lanes, onProgress) {
  * `trail` with its last: hook/recovery/save-parts.js). So the parts are
  * looked at as stretches: parts of different stretches don't need each
  * other's sound. Two encoders at once only help where encoding is the slow,
- * WebAssembly one.
+ * WebAssembly one. The dev version's trace gets each stretch's time and its
+ * encoder lane.
  */
 async function compressOne(vod, kbps, lanes, onProgress) {
   const count = { aac: 0, already: 0, kept: 0, failed: 0, hung: 0 };
@@ -128,6 +133,11 @@ async function compressOne(vod, kbps, lanes, onProgress) {
   }
   const todo = stretches.filter((x) => x.length);
 
+  /**
+   * Compresses one stretch, in order, in encoder lane `n`. `ahead` ({ num,
+   * rec }) is the next part, already read for its start. A part saved before
+   * 2.2.0 (no `fmt`) gets its entry noted.
+   */
   async function compressStretch(nums, n) {
     let prev = { num: null, frames: null };
     let ahead = null;
@@ -200,15 +210,18 @@ async function compressOne(vod, kbps, lanes, onProgress) {
     }
   }
   const atOnce = lanes > 1 && todo.length > 1 && !(await pickAacConfig(48000, 2, kbps)) ? Math.min(lanes, MAX_ENCODERS) : 1;
-  // (For the dev version's trace: each stretch's time, and its encoder lane.)
   const timings = [];
+  /**
+   * One encoder lane: compresses stretches until none is left, then says it
+   * is done (it isn't still at its last step: it waits for the others).
+   */
   const lane = async (_, n) => {
     while (todo.length && !full && !gaveUp) {
       const nums = todo.shift(), t0 = Date.now();
       await compressStretch(nums, n + 1);
       timings.push({ from: nums[0], to: nums[nums.length - 1], parts: nums.length, ms: Date.now() - t0, lane: n + 1 });
     }
-    compressAt.delete(n + 1); // nothing left for this lane: it isn't still at its last step (it waits for the others)
+    compressAt.delete(n + 1);
   };
   await Promise.all(Array.from({ length: atOnce }, lane));
   if (info) { at(1, null, 'counting what is stored'); info = (await vodTotals(vod)) || info; }

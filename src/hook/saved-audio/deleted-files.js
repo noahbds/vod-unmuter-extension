@@ -61,6 +61,7 @@ export async function loadGone(job) {
 
 /** Forgets a VOD's deleted files (every VOD's without one), on disk. */
 export const clearGone = (vod) => callStore('clearGone', [vod]).catch(() => {});
+/** Drops the deleted files waiting to be written (dev tools). */
 export function dropGoneQueue() {
   clearTimeout(goneTimer);
   goneTimer = null;

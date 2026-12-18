@@ -34,6 +34,10 @@ let settingsLoaded = false;
 //   and self-check.
 // - savedChanged: audio was imported from a backup: used for parts still
 //   muted.
+// - settings also sends the dev log's lines held until now
+//   (dev/collect/hook/dev-log.js).
+// - "Ahead of me": after 20 s of continuous playback, everything before the
+//   position (minus those 20 s) is behind you, watched or skipped.
 if (channel) {
   channel.addEventListener('message', async (ev) => {
     const m = ev.data;
@@ -57,7 +61,7 @@ if (channel) {
     }
     if (m.type === 'settings' && m.settings) {
       const before = updateSettings(m.settings);
-      if (devSink.flush) devSink.flush(); // the dev log's lines held until now (dev/collect/hook/dev-log.js)
+      if (devSink.flush) devSink.flush();
       const changed = Object.keys(settings).filter((k) => k in before && JSON.stringify(settings[k]) !== JSON.stringify(before[k]));
       const show = JSON.stringify;
       if (changed.length) {
@@ -122,8 +126,6 @@ if (channel) {
         s.played = true;
         done.push(s);
       }
-      // "Ahead of me": after 20 s of continuous playback, everything before
-      // the position (minus those 20 s) is behind you, watched or skipped.
       const run = job.playStretch && Math.abs(m.from - job.playStretch.end) <= 1.5 ? job.playStretch : (job.playStretch = { start: m.from, end: m.from });
       run.end = m.to;
       if (run.end - run.start >= AHEAD_MIN_PLAY) {

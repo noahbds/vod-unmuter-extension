@@ -42,16 +42,20 @@ async function checkDeletedVods(vods) {
 /**
  * One line per VOD: "18 nov. · 94 / 108 parts · 19 MB", plus why the rest
  * isn't saved when that's known.
+ * "Dec 12". 
  */
-/** "Dec 12". */
 const shortDay = (t) => new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-// Dev version only (a temporary or unpacked install): why parts weren't
-// saved, from the VOD's check history (store-worker/saved-db.js noteVodCheck):
-// deleted before any check could save them, or lost between two checks
-// (saving too late, e.g. the computer asleep). Hover for every check.
+/**
+ * Dev version only (a temporary or unpacked install): why parts weren't
+ * saved, from the VOD's check history (store-worker/saved-db.js noteVodCheck):
+ * deleted before any check could save them, or lost between two checks
+ * (saving too late, e.g. the computer asleep). Hover for every check.
+ */
 let devMode = false;
 api.storage.local.get({ devInstall: false }).then((r) => { devMode = !!r.devInstall; if (devMode && lastReply) render(lastReply); }).catch(() => {});
+/** A duration in minutes or hours, for the dev lines. */
 const span = (ms) => (ms < 36e5 ? `${Math.max(0, Math.round(ms / 6e4))} min` : `${(ms / 36e5).toFixed(ms < 36e6 ? 1 : 0)} h`);
+/** The dev version's lines under a VOD: what its checks found, or null. */
 function devLines(v) {
   const checks = devMode && v.dev && v.dev.checks;
   if (!checks || !checks.length) return null;
@@ -68,6 +72,7 @@ function devLines(v) {
   return { text, detail };
 }
 
+/** A VOD's lines in the list: when, how many parts, how big, and why not all. */
 function vodLines(v) {
   const parts = v.muted ? `${v.segments} / ${v.muted} parts` : `${v.segments} parts`;
   const main = `${v.streamedAt ? shortDay(v.streamedAt) : '?'} · ${parts} · ${mb(v.bytes)}`;

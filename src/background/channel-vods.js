@@ -107,20 +107,37 @@ function saveFirst(a, b) {
 }
 
 
-// VODs of the auto-save channels that may still have originals to save.
-// `saved` (vodId -> { segments, restorable, checkedAt }, from the extension's
-// copy of the saved list): a VOD whose restorable parts are all saved, checked
-// after its stream ended, needs no new check, even if auto-save never saw it
-// (saved while watching) or forgot it.
-// `preview`: told every decision instead of recording them (the Dev page's
-// "what would it pick?", on a copy of the state). `watched`: what you played
-// of each VOD (leave-alone.js).
+/**
+ * VODs of the auto-save channels that may still have originals to save.
+ * `saved` (vodId -> { segments, restorable, checkedAt }, from the extension's
+ * copy of the saved list): a VOD whose restorable parts are all saved, checked
+ * after its stream ended, needs no new check, even if auto-save never saw it
+ * (saved while watching) or forgot it.
+ * `preview`: told every decision instead of recording them (the Dev page's
+ * "what would it pick?", on a copy of the state). `watched`: what you played
+ * of each VOD (leave-alone.js).
+ * - Each VOD's decision is one note; the dev version's trace gets every VOD
+ *   looked at, why, and the decision's inputs.
+ * - Channels with nothing to do get one summary line, not one line each (with
+ *   "Channels I follow" there can be hundreds); the VODs to save are put in
+ *   order once every channel is known (saveFirst).
+ * - A VOD to leave alone is left alone even for "Check now" and whatever
+ *   Twitch mutes later: yours to decide.
+ * - A done VOD is done no more when more was muted since.
+ * - How much of it Twitch has muted comes from Twitch's API (measured: it
+ *   matches the muted parts of the VOD's playlist). It decides whether the
+ *   Twitch tab is needed at all; null: not given, the tab checks.
+ * - Muted since the last run looked at it: no waiting, Twitch may be deleting
+ *   the originals already.
+ * - Without Twitch's mute info: a live stream every 2 hours.
+ * - Each VOD keeps the muted seconds this run is sent for (`runMutedSeconds`,
+ *   for run-results.js).
+ * - VODs older than Twitch's 60-day limit are forgotten.
+ */
 export async function findWork(channels, state, force, saved = new Map(), runId = '', preview = null, watched = {}) {
   const now = Date.now();
   const work = [];
-  const decisions = []; // dev version's trace: every VOD looked at, and why
-  // Channels with nothing to do get one summary line, not one line each
-  // (with "Channels I follow" there can be hundreds).
+  const decisions = [];
   const quiet = { none: 0, done: 0, waiting: 0 };
   const candidates = [];
   const looked = [];
@@ -155,7 +172,6 @@ export async function findWork(channels, state, force, saved = new Map(), runId 
         const live = v.status === 'RECORDING';
         const endedAt = new Date(v.createdAt).getTime() + v.lengthSeconds * 1000;
         const what = `VOD ${v.id} (${live ? 'still live' : 'ended ' + hoursAgo(endedAt)})`;
-        // Each VOD's decision: one note (and, for the dev trace, its inputs).
         const note = (text) => { notes.push(text); decisions.push({ channel: login, vodId: v.id, live, endedAt: live ? null : new Date(endedAt).toISOString(), lengthSec: v.lengthSeconds, mutedSecondsApi: mutedSecondsOf(v), decision: text.slice(what.length + 2), rec: { lastRun: rec.lastRun || null, retryAfter: rec.retryAfter || null, saved: rec.saved, restorable: rec.restorable, checkedMutedSeconds: rec.checkedMutedSeconds, error: rec.error || null } }); };
         if (!live && now - endedAt > WINDOW_HOURS * 36e5) continue;
         const rec = state.vods[v.id] || (state.vods[v.id] = { channel: login, createdAt: v.createdAt });
@@ -171,11 +187,8 @@ export async function findWork(channels, state, force, saved = new Map(), runId 
         if (!rec.done && !live && s && s.restorable > 0 && s.segments >= s.restorable && s.checkedAt > endedAt && !(mutedSeconds > partsSeconds(s.muted || s.restorable))) {
           Object.assign(rec, { done: true, saved: s.segments, restorable: s.restorable, muted: s.muted || s.restorable, error: null });
         }
-        if (rec.done && mutedSeconds > coveredSeconds(rec)) Object.assign(rec, { done: false, checkedMutedSeconds: null }); // more was muted since
+        if (rec.done && mutedSeconds > coveredSeconds(rec)) Object.assign(rec, { done: false, checkedMutedSeconds: null });
         if (rec.done) { note(`${what}: done (${rec.saved || 0}/${rec.restorable || 0} saved)`); continue; }
-        // How much of it Twitch has muted, from Twitch's API (measured: it
-        // matches the muted parts of the VOD's playlist). It decides whether
-        // the Twitch tab is needed at all; null: not given, the tab checks.
         rec.mutedSeconds = mutedSeconds;
         if (mutedSeconds === 0) {
           Object.assign(rec, { muted: 0, error: null });
@@ -191,7 +204,6 @@ export async function findWork(channels, state, force, saved = new Map(), runId 
         }
         const lastMuted = rec.runMutedSeconds ?? rec.checkedMutedSeconds;
         const newMuting = mutedSeconds !== null && lastMuted != null && mutedSeconds > lastMuted;
-        // Without Twitch's mute info: a live stream every 2 hours.
         if (!force && live && mutedSeconds === null && rec.lastRun && now - rec.lastRun < LIVE_EVERY_MINUTES * 6e4) { note(`${what}: checked ${hoursAgo(rec.lastRun)}, again every ${LIVE_EVERY_MINUTES / 60} h while live`); continue; }
         if (!force && !newMuting && !isLagging(rec) && rec.lastRun && now - rec.lastRun < RETRY_MINUTES * 6e4) { note(`${what}: tried ${hoursAgo(rec.lastRun)}, again after ${RETRY_MINUTES} min`); continue; }
         if (!force && !newMuting && rec.retryAfter && now < rec.retryAfter) { note(`${what}: ${rec.error || 'nothing muted yet'}, checked again at ${new Date(rec.retryAfter).toLocaleTimeString()}`); continue; }
@@ -224,7 +236,6 @@ export async function findWork(channels, state, force, saved = new Map(), runId 
   if (parts.length) log('info', `other channels: ${parts.join(', ')}`);
   devSelection(runId, decisions);
   devTrace('auto-save', `VOD selection: ${work.length} to save of ${decisions.length} recent VOD(s)`, { force: !!force, windowHours: WINDOW_HOURS, lateAfterHours: LATE_AFTER_HOURS, latePerRun: force === 'all' ? null : LATE_PER_RUN, retryMinutes: RETRY_MINUTES, liveEveryMinutes: LIVE_EVERY_MINUTES, work, decisions });
-  // Forget VODs older than Twitch's 60-day limit.
   for (const [id, v] of Object.entries(state.vods)) {
     if (now - new Date(v.createdAt).getTime() > 61 * 864e5) delete state.vods[id];
   }

@@ -41,6 +41,7 @@ const MAX_WAIT_MS = 15000;
 function startSavedListCopy() {
   if (location.hostname !== 'www.twitch.tv' || window !== window.top) return;
   let timer = null, initTimer = null, firstChange = 0, persistAsked = false;
+  /** Asks the browser to keep twitch.tv's storage (once, while the page is seen; it may decline). */
   async function ensurePersistentStorage() {
     if (persistAsked || location.pathname === '/robots.txt') return;
     if (document.visibilityState !== 'visible') {
@@ -79,7 +80,7 @@ function startSavedListCopy() {
   try {
     const totalCh = new BroadcastChannel('vod-unmuter-saved-total');
     totalCh.addEventListener('message', scheduleSend);
-  } catch (e) { /* ignore */ }
+  } catch (e) {}
   if (channel) {
     channel.addEventListener('message', (ev) => {
       if (ev.data && ev.data.type === 'devClear' && ev.data.all) {

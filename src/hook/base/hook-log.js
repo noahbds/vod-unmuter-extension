@@ -38,12 +38,16 @@ function rememberLine(where, level, text) {
   if (logLines.length > LOG_KEEP) logLines.shift();
 }
 
-// The dev version's persistent log (dev/collect/hook/dev-log.js) gets every line,
-// debug ones included even with "Debug logging" off (they are not shown
-// in the console then).
+/**
+ * The dev version's persistent log (dev/collect/hook/dev-log.js) gets every line,
+ * debug ones included even with "Debug logging" off (they are not shown
+ * in the console then).
+ */
 const toDevLog = (where, level, text) => { if (devSink.add) devSink.add({ t: Date.now(), where, level, text }); };
+/** Whether the dev version's log wants lines now. */
 const devWanted = () => !!(devSink.add && devSink.wanted && devSink.wanted());
 
+/** - no console */
 export function log(level, ...args) {
   const where = typeof args[0] === 'string' && args[0].startsWith('@') ? args.shift().slice(1) : WHERE;
   const shown = level !== 'debug' || (typeof settings !== 'undefined' && settings.debug);
@@ -79,18 +83,11 @@ export function logGroup(level, title, lines, where = WHERE) {
   } catch (e) {}
 }
 
-// ---- trace (dev version only) -------------------------------------------
-// A technical record of each step, for developers: what was fetched (URL
-// without its query, HTTP status, size, time), what was parsed (playlist
-// tags, MPEG-TS PIDs and PTS, MP4 tracks, AAC frames) and what was decided.
-// `stage`: playlist, check, request, limit, container, play, splice, save,
-// handoff, compress, auto-save. `about`: the segment or the job it concerns
-// (its VOD folder, quality and part number become fields the Dev page
-// filters on), or null. `data`: any plain object, scrubbed (URL queries
-// hold tokens: removed) and capped in size. Never shown in the console;
-// the Dev page's Trace tab shows it.
+/** Trace data is cut beyond this many characters of JSON. */
 const TRACE_MAX_JSON = 12000;
+/** A URL: its query is cut (it holds tokens). */
 const TOKEN_RE = /^https?:\/\//;
+/** `v` made safe and small for a trace: URL queries cut, long text and deep objects shortened. */
 export function scrub(v, depth = 0) {
   if (v == null || typeof v === 'number' || typeof v === 'boolean') return v;
   if (typeof v === 'string') return TOKEN_RE.test(v) ? v.split(/[?#]/)[0] : v.length > 2000 ? v.slice(0, 2000) + '…' : v;
@@ -112,7 +109,19 @@ export function scrub(v, depth = 0) {
   }
   return String(v);
 }
+/** Whether traces are being kept (the Dev page is on). */
 export const tracing = () => devWanted();
+/**
+ * Traces a step (dev version only): a technical record of each step, for developers: what was fetched (URL
+ * without its query, HTTP status, size, time), what was parsed (playlist
+ * tags, MPEG-TS PIDs and PTS, MP4 tracks, AAC frames) and what was decided.
+ * `stage`: playlist, check, request, limit, container, play, splice, save,
+ * handoff, compress, auto-save. `about`: the segment or the job it concerns
+ * (its VOD folder, quality and part number become fields the Dev page
+ * filters on), or null. `data`: any plain object, scrubbed (URL queries
+ * hold tokens: removed) and capped in size. Never shown in the console;
+ * the Dev page's Trace tab shows it.
+ */
 export function trace(stage, about, text, data, where = WHERE) {
   if (!devWanted()) return;
   const line = { t: Date.now(), where, level: 'trace', stage, text: shortUrl(text) };
@@ -129,10 +138,12 @@ export function trace(stage, about, text, data, where = WHERE) {
   }
   devSink.add(line);
 }
-// The time since `t0`, in ms, rounded: for trace data.
+/** The time since `t0`, in ms, rounded: for trace data. */
 export const msSince = (t0) => Math.round(Date.now() - t0);
-// A few response headers worth seeing (only these are readable cross-origin
-// without Twitch exposing more: the CORS-safelisted ones).
+/**
+ * A few response headers worth seeing (only these are readable cross-origin
+ * without Twitch exposing more: the CORS-safelisted ones).
+ */
 export function headersOf(r) {
   const out = {};
   try {
@@ -140,6 +151,6 @@ export function headersOf(r) {
       const v = r && r.headers && r.headers.get(k);
       if (v) out[k] = v;
     }
-  } catch (e) { /* none */ }
+  } catch (e) {}
   return out;
 }

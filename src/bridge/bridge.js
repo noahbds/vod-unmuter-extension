@@ -16,6 +16,14 @@ import {
 const api = globalThis.browser || globalThis.chrome;
 
 let isDev = false, autoSaves = false;
+/**
+ * Sends the settings to the page (the defaults if storage can't be read),
+ * with, for "Auto-save channels I follow", the list the background read last,
+ * and the WebAssembly AAC encoder's address (store-worker/aac/aac-wasm.js):
+ * the page can't know the extension's. In the dev version (a temporary or
+ * unpacked install, noted by background.js), also that it is, and the Dev
+ * page's failure switches (src/dev/collect/hook/hook-tools.js).
+ */
 async function sendSettings() {
   let settings = DEFAULTS;
   try { settings = await api.storage.sync.get(DEFAULTS); } catch (e) {}
@@ -25,18 +33,14 @@ async function sendSettings() {
     if (settings.autoFollowed) followedLogins = ((await api.storage.local.get({ followedChannels: null })).followedChannels || {}).logins || [];
   } catch (e) {}
   let version = '';
-  try { version = api.runtime.getManifest().version; } catch (e) { /* ignore */ }
-  // Dev version (temporary or unpacked install, noted by background.js).
+  try { version = api.runtime.getManifest().version; } catch (e) {}
   let dev = false;
-  try { dev = !!(await api.storage.local.get({ devInstall: false })).devInstall; } catch (e) { /* ignore */ }
-  // The WebAssembly AAC encoder's address (store-worker/aac/aac-wasm.js): the page
-  // can't know the extension's.
+  try { dev = !!(await api.storage.local.get({ devInstall: false })).devInstall; } catch (e) {}
   let aacEncoderUrl = null;
-  try { aacEncoderUrl = api.runtime.getURL('aac-encoder.js'); } catch (e) { /* ignore */ }
-  // Dev version: the Dev page's failure switches (src/dev/collect/hook/hook-tools.js).
+  try { aacEncoderUrl = api.runtime.getURL('aac-encoder.js'); } catch (e) {}
   let devFaults = null;
   isDev = dev;
-  if (dev) try { devFaults = (await api.storage.local.get({ devFaults: null })).devFaults; } catch (e) { /* none */ }
+  if (dev) try { devFaults = (await api.storage.local.get({ devFaults: null })).devFaults; } catch (e) {}
   postToPage(window, { settings: Object.assign({}, settings, { version, followedLogins, dev, aacEncoderUrl }, dev ? { devFaults } : {}) });
 }
 
@@ -79,9 +83,11 @@ function cacheSavedList(reply) {
   api.storage.local.set({ savedCache: { at: Date.now(), vods: reply.vods, quota: reply.quota || null } }).catch(() => {});
 }
 
-// Dev version: serious problems the page's dev log just got (a crash, a hang,
-// sound lost), for the toolbar icon (src/dev/collect/background/background-tools.js). Any script
-// on twitch.tv can post this: only short texts, at most 50, dev version only.
+/**
+ * Dev version: serious problems the page's dev log just got (a crash, a hang,
+ * sound lost), for the toolbar icon (src/dev/collect/background/background-tools.js). Any script
+ * on twitch.tv can post this: only short texts, at most 50, dev version only.
+ */
 async function noteDevAlerts(alerts) {
   if (!Array.isArray(alerts)) return;
   const { devInstall, devAlerts } = await api.storage.local.get({ devInstall: false, devAlerts: {} });
@@ -94,7 +100,7 @@ async function noteDevAlerts(alerts) {
   await api.storage.local.set({ devAlerts: Object.fromEntries(kept) });
 }
 
-// What auto-save should leave alone (background/leave-alone.js).
+/** What auto-save should leave alone (background/leave-alone.js). */
 const vodNews = (news) => { if (/^\d{1,20}$/.test(String(news.vodId))) api.runtime.sendMessage(Object.assign({ vu: VU_VOD_NEWS }, news)).catch(() => {}); };
 
 window.addEventListener('message', (ev) => {
@@ -137,7 +143,9 @@ let compressing = 0;
  * The extension's messages (background.js, menu-requests.js).
  * - STORAGE (the popup, through the background: list, delete, pin, compress,
  *   diagnostic report; and the background's "channels I follow" read): passed
- *   to the page, answered asynchronously.
+ *   to the page, answered asynchronously. `filter`, `limit` and `since` are
+ *   the Dev page's searches (without them the page answered every search with
+ *   the newest lines, unfiltered).
  * - AUTOSAVE (the background: save these VODs): answered at once, then each
  *   VOD and the end are reported as separate messages (saving can take
  *   minutes). Two VODs at a time in the extension's own tab; one in a Twitch
@@ -147,15 +155,15 @@ let compressing = 0;
  * - Once everything is saved, the next run may start, while this one's parts
  *   are made smaller (that has no deadline, saving does). Our own tab stays
  *   open until it's done (background/work-tab.js). `compressing` goes up
- *   before the message, so an earlier run's end doesn't close the tab; a run
- *   that started meanwhile ends the same way, so this one says nothing.
+ *   before the message, so an earlier run's end doesn't close the tab. `more`:
+ *   a run that started meanwhile ends the same way, so this one says nothing
+ *   (except in the dev version, which records how each run's compression
+ *   ended).
  */
 function onExtensionMessage(msg, sender, sendResponse) {
   if (!msg) return undefined;
 
   if (msg.vu === VU_STORAGE) {
-    // (filter, limit, since: the Dev page's searches; without them the page
-    // answered every search with the newest lines, unfiltered.)
     askPage({ action: msg.action, vodKeys: msg.vodKeys, pinned: msg.pinned, quality: msg.quality, filter: msg.filter, limit: msg.limit, since: msg.since, dev: msg.dev },
       msg.action === ACTION_DIAG ? 4000 : msg.action === ACTION_COMPRESS ? 5 * 60 * 1000 : msg.action === ACTION_FOLLOWS || msg.action === ACTION_DEVTRACE || msg.action === ACTION_DEV || msg.action === ACTION_DEVLOG ? 60000 : 15000)
       .then((reply) => { cacheSavedList(reply); sendResponse(reply); });
@@ -196,17 +204,15 @@ function onExtensionMessage(msg, sender, sendResponse) {
       };
       await Promise.all(Array.from({ length: Math.min(AUTOSAVE_AT_ONCE, ids.length) }, worker));
       autoBusy = false;
-      compressing++; // (before the message: an earlier run's end must not close the tab)
-      try { await api.runtime.sendMessage({ vu: VU_AUTOSAVE_FINISHED, compressing: true, run: msg.run }); } catch (e) { /* ignore */ }
+      compressing++;
+      try { await api.runtime.sendMessage({ vu: VU_AUTOSAVE_FINISHED, compressing: true, run: msg.run }); } catch (e) {}
       const r = await askPage({ action: ACTION_AUTOCOMPRESS }, 30 * 60 * 1000);
       compressing--;
-      // `more`: another run started meanwhile, it ends this way too (said only
-      // in the dev version, which records how each run's compression ended).
       const more = autoBusy || compressing > 0;
       if (more && !isDev) return;
       if (!more) postToPage(window, { work: { type: 'finished' } });
       const error = r && r.error ? String(r.error) : undefined;
-      try { await api.runtime.sendMessage({ vu: VU_AUTOSAVE_COMPRESSED, run: msg.run, more, outcome: !error ? 'done' : error === 'timeout' ? 'timeout' : 'failed', error, freed: r && r.freed }); } catch (e) { /* ignore */ }
+      try { await api.runtime.sendMessage({ vu: VU_AUTOSAVE_COMPRESSED, run: msg.run, more, outcome: !error ? 'done' : error === 'timeout' ? 'timeout' : 'failed', error, freed: r && r.freed }); } catch (e) {}
     })();
     return undefined;
   }

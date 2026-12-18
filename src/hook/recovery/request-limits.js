@@ -16,20 +16,28 @@ export const MAX_PARALLEL = 48;
 /** Background downloads for saving (measured: 76 s -> 32 s for 253) */
 export const SAVE_PARALLEL = 8;
 
-// Runs at most `max` tasks at once, in order. When Twitch says "too many
-// requests" (429) or is overloaded (503), `slowDown()` halves how many run at
-// once; once it has answered normally for `recoverMs` (no 429/503 in that
-// time), the next answer puts it back to `max` at once (an outage ends all
-// at once: climbing back slowly only made checks take longer).
+/**
+ * Runs at most `max` tasks at once, in order. When Twitch says "too many
+ * requests" (429) or is overloaded (503), `slowDown()` halves how many run at
+ * once; once it has answered normally for `recoverMs` (no 429/503 in that
+ * time), the next answer puts it back to `max` at once (an outage ends all
+ * at once: climbing back slowly only made checks take longer).
+ * - Takes `task` if it can start soon: a slot is free, or fewer than `limit`
+ *   tasks wait (one more round). False otherwise.
+ * - A new ceiling (back-off still halves below it). (Unchanged: keep any
+ *   back-off in progress, e.g. a second auto-saved VOD starting while Twitch
+ *   asked to slow down.)
+ */
 export function makeLimiter(max, recoverMs = 5000, name = 'requests') {
   let active = 0, limit = max, lastBusy = 0;
   const waiting = [];
   const next = () => { while (active < limit && waiting.length) waiting.shift()(); };
+  /** - for the task to read as it starts (dev version's trace) */
   const limited = (task) => new Promise((resolve, reject) => {
     const asked = Date.now();
     waiting.push(() => {
       active++;
-      limited.waited = Date.now() - asked; // for the task to read as it starts (dev version's trace)
+      limited.waited = Date.now() - asked;
       task().then(resolve, reject).finally(() => { active--; next(); });
     });
     next();
@@ -50,16 +58,11 @@ export function makeLimiter(max, recoverMs = 5000, name = 'requests') {
   };
   limited.limit = () => limit;
   limited.state = () => ({ running: active, waiting: waiting.length, limit });
-  // Takes `task` if it can start soon: a slot is free, or fewer than
-  // `limit` tasks wait (one more round). False otherwise.
   limited.tryRun = (task) => {
     if (active + waiting.length >= 2 * limit) return false;
     limited(task).catch(() => {});
     return true;
   };
-  // A new ceiling (back-off still halves below it).
-  // (Unchanged: keep any back-off in progress, e.g. a second auto-saved VOD
-  // starting while Twitch asked to slow down.)
   limited.setMax = (n) => {
     if (n === max) return;
     trace('limit', null, `${name}: at most ${n} at a time (was ${max})`, { limiter: name, from: max, to: n });
@@ -90,7 +93,7 @@ export function makeBytesGate(max) {
 }
 /** About 4 Source files, or every slot with smaller ones. */
 export const saveBytes = makeBytesGate(45e6);
-// takes the room for `seg`'s download; a real wait is traced.
+/** takes the room for `seg`'s download; a real wait is traced. */
 export async function takeRoom(seg, dir, bytes) {
   const t0 = Date.now(), held = saveBytes.held();
   const giveBack = await saveBytes.take(bytes);
@@ -98,8 +101,10 @@ export async function takeRoom(seg, dir, bytes) {
   if (ms >= 20) trace('limit', seg, `part ${seg.num}: waited ${ms} ms for room (45 MB of downloads at once)`, { waitedForRoomMs: ms, heldBytes: held, bytes, quality: dir });
   return giveBack;
 }
-// What a part's file should weigh, before asking for it: as the last one of
-// this quality in this VOD, or typical sizes.
+/**
+ * What a part's file should weigh, before asking for it: as the last one of
+ * this quality in this VOD, or typical sizes.
+ */
 export function expectedBytes(job, dir) {
   const seen = job.fileBytes && job.fileBytes[dir];
   if (seen) return seen;
@@ -112,7 +117,8 @@ export const noteFileBytes = (job, dir, bytes) => { (job.fileBytes || (job.fileB
 
 const limited = makeLimiter(MAX_PARALLEL, 5000, 'checks');
 export const saveLimited = makeLimiter(SAVE_PARALLEL, 5000, 'saves');
-export const checkLimiterState = () => limited.state(); // (the Dev page's live view)
+/** (the Dev page's live view) */
+export const checkLimiterState = () => limited.state();
 
 /**
  * Auto-save in a Twitch tab the viewer uses (not the extension's own tab):
@@ -133,7 +139,7 @@ export function setGentle(on) {
  */
 export const isBusy = (status) => status === 429 || status === 503;
 let lastBusyLog = 0;
-/** - same pace as other retries unless Twitch asks for more */
+/** Waits before a retry: the same pace as other retries, unless Twitch asks for more. */
 export async function backOff(limiter, response, attempt) {
   const slower = limiter.slowDown();
   if (Date.now() - lastBusyLog > 10000) {
@@ -143,16 +149,18 @@ export async function backOff(limiter, response, attempt) {
   const asked = Number(response.headers && response.headers.get('Retry-After'));
   const wait = Math.min(30000, asked > 0 ? asked * 1000 : 300 * (attempt + 1));
   trace('limit', null, `HTTP ${response.status}: waiting ${wait} ms before try ${attempt + 2}`, { url: response.url, status: response.status, retryAfter: asked || null, waitMs: wait, attempt: attempt + 1, limit: limiter.limit() });
-  await sleep(wait); // same pace as other retries unless Twitch asks for more
+  await sleep(wait);
 }
 
-// Downloads `url` (body included), asking again after a pause when Twitch
-// is too busy (429/503) or the network fails (or doesn't answer in time:
-// hook/base/timed-fetch.js): neither means the file is gone,
-// so moving on to another file would be wrong (it is usually deleted, or
-// bigger). Up to 3 tries. Returns the last answer (found, missing, or still
-// busy), or null if the network failed every time.
-// `kind`: what it is for, in the request counts (request-stats.js).
+/**
+ * Downloads `url` (body included), asking again after a pause when Twitch
+ * is too busy (429/503) or the network fails (or doesn't answer in time:
+ * hook/base/timed-fetch.js): neither means the file is gone,
+ * so moving on to another file would be wrong (it is usually deleted, or
+ * bigger). Up to 3 tries. Returns the last answer (found, missing, or still
+ * busy), or null if the network failed every time.
+ * `kind`: what it is for, in the request counts (request-stats.js).
+ */
 export async function fetchPatient(limiter, url, init, kind = 'save') {
   let last = null;
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -174,15 +182,19 @@ export async function fetchPatient(limiter, url, init, kind = 'save') {
   return last;
 }
 
-// The file itself arrives after the headers, where the request's own trace
-// ends. (No `status`: it isn't another request.)
+/**
+ * The file itself arrives after the headers, where the request's own trace
+ * ends. (No `status`: it isn't another request.)
+ */
 export function traceBody(url, kind, bytes, t0) {
   if (tracing()) trace('request', aboutUrl(url), `${kind}: ${bytes} B downloaded in ${msSince(t0)} ms: ${url}`, { phase: 'body', bodyOf: kind, url, size: bytes, bodyMs: msSince(t0), part: numOf(url) });
 }
 
-// fetchPatient, then the file's bytes: { r, bytes } (bytes: null when it
-// wasn't found). A body that stops coming, or breaks off, is asked once more.
-// `ms`: { head, body }, how long each took.
+/**
+ * fetchPatient, then the file's bytes: { r, bytes } (bytes: null when it
+ * wasn't found). A body that stops coming, or breaks off, is asked once more.
+ * `ms`: { head, body }, how long each took.
+ */
 export async function downloadPatient(limiter, url, init, kind) {
   const asked = Date.now();
   for (let attempt = 0; ; attempt++) {
@@ -208,7 +220,15 @@ export async function downloadPatient(limiter, url, init, kind) {
  * 404, 503 or 'network error'], ms }) until the check that asked reads it.
  */
 export const answers = new Map();
-// `kind`: 'check', or 'probe' when the player waits (request-stats.js).
+/**
+ * One probe of a file: does it exist? Only its headers are waited for; the
+ * body isn't downloaded, found or not, unless saving takes the download as it
+ * is (takeFromCheck in save-jobs.js). At most 500 answers are kept (the
+ * player's own probes are never read back). A network hiccup is retried.
+ * `kind`: 'check', or 'probe' when the player waits (request-stats.js).
+ * - Timeouts and server errors (5xx) don't mean the file was deleted: answer
+ *   "unknown", never remembered, so it is asked again later.
+ */
 async function probeOnce(url, kind = 'check', waitMs = 0) {
   const note = { tries: [], ms: 0 };
   answers.set(url, note);
@@ -220,9 +240,8 @@ async function probeOnce(url, kind = 'check', waitMs = 0) {
     try {
       const r = await timedFetch(url, { cache: 'no-store' }, ctrl);
       let taken = false;
-      // Saving may take the download as it is (see takeFromCheck in save-jobs.js).
-      try { taken = r.ok && !!handOff.take && handOff.take(url, r); } catch (e) { /* not taken */ }
-      if (!taken) ctrl.abort(); // don't download the body, found or not
+      try { taken = r.ok && !!handOff.take && handOff.take(url, r); } catch (e) {}
+      if (!taken) ctrl.abort();
       countRequest(url, kind, r.status, taken ? bodySize(r) : 0);
       if (taken) countHanded(url);
       note.ms += Date.now() - t0;
@@ -239,19 +258,19 @@ async function probeOnce(url, kind = 'check', waitMs = 0) {
       if (r.ok) { known.set(url, true); return true; }
       if (isMiss(r.status)) { markMissing(url, jobOf(url)); return false; }
     } catch (e) {
-      ctrl.abort(); countRequest(url, kind, 'error'); note.ms += Date.now() - t0; note.tries.push('network error'); /* network hiccup: retry */
+      ctrl.abort(); countRequest(url, kind, 'error'); note.ms += Date.now() - t0; note.tries.push('network error');
       trace('request', aboutUrl(url), `${kind} GET failed (network) after ${Date.now() - t0} ms, try ${attempt + 1} of 3: ${url}`, { kind, url, status: 'error', error: e, ms: Date.now() - t0, attempt: attempt + 1, part: numOf(url) });
     }
     await sleep(300 * (attempt + 1));
   }
-  // Timeouts and server errors (5xx) don't mean the file was deleted:
-  // answer "unknown", never remembered, so it is asked again later.
   trace('request', aboutUrl(url), `${kind}: no answer after 3 tries (${note.tries.join(', ')}): unknown, asked again later`, { url, tries: note.tries, ms: note.ms, part: numOf(url) });
   return null;
 }
-// For the trace: a file URL's quality folder and part number.
+/** For the trace: a file URL's quality folder and part number. */
 const dirOf = (url) => { const p = String(url).split('?')[0].split('/'); return p[p.length - 2]; };
+/** For the trace: what a file URL is about (its job's VOD, quality, part, run), or null. */
 export const aboutUrl = (url) => { const j = jobOf(url); return j ? { vodKey: j.vodKey, dir: dirOf(url), num: numOf(url), run: j.run } : null; };
+/** For the trace: a file URL's part number. */
 const numOf = (url) => { const m = /\/(\d+)(?:-muted|-unmuted)?\.(?:ts|mp4)(?:\?|$)/.exec(String(url)); return m ? +m[1] : undefined; };
 
 /** urgent = the player is waiting for it: skip the background queue. */

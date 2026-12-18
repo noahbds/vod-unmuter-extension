@@ -1,5 +1,14 @@
 // Builds the extension for Chrome and Firefox.
-//
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+import zlib from 'node:zlib';
+import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import * as esbuild from 'esbuild';
+import { sandboxCheck, uiSandboxCheck } from './verify-bundles.mjs';
+
 //   node tools/build.mjs   (npm run build)
 //
 // Output (in dist/):
@@ -43,15 +52,6 @@
 // if anything is wrong. Every other file is copied as it is.
 //
 // This file can also be imported: it only builds when run.
-import fs from 'node:fs';
-import path from 'node:path';
-import vm from 'node:vm';
-import zlib from 'node:zlib';
-import { createHash } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
-import * as esbuild from 'esbuild';
-import { sandboxCheck, uiSandboxCheck } from './verify-bundles.mjs';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = path.join(ROOT, 'dist');
@@ -83,9 +83,10 @@ const VENDOR = {
   'licenses/aac-encoder/ffmpeg/COPYING.LGPLv2.1': AAC + 'licenses/ffmpeg/COPYING.LGPLv2.1',
 };
 
-// Only in the dev build.
+/** Only in the dev build. */
 const DEV_ONLY = ['pages/dev/dev.html', 'pages/dev/dev.css', 'pages/dev/dev.js'];
 
+/** A file of the repository, as text. */
 const readText = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
 /** Every file under `dir`, hidden ones (.DS_Store and friends) left out. */
@@ -115,6 +116,7 @@ function sourceFiles() {
   return files;
 }
 
+/** Writes one browser's files into `target`: copied sources, bundles, vendored files. Returns their paths. */
 function copyInto(target, bundles, dev) {
   const files = [];
   const write = (rel, data) => {
@@ -205,24 +207,35 @@ function zip(dir, names, outFile) {
  */
 const guard = (flag, code) => `(() => {\n  'use strict';\n  if (globalThis.${flag}) return;\n  globalThis.${flag} = true;\n${code.trimEnd()}\n})();\n`;
 
-// The dev version's tools come in through these modules, imported only for
-// what they do (src/dev/collect/*/*-tools.js): the release build gets empty ones, so
-// nothing they import is in it either.
+/**
+ * The dev version's tools come in through these modules, imported only for
+ * what they do (src/dev/collect/*\/*-tools.js): the release build gets empty ones, so
+ * nothing they import is in it either.
+ */
 const noDevTools = {
   name: 'no-dev-tools',
   setup(b) { b.onLoad({ filter: /[\\/]src[\\/]dev[\\/]collect[\\/][\w-]+[\\/][\w-]+-tools\.js$/ }, () => ({ contents: '', loader: 'js' })); },
 };
-// Every one of them has this text in its code: none may be in a release.
+/** Every one of them has this text in its code: none may be in a release. */
 const DEV_MARK = 'vod-unmuter dev tools';
 
-// This build's name, in the page's and the background's code
-// (src/common/build-id.js): the version and a hash of the sources.
+/**
+ * This build's name, in the page's and the background's code
+ * (src/common/build-id.js): the version and a hash of the sources.
+ */
 function buildId() {
   const hash = createHash('sha256');
   for (const f of sourceFiles().concat('manifest.json', 'tools/build.mjs').sort()) hash.update(f + '\0').update(fs.readFileSync(path.join(ROOT, f)));
   return `${JSON.parse(readText('manifest.json')).version}+${hash.digest('hex').slice(0, 8)}`;
 }
 
+/**
+ * One esbuild bundle of `entry`, in memory: { code, inputs }. It runs from
+ * the repository's root, so the metafile's paths are relative to it, wherever
+ * the build runs from. Non-ASCII is escaped (no Unicode surprises in the
+ * bundles); PNG files become data: URLs (the extension's logo on its own
+ * Twitch tab: ui/full-pages/work-page.js).
+ */
 async function bundle(entry, define = {}, dev) {
   const result = await esbuild.build({
     absWorkingDir: ROOT,
@@ -244,8 +257,10 @@ async function bundle(entry, define = {}, dev) {
   return { code: result.outputFiles[0].text, inputs };
 }
 
-// Dev page: where each text of a log line is written: every string of the
-// sources that could be one, as a pattern ([file, line, pattern]).
+/**
+ * Dev page: where each text of a log line is written: every string of the
+ * sources that could be one, as a pattern ([file, line, pattern]).
+ */
 function stringsOf(code) {
   const out = [], esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   let i = 0, before = '';
@@ -279,6 +294,7 @@ function stringsOf(code) {
   scan('');
   return out;
 }
+/** For the Dev page's Log and trace tab: every function of src/ and where it is. */
 function codeMap() {
   const out = [];
   for (const file of listFiles(path.join(ROOT, 'src')).map((f) => path.relative(ROOT, f).split(path.sep).join('/')).filter((f) => f.endsWith('.js'))) {
@@ -288,21 +304,36 @@ function codeMap() {
   return out;
 }
 
-// Bundles the page scripts in memory. Returns the files to write in dist/.
-// `dev`: true (dev build), false (release) or undefined (as the sources:
-// the install type decides, for tests).
+/**
+ * Bundles the page scripts in memory, unminified. Returns the files to write
+ * in dist/. `dev`: true (dev build), false (release) or undefined (as the
+ * sources: the install type decides, for tests).
+ *   hook.js       from src/hook/hook-page.js. It carries, as strings, the
+ *                 player worker's copy of the hook (src/hook/hook-worker.js,
+ *                 which must not contain anything from src/hook/page-only/
+ *                 or src/ui/: checked from esbuild's metafile), and the
+ *                 storage worker (src/store-worker/store-worker.js), which
+ *                 the page starts on its own origin (twitch.tv).
+ *   ui.js         from src/ui/ui.js.
+ *   background.js, bridge.js   from src/background/ and src/bridge/.
+ *   pages/menu/menu.js, pages/welcome/welcome.js   from src/pages/ (they
+ *                 import src/pages/page-parts/).
+ * Shared code lives in src/common/ (settings, Twitch API, DOM helpers). Each
+ * bundle is wrapped in a guard so it runs once per page or worker. The player
+ * worker's code is told where the hook ends in it: an error further down is
+ * Twitch's own (dev/collect/hook/hook-tools.js).
+ * - Saved audio is only ever touched by the storage worker (its own bundle).
+ * - The page's flag, and the core's own flag so a worker-less player isn't
+ *   hooked twice.
+ */
 export async function buildBundles(dev) {
   const worker = await bundle('src/hook/hook-worker.js', {}, dev);
   const leaks = worker.inputs.filter((f) => f.startsWith('src/hook/page-only/') || f.startsWith('src/ui/'));
   if (leaks.length) throw new Error(`the player worker's hook must not import page-only code: ${leaks.join(', ')}`);
-  // (Where the hook ends in the player worker's code: an error further down is
-  // Twitch's own, see dev/collect/hook/hook-tools.js.)
   let workerCode = guard('__vodUnmuterHooked', worker.code);
   workerCode = workerCode.replace('"__VU_HOOK_LINES__"', String(workerCode.split('\n').length + 1));
-  // The storage worker, started by the page on its own origin (twitch.tv).
   const store = await bundle('src/store-worker/store-worker.js', {}, dev);
   const page = await bundle('src/hook/hook-page.js', { __VU_WORKER_HOOK__: JSON.stringify(workerCode), __VU_STORE_WORKER__: JSON.stringify(store.code) }, dev);
-  // Saved audio is only ever touched by the storage worker (its own bundle).
   const dbInPage = page.inputs.filter((f) => f.startsWith('src/store-worker/'));
   if (dbInPage.length) throw new Error(`the page's hook must reach saved audio through hook/saved-audio/store-client.js, not import ${dbInPage.join(', ')}`);
   const hookCode = guard('__vodUnmuterLoaded', `  globalThis.__vodUnmuterHooked = true;\n${page.code}`);
@@ -329,13 +360,13 @@ function checkAllBundled(inputs) {
   if (missing.length) throw new Error(`not in any bundle (imported by nothing): ${missing.join(', ')}`);
 }
 
-// A release must hold none of the dev version's files or tools.
+/** A release must hold none of the dev version's files or tools. */
 function checkNoDevTools(dir, files) {
   const bad = files.filter((f) => DEV_ONLY.includes(f) || /(^|\/)dev[/.-]/.test(f) || (f.endsWith('.js') && fs.readFileSync(path.join(dir, f), 'utf8').includes(DEV_MARK)));
   if (bad.length) throw new Error(`the release build contains the dev version's tools: ${bad.join(', ')}`);
 }
 
-// Source code for addons.mozilla.org's review: every file tracked by git.
+/** Source code for addons.mozilla.org's review: every file tracked by git. */
 function sourceZip(outFile) {
   let names;
   try { names = execFileSync('git', ['ls-files'], { cwd: ROOT, encoding: 'utf8' }).split('\n').filter(Boolean); } catch (e) {
@@ -430,8 +461,10 @@ async function main() {
     },
   };
   fs.rmSync(DIST, { recursive: true, force: true });
-  // The dev version: its own name, and (Firefox) its own id, so it can be
-  // installed next to the release one.
+  /**
+   * The dev version: its own name, and (Firefox) its own id, so it can be
+   * installed next to the release one.
+   */
   const devManifest = (m) => {
     m.name += ' (dev)';
     m.action.default_title = m.name;

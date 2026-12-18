@@ -19,6 +19,7 @@ export const GQL_RE = /^https:\/\/gql\.twitch\.tv\/gql(\?|$)/;
 /** A VOD's master playlist address, with its id. */
 const VOD_MASTER_RE = /\/vod\/(?:v\d+\/)?(\d+)\.m3u8/;
 
+/** The VOD playback token in a GraphQL answer's text, or null. */
 function parseVodToken(bodyText) {
   if (!bodyText || !bodyText.includes('videoPlaybackAccessToken')) return null;
   try {
@@ -49,10 +50,11 @@ function parseVodToken(bodyText) {
         token: tokenSummary(tok),
       };
     }
-  } catch (e) { /* ignore */ }
+  } catch (e) {}
   return null;
 }
 
+/** The operation name(s) of a GraphQL request body, or null. */
 function gqlOpName(rawReqBody) {
   try {
     const p = JSON.parse(rawReqBody);
@@ -158,6 +160,8 @@ export async function maybeStripVodSsai(input, init, url, res, rawReqBody) {
  * The direct playlist for an SSAI master playlist, or null (then Twitch's
  * answer is used). The token is asked with the viewer's login when there is
  * one: anonymous tokens stop at 1080p (ssai-token.js).
+ * - The player called its own request off (it left the VOD, or asked again):
+ *   nothing failed, and the VOD it plays next gets its own bypass.
  */
 export async function maybeUnwrapWeaverMaster(playlistUrl, text, init) {
   const idMatch = String(playlistUrl || '').match(VOD_MASTER_RE);
@@ -224,7 +228,7 @@ export async function maybeUnwrapWeaverMaster(playlistUrl, text, init) {
       const directVariants = (t2.match(/#EXT-X-STREAM-INF/g) || []).length;
       const firstDirect = t2.split('\n').map((l) => l.trim()).find((l) => l.startsWith('https://'));
       let directHost = null;
-      try { directHost = firstDirect ? new URL(firstDirect).host : null; } catch (e) { /* ignore */ }
+      try { directHost = firstDirect ? new URL(firstDirect).host : null; } catch (e) {}
       log('info', `VOD ${vodId}: switched master playlist from Twitch SSAI${cluster ? ' (' + cluster + ')' : ''} to the direct VOD playlist (${ms} ms)`);
       trace('ssai', null, `master playlist switched from Twitch SSAI${cluster ? ' (' + cluster + ')' : ''} to direct VOD playlist (${ms} ms)`, Object.assign({}, baseData, {
         outcome: 'switched', directVariants, directHost, ms, status: r2.status,
@@ -237,8 +241,6 @@ export async function maybeUnwrapWeaverMaster(playlistUrl, text, init) {
   } catch (e) {
     const ms = Date.now() - t0;
     const error = String((e && e.message) || e);
-    // The player called its own request off (it left the VOD, or asked again):
-    // nothing failed, and the VOD it plays next gets its own bypass.
     if ((init && init.signal && init.signal.aborted) || (e && e.name === 'AbortError') || /abort|cancel/i.test(error)) {
       log('debug', `VOD ${vodId}: SSAI master bypass called off by the player (${ms} ms)`);
       trace('ssai', null, `master SSAI bypass called off by the player (${ms} ms)`, Object.assign({}, baseData, { outcome: 'cancelled', ms, error, step }));

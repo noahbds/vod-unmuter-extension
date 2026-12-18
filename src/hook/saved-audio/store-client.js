@@ -18,12 +18,16 @@ const TIMEOUT_MS = 20000;
  */
 export const STORE_CHANNEL = 'vod-unmuter-store:' + TAB;
 
-// Dev version (dev/collect/hook/hook-watch.js): told how each request ended.
-// { fn, ms, outcome: 'answered' | 'error' | 'none', error }
+/**
+ * Dev version (dev/collect/hook/hook-watch.js): told how each request ended.
+ * { fn, ms, outcome: 'answered' | 'error' | 'none', error }
+ */
 export const storeWatch = { done: null };
+/** Tells storeWatch (dev version) how a storage call ended. */
 const over = (w, outcome, error) => { if (storeWatch.done) storeWatch.done({ fn: w.fn, ms: Date.now() - w.at, outcome, error }); };
 
-let send = null;             // (message, onAnswer) once connected
+/** (message, onAnswer) once connected */
+let send = null;
 let unavailable = false;
 /** Requests made before the host was connected. */
 let queue = [];
@@ -104,12 +108,12 @@ if (!IS_PAGE) {
  * Sends a request and waits for its answer. When nobody answers (a worker
  * without its page, the frame removed), it doesn't wait forever: it answers
  * "unavailable" (not for long tasks).
+ * - Nobody answers (a worker without its page, the frame removed): don't wait
+ *   forever, answer "unavailable".
  */
 function dispatch(q) {
   const id = nextId++;
   const w = { fn: q.fn, resolve: q.resolve, reject: q.reject, onProgress: q.onProgress, at: q.at };
-  // Nobody answers (a worker without its page, the frame removed): don't
-  // wait forever, answer "unavailable".
   if (!LONG.has(q.fn)) {
     w.timer = setTimeout(() => {
       waiting.delete(id);

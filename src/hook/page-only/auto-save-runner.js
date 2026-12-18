@@ -130,6 +130,8 @@ const PART_BYTES = 260e3;
  * logged in.
  * - In a Twitch tab the viewer uses (maybe watching a stream): fewer requests
  *   at once. In the extension's own tab: full speed.
+ * - The dev version's log gets the auto-save run it is part of, and its trace
+ *   each step's time.
  * - Subscriber-only VODs need the viewer's Twitch login, exactly like the
  *   player sends it. It only ever goes to Twitch.
  * - Subscriber-only (or no access at all): TwitchNoSub, if installed, can still
@@ -137,6 +139,8 @@ const PART_BYTES = 260e3;
  * - Fetched straight from the video servers (no usher), muted parts are listed
  *   under their "-unmuted" name, which is refused: TwitchNoSub renames them to
  *   "-muted" for its player, do the same here.
+ * - Asked from the Dev page (dev/collect/page/page-tools.js): only check, or
+ *   save even with saving off.
  * - Our own tab's page (ui/full-pages/work-page.js) is told the parts saved
  *   so far, and whether (or how far: { done, total, … }, compressPending)
  *   what was saved is being made smaller.
@@ -149,16 +153,17 @@ const PART_BYTES = 260e3;
  *   wait 3 hours before trying it again (run-results.js). A warning here would
  *   be listed by Chrome as one of the extension's errors.
  * - In the end the VOD is forgotten, so the next run starts fresh and memory
- *   is freed.
+ *   is freed. The dev version's log goes to storage then, before our tab may
+ *   close.
  */
 async function autoSave(vodId, meta) {
   const info = meta || {};
   const out = { vodId: String(vodId), ok: false };
   let job = null;
   setGentle(scope.location.pathname !== '/robots.txt');
-  if (info.run) out.run = String(info.run); // the auto-save run it is part of (dev version's log)
+  if (info.run) out.run = String(info.run);
   const t0 = Date.now();
-  const steps = []; // dev version's trace
+  const steps = [];
   const note = (step, extra) => steps.push(Object.assign({ step, atMs: msSince(t0) }, extra));
   try {
     const login = twitchLogin();
@@ -214,9 +219,6 @@ async function autoSave(vodId, meta) {
     let qStatus = 0;
     let text = await step('quality playlist', mediaUrl, () => timedFetch(mediaUrl).then((r) => { qStatus = r.status; return bodyText(r); }));
     note('quality playlist (first non-audio_only variant)', { url: mediaUrl, status: qStatus, ms: msSince(tq), bytes: text.length, viaTwitchNoSub: viaTns });
-    // Fetched straight from the video servers (no usher), muted parts are
-    // listed under their "-unmuted" name, which is refused: TwitchNoSub
-    // renames them to "-muted" for its player, do the same here.
     if (viaTns) text = text.replace(/-unmuted\./g, '-muted.');
     out.muted = (text.match(/-muted\.(ts|mp4)/g) || []).length;
     out.mutedSeconds = 0;
@@ -225,7 +227,6 @@ async function autoSave(vodId, meta) {
     job = rewritePlaylist(text, mediaUrl, true).job;
     job.vodId = String(vodId);
     if (out.run) job.run = out.run;
-    // Asked from the Dev page (dev/collect/page/page-tools.js): only check, or save even with saving off.
     if (info.only === 'check') job.noSave = true;
     if (info.only === 'save') job.forceSave = true;
     if (info.title) job.title = String(info.title);
@@ -288,9 +289,7 @@ async function autoSave(vodId, meta) {
     trace('auto-save', job, `VOD ${vodId}: ${out.ok ? `${out.saved || 0}/${out.restorable || 0} saved` : 'failed: ' + out.error} in ${msSince(t0)} ms`, {
       vodId: String(vodId), meta: info, tab: scope.location.pathname === '/robots.txt' ? 'extension\'s own background tab (twitch.tv/robots.txt)' : 'a Twitch tab the viewer uses (gentle: 12 checks, 2 saves at a time)', result: out, ms: msSince(t0), steps,
     }, 'auto-save');
-    // Forget it, so the next run starts fresh and memory is freed.
     if (job) evictVodState(job.vodBase, job);
-    // Dev version: the log goes to storage now, before our tab may close.
     if (devSink.flush) devSink.flush();
   }
   return out;

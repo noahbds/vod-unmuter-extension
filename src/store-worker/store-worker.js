@@ -6,7 +6,8 @@
 
 // The page hands it one end of a MessageChannel; port-server.js answers on it.
 import { serve, serveChannel } from './port-server.js';
-import '../dev/collect/store-worker/store-tools.js'; // dev version only: empty in the release build (build.mjs)
+// Dev version only: empty in the release build (build.mjs).
+import '../dev/collect/store-worker/store-tools.js';
 
 self.addEventListener('message', (ev) => {
   if (!ev.data || ev.data.type !== 'vod-unmuter-store' || !ev.ports || !ev.ports[0]) return;

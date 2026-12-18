@@ -193,20 +193,23 @@ export async function updateVodInfo(vod, fields) {
   }
 }
 
-// Dev version only (a temporary or unpacked install, see bridge.js): the
-// history of a VOD's checks, to tell why parts couldn't be saved. `check`:
-// { at, endedAt, auto, live, muted, restorable, saved } (the last three: part
-// numbers; parts not settled, e.g. a network error, are in none). Per part,
-// the record remembers which were ever seen muted and ever restorable, so
-// each check can count:
-//   firstDeleted  muted parts deleted already the first time they were seen
-//                 (no check, however early, could have saved them after that);
-//   lost          parts restorable at an earlier check, deleted now and not
-//                 saved (saving was too late: `gap` says how long since the
-//                 previous check, e.g. the computer was asleep).
-// Returns false when the VOD has no record yet (nothing saved): the caller
-// tries again once it has.
+/** How many checks a VOD record keeps (dev version). */
 const DEV_CHECKS_KEPT = 60;
+/**
+ * Dev version only (a temporary or unpacked install, see bridge.js): the
+ * history of a VOD's checks, to tell why parts couldn't be saved. `check`:
+ * { at, endedAt, auto, live, muted, restorable, saved } (the last three: part
+ * numbers; parts not settled, e.g. a network error, are in none). Per part,
+ * the record remembers which were ever seen muted and ever restorable, so
+ * each check can count:
+ *   firstDeleted  muted parts deleted already the first time they were seen
+ *                 (no check, however early, could have saved them after that);
+ *   lost          parts restorable at an earlier check, deleted now and not
+ *                 saved (saving was too late: `gap` says how long since the
+ *                 previous check, e.g. the computer was asleep).
+ * Returns false when the VOD has no record yet (nothing saved): the caller
+ * tries again once it has.
+ */
 export async function noteVodCheck(vod, check) {
   try {
     return await idb('vods', 'readwrite', (vods, out) => {
@@ -243,9 +246,13 @@ export async function noteVodCheck(vod, check) {
   }
 }
 
-// Saved VODs, each with `segments` and `bytes` added up from its parts.
-// (Records with no part, which only remember a position, are left out
-// unless `all`.)
+/**
+ * Saved VODs, each with `segments` and `bytes` added up from its parts.
+ * (Records with no part, which only remember a position, are left out
+ * unless `all`.) Parts with no VOD record (shouldn't happen) are listed,
+ * so they can be deleted. Of a VOD's dev history, only its checks leave the
+ * storage, not the per-part sets.
+ */
 export async function listSaved(all) {
   const list = (await idb(['vods', 'parts'], 'readonly', (vods, parts, out) => {
     const v = vods.getAll();
@@ -262,7 +269,6 @@ export async function listSaved(all) {
       });
       const known = new Set(v.result.map((x) => x.vod));
       const orphans = [...totals.keys()].filter((vod) => !known.has(vod)).map((vod) => Object.assign(vodInfo(vod), { vod, savedAt: 0 }));
-      // (Dev history: only its checks leave the storage, not the per-part sets.)
       out.value = v.result.concat(orphans).map((x) => Object.assign(x, totals.get(x.vod) || { segments: 0, bytes: 0 }, x.dev ? { dev: { checks: x.dev.checks } } : {}));
     };
   })) || [];

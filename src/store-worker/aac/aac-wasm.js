@@ -72,10 +72,10 @@ const stop = () => pool.forEach(stopOne);
  * encode { ctx, audioData (one frame: frameSize interleaved f32 samples per
  * channel), timestamp } → { packets }; flush { ctx } → { packets }, and the
  * encoder starts afresh (the same ctx encodes the next part). Packets are
- * raw AAC: each gets its 7-byte ADTS header here. `ctxs`: "rate|channels|
- * bitrate" -> Promise of { ctx, frameSize }. `queue`: one encode at a time,
- * since a ctx holds one stream. The worker is stopped again when
- * compressing is over (IDLE_MS).
+ * raw AAC: each gets its 7-byte ADTS header here. `parts`: encoded so far.
+ * `ctxs`: "rate|channels|bitrate" -> Promise of { ctx, frameSize }. `queue`:
+ * one encode at a time, since a ctx holds one stream. The worker is stopped
+ * again when compressing is over (IDLE_MS).
  */
 async function start() {
   const w = await makeWorker(encoderUrl);
@@ -110,10 +110,9 @@ async function start() {
     call,
     answers: () => answers,
     broken: () => !!broken,
-    parts: 0, // encoded so far
+    parts: 0,
     about() { return { ranMs: Math.round(performance.now() - since), parts: this.parts, answers, unanswered: waiting.size }; },
-    ctxs: new Map(), // "rate|channels|bitrate" -> Promise of { ctx, frameSize }
-    // One encode at a time: a ctx holds one stream.
+    ctxs: new Map(),
     queue(fn) {
       const run = tail.then(fn, fn);
       tail = run.catch(() => {});
@@ -151,6 +150,13 @@ export async function wasmEncodePcm(chans, info, kbps) {
   }
 }
 
+/**
+ * One try of wasmEncodePcm, on the least busy slot (or `preferredSlot`). It
+ * counts as stuck only when the encoder stops answering: while waiting behind
+ * another part, that one's answers count too. (In Node, for the tests, the
+ * idle timer doesn't keep it running.) A stuck encoder is noted before it's
+ * stopped: stopping it empties what it hadn't answered.
+ */
 async function encodeOnce(chans, info, kbps, again = false, preferredSlot = null) {
   const slot = preferredSlot || pool.reduce((best, s) => (s.busy < best.busy ? s : best));
   slot.busy++;
@@ -160,7 +166,6 @@ async function encodeOnce(chans, info, kbps, again = false, preferredSlot = null
     return await unlessStuck(mine.then((x) => { enc = x; return encodeWith(x, chans, info, kbps); }), 'the AAC encoder', () => (enc ? enc.answers() + 1 : 0));
   } catch (e) {
     if (e && (e.stuck || (enc && enc.broken()))) {
-      // (Before it's stopped: that empties what it hadn't answered.)
       if (watchers.trouble) watchers.trouble(Object.assign({ kind: 'restart', why: e.message, silent: !!e.stuck, again }, enc ? enc.about() : {}));
       if (slot.running === mine) stopOne(slot);
       e.replaced = true;

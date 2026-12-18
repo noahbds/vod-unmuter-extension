@@ -1,6 +1,17 @@
 // Bundle entry: dist/*/hook.js. Runs in the page's own JavaScript world
-// (MAIN) at document_start.
-//
+// (MAIN) at document_start: the same core as the player worker (in case the
+// player ever runs without a worker), plus the page-only modules in
+// src/hook/page-only/. How it works is written below the imports.
+import './page-only/tab-id.js';
+import './hook-core.js';
+import './page-only/backup-relay.js';
+import './page-only/auto-save-runner.js';
+import { hookPlayerWorkers } from './page-only/worker-injection.js';
+import { startPageBridge } from './page-only/page-bridge.js';
+import { startStoreRelay } from './page-only/store-relay.js';
+// Dev version only: empty in the release build (build.mjs).
+import '../dev/collect/page/page-tools.js';
+
 // How it works:
 //  1. When Twitch loads a VOD playlist, every muted segment ("123-muted.ts")
 //     is rewritten to the original file name ("123.ts"). The playlist is
@@ -22,17 +33,6 @@
 //     the browser's storage for twitch.tv (IndexedDB, through a storage
 //     worker: src/store-worker/), so the VOD stays unmuted after Twitch deletes them.
 //     It stays there when the extension is removed or reinstalled.
-//
-// The page runs the same core as the player worker (in case the player ever
-// runs without a worker), plus the page-only modules in src/page/.
-import './page-only/tab-id.js';
-import './hook-core.js';
-import './page-only/backup-relay.js';
-import './page-only/auto-save-runner.js';
-import { hookPlayerWorkers } from './page-only/worker-injection.js';
-import { startPageBridge } from './page-only/page-bridge.js';
-import { startStoreRelay } from './page-only/store-relay.js';
-import '../dev/collect/page/page-tools.js'; // dev version only: empty in the release build (build.mjs)
 
 // The player worker's copy (hook-worker.js, built by build.mjs), with this
 // tab's id in front.

@@ -1,5 +1,21 @@
-// Background script (service worker in Chrome, event page in Firefox).
-//
+// Background script (service worker in Chrome, event page in Firefox): every
+// event listener is registered here, when the worker starts. How auto-save
+// works, and which module does what, is written below the imports.
+import { api, devLastRuns, devRun, devRunUpdate, log, setDevMode, updateState } from './background-state.js';
+import { ALARM, catchUp, schedule } from './auto-save-schedule.js';
+import { check, compressed, finished, isRunning, stillBusy } from './auto-save-run.js';
+import { endWatchTick, WATCH_ALARM } from './stream-end-watch.js';
+import { startMuteWatch } from '../dev/collect/background/mute-watch.js';
+import { closeStrayWorkTabs, onCloseAlarm, tabClosed } from './work-tab.js';
+import { recordResult, refreshBadge } from './run-results.js';
+import { askTwitchTab } from './menu-requests.js';
+import { noteDeleted, notePlayed, noteWanted } from './leave-alone.js';
+import { currentAutoList } from './followed-channels.js';
+
+// Dev version only: empty in the release build (build.mjs)
+import '../dev/collect/background/background-tools.js';
+import { VU_AUTOSAVE_COMPRESSED, VU_AUTOSAVE_DONE, VU_AUTOSAVE_FINISHED, VU_AUTO_CHECK_NOW, VU_MENU, VU_VOD_NEWS } from '../common/messages.js';
+
 // Auto-save: every 20 minutes, look at the channels in the popup's auto-save
 // list (and, with "Channels I follow" on, the channels the viewer follows:
 // followed-channels.js). For each VOD that is live or ended less than 7 days ago
@@ -21,25 +37,12 @@
 // menu-requests.js (the popup's saved-audio requests, sent to a Twitch page),
 // followed-channels.js (the channels the viewer follows), stream-end-watch.js (streams live
 // or just ended).
-// Every event listener is registered here, when the worker starts.
-import { api, devLastRuns, devRun, devRunUpdate, log, setDevMode, updateState } from './background-state.js';
-import { ALARM, catchUp, schedule } from './auto-save-schedule.js';
-import { check, compressed, finished, isRunning, stillBusy } from './auto-save-run.js';
-import { endWatchTick, WATCH_ALARM } from './stream-end-watch.js';
-import { startMuteWatch } from '../dev/collect/background/mute-watch.js';
-import { closeStrayWorkTabs, onCloseAlarm, tabClosed } from './work-tab.js';
-import { recordResult, refreshBadge } from './run-results.js';
-import { askTwitchTab } from './menu-requests.js';
-import { noteDeleted, notePlayed, noteWanted } from './leave-alone.js';
-import { currentAutoList } from './followed-channels.js';
-import '../dev/collect/background/background-tools.js'; // dev version only: empty in the release build (build.mjs)
-import { VU_AUTOSAVE_COMPRESSED, VU_AUTOSAVE_DONE, VU_AUTOSAVE_FINISHED, VU_AUTO_CHECK_NOW, VU_MENU, VU_VOD_NEWS } from '../common/messages.js';
 
+// First install: explain what the extension can and can't do, before anyone
+// is disappointed by an old VOD that stays muted.
 api.runtime.onInstalled.addListener((details) => {
   schedule();
   devStarted.then(() => devRun({ at: Date.now(), kind: 'installed', reason: (details && details.reason) || '' }));
-  // First install: explain what the extension can and can't do, before
-  // anyone is disappointed by an old VOD that stays muted.
   if (details && details.reason === 'install') api.tabs.create({ url: api.runtime.getURL('pages/welcome/welcome.html') }).catch(() => {});
 });
 api.runtime.onStartup.addListener(schedule);
@@ -54,11 +57,12 @@ api.runtime.onStartup.addListener(() => { devStarted.then(() => devRun({ at: Dat
 // the install type does.
 /* global __VU_DEV_BUILD__ */
 const DEV_BUILD = typeof __VU_DEV_BUILD__ === 'boolean' ? __VU_DEV_BUILD__ : null;
+/** Notes whether this is the dev version (an install type not known: not dev). */
 async function noteInstallType() {
   let dev = DEV_BUILD === true;
-  if (DEV_BUILD === null) try { dev = (await api.management.getSelf()).installType === 'development'; } catch (e) { /* unknown: not dev */ }
+  if (DEV_BUILD === null) try { dev = (await api.management.getSelf()).installType === 'development'; } catch (e) {}
   setDevMode(dev);
-  try { await api.storage.local.set({ devInstall: dev }); } catch (e) { /* ignore */ }
+  try { await api.storage.local.set({ devInstall: dev }); } catch (e) {}
 }
 const devStarted = noteInstallType();
 // Dev version: the mute watch (mute-watch.js) records what end-watch.js sees.
@@ -69,24 +73,24 @@ api.alarms.onAlarm.addListener((alarm) => {
 });
 api.alarms.onAlarm.addListener(onCloseAlarm);
 
+// - A channel was removed from auto-save (or unfollowed): forget its VODs and
+//   their errors.
+// - Its VODs are forgotten too, except finished ones (small, dropped after 61
+//   days): re-adding the channel, or turning "Channels I follow" off and on,
+//   then doesn't check them all again.
+// - "Channels I follow" turned on: read the list and save now.
 api.storage.onChanged.addListener(async (changes, area) => {
   if (changes.autoState) refreshBadge();
-  // A channel was removed from auto-save (or unfollowed): forget its VODs
-  // and their errors.
   if ((area === 'sync' && (changes.autoChannels || changes.autoFollowed)) || (area === 'local' && changes.followedChannels)) {
     const list = await currentAutoList();
     updateState((state) => {
       const gone = Object.keys(state.channels).filter((c) => !list.includes(c));
       if (gone.length) log('info', `removed from auto-save: ${gone.join(', ')} (their errors are forgotten; saved audio stays)`);
       for (const c of Object.keys(state.channels)) if (!list.includes(c)) delete state.channels[c];
-      // Its VODs are forgotten too, except finished ones (small, dropped after
-      // 61 days): re-adding the channel, or turning "Channels I follow" off
-      // and on, then doesn't check them all again.
       for (const [id, v] of Object.entries(state.vods)) if (v.channel && !list.includes(v.channel) && !v.done) delete state.vods[id];
       if (!list.length) state.note = '';
     }).then(refreshBadge);
   }
-  // "Channels I follow" turned on: read the list and save now.
   if (area === 'sync' && changes.autoFollowed && changes.autoFollowed.newValue) check(true);
 });
 api.runtime.onStartup.addListener(refreshBadge);
@@ -94,6 +98,8 @@ api.runtime.onStartup.addListener(refreshBadge);
 // forgotten with the session, nothing will use it.
 api.runtime.onStartup.addListener(() => { closeStrayWorkTabs().catch(() => {}); });
 
+// - The popup: saved audio (it lives in twitch.tv's storage: a Twitch tab
+//   answers).
 api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg) return undefined;
   if (msg.vu === VU_AUTOSAVE_DONE) {
@@ -107,7 +113,6 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.vu === VU_AUTOSAVE_COMPRESSED) { devRunUpdate(msg.run, (r) => { r.compressedAt = Date.now(); r.compress = { outcome: msg.outcome, freed: msg.freed, error: msg.error, more: !!msg.more || undefined }; }); if (!msg.more) compressed(sender); return undefined; }
   if (msg.vu === VU_AUTO_CHECK_NOW) { check(msg.all ? 'all' : true).then(sendResponse); return true; }
   if (msg.vu === VU_VOD_NEWS) { if (msg.deleted) noteDeleted([msg.vodId]); else if (msg.wanted) noteWanted(msg.vodId); else if (msg.played) notePlayed(String(msg.vodId), msg.played[0], msg.played[1]); return undefined; }
-  // The popup: saved audio (it lives in twitch.tv's storage: a Twitch tab answers).
   if (msg.vu === VU_MENU && msg.request) { askTwitchTab(msg.request, msg.open !== false).then(sendResponse); return true; }
   return undefined;
 });

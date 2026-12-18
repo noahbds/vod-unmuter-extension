@@ -67,20 +67,32 @@ export const known = new Map();
  * those two modules import each other).
  */
 export const handOff = { take: null };
-// Dev version: every log line also goes to the persistent log (set by
-// dev/collect/hook/dev-log.js, used by hook/base/hook-log.js, which can't import the
-// storage client).
+/**
+ * Dev version: every log line also goes to the persistent log (set by
+ * dev/collect/hook/dev-log.js, used by hook/base/hook-log.js, which can't
+ * import the storage client).
+ */
 export const devSink = { add: null };
-// Dev version: what its tools change (src/dev/collect/hook/hook-tools.js, not in the
-// release build). `fetch`: stands between the extension's own downloads and
-// Twitch, for the failure switches.
-// `answer(url, response, sentAt, body)`: keeps a copy of Twitch's answer.
+/**
+ * Dev version: what its tools change (src/dev/collect/hook/hook-tools.js, not
+ * in the release build). `fetch`: stands between the extension's own
+ * downloads and Twitch, for the failure switches. `answer(url, response,
+ * sentAt, body)`: keeps a copy of Twitch's answer.
+ */
 export const devHooks = { fetch: null, answer: null };
-export const pending = new Map();     // file URL -> Promise<boolean>
-export const segments = new Map();    // rewritten segment URL -> muted segment record
-export const playlists = new Map();   // playlist URL -> { text, job }
-export const renditions = new Map();  // VOD folder URL -> quality dirs, best first
-export const vodIdsByBase = new Map(); // VOD folder URL -> Twitch VOD id
-export const mp4Inits = new Map();     // init-0.mp4 URL -> Promise<bytes or null>
-export const mp4Dirs = new Map();      // VOD folder URL -> Set of quality dirs known to use .mp4
-export const dirExts = new Map();      // "<vodBase><dir>" -> Promise<'.mp4' | '.ts'>
+/** File URL -> Promise<boolean>. */
+export const pending = new Map();
+/** Rewritten segment URL -> muted segment record. */
+export const segments = new Map();
+/** Playlist URL -> { text, job }. */
+export const playlists = new Map();
+/** VOD folder URL -> quality dirs, best first. */
+export const renditions = new Map();
+/** VOD folder URL -> Twitch VOD id. */
+export const vodIdsByBase = new Map();
+/** Init-0.mp4 URL -> Promise<bytes or null>. */
+export const mp4Inits = new Map();
+/** VOD folder URL -> Set of quality dirs known to use .mp4. */
+export const mp4Dirs = new Map();
+/** "<vodBase><dir>" -> Promise<'.mp4' | '.ts'>. */
+export const dirExts = new Map();

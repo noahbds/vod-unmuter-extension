@@ -39,7 +39,7 @@ export function loadInit(job, dir) {
     let status = 0;
     mp4Inits.set(url, timedFetch(url).then((r) => { status = r.status; return r.ok ? readBody(r) : null; }).catch((e) => { status = String(e); return null; })
       .then((b) => {
-        if (!b) mp4Inits.delete(url); // not cached when it failed
+        if (!b) mp4Inits.delete(url);
         if (tracing()) trace('container', { vodKey: job.vodKey, dir }, `init file of ${dir}: ${b ? `${b.length} B` : `not loaded (${status})`} in ${msSince(t0)} ms`, { url, status, ms: msSince(t0), init: describeInit(b) });
         return b;
       }));
@@ -68,7 +68,7 @@ export function renditionExt(job, dir) {
         if (tracing()) trace('container', { vodKey: job.vodKey, dir }, `${dir} is fragmented MP4 (its ${job.initName || 'init-0.mp4'} answered ${r.status})`, { quality: dir, url: initUrl, status: r.status, ext: '.mp4', init: describeInit(b) });
         return '.mp4';
       }
-      try { r.body && r.body.cancel(); } catch (e) { /* ignore */ }
+      try { r.body && r.body.cancel(); } catch (e) {}
       trace('container', { vodKey: job.vodKey, dir }, `${dir}: init file answered ${r.status}: ${isMiss(r.status) ? 'MPEG-TS quality (.ts)' : 'unknown, assumed .mp4 and asked again later'}`, { quality: dir, url: initUrl, status: r.status, ext: isMiss(r.status) ? '.ts' : '.mp4 (guess)' });
       if (isMiss(r.status)) return '.ts';
       dirExts.delete(key);

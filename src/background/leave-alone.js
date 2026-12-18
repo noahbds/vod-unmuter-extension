@@ -30,8 +30,10 @@ export async function noteDeleted(vodIds) {
   log('info', `auto-save: ${ids.length} VOD(s) whose saved audio you deleted won't be auto-saved again (${ids.join(', ')})`);
 }
 
-// "Save it again", on the VOD's page. `watched`: forget what was played of it
-// too (the dev version's "Allow again").
+/**
+ * "Save it again", on the VOD's page. `watched`: forget what was played of it
+ * too (the dev version's "Allow again").
+ */
 export async function noteWanted(vodId, watched = false) {
   const id = String(vodId);
   const { autoState } = await api.storage.local.get({ autoState: {} });
@@ -63,6 +65,7 @@ function changePlayed(change) {
 }
 /** What was played of each VOD: vodId -> { at, played }. */
 export const watchedVods = async () => (await api.storage.local.get({ watchedVods: {} })).watchedVods;
+/** Resolves once every write so far is done (dev tools). */
 export const waitLeaveAloneIdle = () => writes.then(() => {});
 
 /**

@@ -62,11 +62,21 @@ function writePair(others, trafs) {
   return concat([moof, mp4Box('mdat', data)]);
 }
 
-// Keeps everything of `target` (video, metadata) but replaces its sound
-// with `audio` (from extractMp4Audio): the same file from another quality.
-// Returns null if they don't fit together.
-// `why` (optional, for the dev version's trace): gets the details, and
-// `reason` when it returns null.
+/**
+ * Keeps everything of `target` (video, metadata) but replaces its sound
+ * with `audio` (from extractMp4Audio): the same file from another quality.
+ * Returns null if they don't fit together: they need the same AAC settings
+ * and clock (or the player would choke on it), and the same part of the VOD:
+ * sound starting at the same time and lasting as long, within 0.1 s. (A copy
+ * taken from a .ts quality has a 33-bit time that wrapped after 26.5 hours;
+ * the MP4's own doesn't wrap.) `why` (optional, for the dev version's
+ * trace): gets the details, and `reason` when it returns null.
+ * 1. The donor's times are put on the target's clock (a saved copy has no
+ *    sample flags: the target's defaults are used).
+ * 2. Each sound traf gets the donor samples up to where the next one starts.
+ * 3. What comes after the last mdat is kept, except a sidx (byte sizes of the
+ *    file): it would be wrong now, and HLS players don't need it.
+ */
 export function spliceMp4Audio(target, targetInitBytes, audio, why = {}) {
   const init = targetInitBytes && readMp4Init(targetInitBytes);
   why.targetBytes = target ? target.length : 0;
@@ -74,7 +84,6 @@ export function spliceMp4Audio(target, targetInitBytes, audio, why = {}) {
   Object.assign(why, { targetAudioTrack: init.audioId, targetCodec: init.audio.codec, targetConfig: init.audio.config, targetTimescale: init.audio.timescale });
   if (!audio || !audio.samples.length) { why.reason = 'no donor audio samples'; return null; }
   Object.assign(why, { donorConfig: audio.config, donorTimescale: audio.timescale, donorSamples: audio.samples.length, donorStart: audio.start });
-  // Same AAC settings and clock, or the player would choke on it.
   if (!init.audio.config || init.audio.config !== audio.config || init.audio.timescale !== audio.timescale) { why.reason = 'AudioSpecificConfig or timescale differs'; return null; }
   const frag = readMp4Fragment(target, init);
   if (!frag) { why.reason = 'target fragment unreadable (moof/mdat damaged, cut, or encrypted)'; return null; }
@@ -88,15 +97,12 @@ export function spliceMp4Audio(target, targetInitBytes, audio, why = {}) {
   const end = last.time + last.samples.reduce((n, s) => n + s.duration, 0);
   const aLast = audio.samples[audio.samples.length - 1];
   const aEnd = aLast.time + aLast.duration;
-  // (A copy taken from a .ts quality has a 33-bit time that wrapped after
-  // 26.5 hours; the MP4's own doesn't wrap.)
   Object.assign(why, { targetStart: start, targetDurationMs: Math.round(((end - start) * 1000) / ts), donorDurationMs: Math.round(((aEnd - audio.start) * 1000) / ts),
     startGapMs: Math.round((wrappedGap(start, audio.start, Math.round((PTS_WRAP * ts) / 90000)) * 1000) / ts) });
   if (wrappedGap(start, audio.start, Math.round((PTS_WRAP * ts) / 90000)) > 0.1 * ts || Math.abs((end - start) - (aEnd - audio.start)) > 0.1 * ts) {
     why.reason = `timing differs: start ${why.startGapMs} ms apart, durations ${why.targetDurationMs} vs ${why.donorDurationMs} ms (over 100 ms)`;
     return null;
   }
-  // Donor times on the target's clock.
   const shift = start - audio.start;
   const donor = audio.samples.map((s) => Object.assign({}, s, { time: s.time + shift, flags: s.flags == null ? init.audio.defaults.flags : s.flags }));
 

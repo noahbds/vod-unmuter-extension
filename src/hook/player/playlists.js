@@ -14,13 +14,15 @@ import { jobName } from '../base/log-names.js';
 import { HAS_MUTED_RE, MUTED_RE } from '../../common/twitch-files.js';
 import { mediaShape, usherRequest } from '../../dev/collect/hook/ssai-info.js';
 
-// ------------------------------------------------------------ playlists
-// For the trace: what the master playlist says about how it was served.
-// An allowlist: Twitch also sends the viewer's IP address (USER-IP), a
-// serving id and the country, which are never kept; anything new is left
-// out until added here. Qualities Twitch withheld
-// (com.amazon.ivs.unavailable-media, base64 JSON) are decoded.
+/** The session data tags kept (see masterTags). */
 const SAFE_SESSION_DATA = new Set(['ORIGIN', 'CLUSTER', 'MANIFEST-CLUSTER', 'SUPPRESS', 'ABS']);
+/**
+ * For the trace: what the master playlist says about how it was served.
+ * An allowlist: Twitch also sends the viewer's IP address (USER-IP), a
+ * serving id and the country, which are never kept; anything new is left
+ * out until added here. Qualities Twitch withheld
+ * (com.amazon.ivs.unavailable-media, base64 JSON) are decoded.
+ */
 export function masterTags(text) {
   const out = { sessionData: {} };
   for (const raw of text.split('\n')) {
@@ -39,8 +41,15 @@ export function masterTags(text) {
   return out;
 }
 
-// A VOD folder URL's last part: the key saved audio and traces use (job.vodKey).
+/** A VOD folder URL's last part: the key saved audio and traces use (job.vodKey). */
 const folderKey = (vodBase) => vodBase.slice(vodBase.lastIndexOf('/', vodBase.length - 2) + 1, -1);
+/**
+ * Notes the qualities of each VOD a master playlist lists ("/vod/123.m3u8",
+ * or "/vod/v2/123.m3u8": Twitch's player since late 2026), and for the trace
+ * its variants. A stitched ad playlist isn't a VOD; a live stream's, ad's, or
+ * SSAI weaver's variant isn't a direct VOD folder; a live stream's or an ad's
+ * master playlist has no VOD quality in it.
+ */
 export function readMaster(text, masterUrl) {
   if (/\/v\d+\/playlist\//.test(String(masterUrl || ''))) { trace('playlist', null, 'master playlist ignored: a stitched ad playlist (/vN/playlist/), not the VOD', { url: masterUrl }); return; }
   const byVod = new Map();
@@ -48,7 +57,7 @@ export function readMaster(text, masterUrl) {
   const idMatch = String(masterUrl || '').match(/\/vod\/(?:v\d+\/)?(\d+)\.m3u8/);
   let nextMp4 = false;
   let inf = '';
-  const variants = []; // for the trace
+  const variants = [];
   const attr = (line, name) => { const m = line.match(new RegExp(`[:,]${name}=("([^"]*)"|[^,]*)`)); return m ? (m[2] !== undefined ? m[2] : m[1]) : undefined; };
   for (const raw of text.split('\n')) {
     const line = raw.trim();
@@ -144,7 +153,7 @@ export function rewritePlaylist(text, playlistUrl, auto, existing) {
   const lines = text.split('\n');
   let time = 0;
   let duration = 0;
-  let files = 0; // for the trace
+  let files = 0;
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i].trim();
     if (line.startsWith('#EXTINF:')) { duration = parseFloat(line.slice(8)) || 0; continue; }
@@ -235,7 +244,7 @@ export function rewritePlaylist(text, playlistUrl, auto, existing) {
   return out;
 }
 
-// ------------------------------------------------------------ fetch hook
+// Fetch hook.
 const restrictedNoted = new Set();
 /** VOD folders already logged as "no muted parts" */
 const unmutedNoted = new Set();
@@ -300,8 +309,8 @@ export async function handleOther(input, init, url) {
         const files = text.split('\n').map((l) => l.trim()).filter((l) => l && l[0] !== '#');
         if (/\/v\d+\/vod\//.test(playlistUrl)) {
           let host = null, segmentHost = null;
-          try { host = new URL(playlistUrl).host; } catch (e) { /* ignore */ }
-          try { segmentHost = files[0] ? new URL(files[0], playlistUrl).host : null; } catch (e) { /* ignore */ }
+          try { host = new URL(playlistUrl).host; } catch (e) {}
+          try { segmentHost = files[0] ? new URL(files[0], playlistUrl).host : null; } catch (e) {}
           const totalDuration = parseFloat((text.match(/#EXT-X-IVS-TOTALDURATION:([\d.]+)/) || [])[1]) || null;
           const contentOffset = parseFloat((text.match(/#EXT-X-IVS-CONTENT-OFFSET:([\d.]+)/) || [])[1]);
           const mediaSeq = parseInt((text.match(/#EXT-X-MEDIA-SEQUENCE:(\d+)/) || [])[1], 10);

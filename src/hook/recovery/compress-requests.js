@@ -104,7 +104,7 @@ async function runCompress(job, kbps) {
 }
 
 /**
- * ---- auto-save: compressed after the run ------------------------------------
+ * Auto-save: compressed after the run.
  * Compressing has no deadline, saving does (Twitch deletes the originals):
  * auto-save only marks what it saved (`toCompress` in the VOD's record), and
  * the marked VODs are compressed once no VOD is left to save (hook/page-only/auto-save-runner.js

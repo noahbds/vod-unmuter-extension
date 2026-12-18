@@ -70,11 +70,18 @@ export function extractAudio(buf) {
   return { type: info.audioType, pts: info.pts, packets };
 }
 
-// Keeps every packet of `target` (video, metadata) but replaces its audio
-// with `audio` (from extractAudio): the same segment from another quality,
-// or a saved copy.
-// `why` (optional, for the dev version's trace): gets the details of the
-// splice, and `reason` when it returns null.
+/**
+ * Keeps every packet of `target` (video, metadata) but replaces its audio
+ * with `audio` (from extractAudio): the same segment from another quality,
+ * or a saved copy.
+ * `why` (optional, for the dev version's trace): gets the details of the
+ * splice, and `reason` when it returns null.
+ * Same segment? Audio must start at the same time (within 0.1 s). PTS is a
+ * 33-bit clock: it wraps after 26.5 hours (marathon streams), and a copy made
+ * from an MP4 quality has an unwrapped time. The audio is spread evenly
+ * between the target's other packets, starting right after the stream table
+ * (PAT/PMT) so players know it's audio: it may not come before.
+ */
 export function spliceAudio(target, audio, why = {}) {
   const PKT = 188;
   const t = scanTs(target);
@@ -84,9 +91,6 @@ export function spliceAudio(target, audio, why = {}) {
   if (!audio) { why.reason = 'no donor audio'; return null; }
   Object.assign(why, { donorStreamType: audio.type, donorPts: audio.pts, donorBytes: audio.packets ? audio.packets.length : 0 });
   if (t.audioType !== audio.type) { why.reason = `stream type differs: target 0x${t.audioType.toString(16)}, donor 0x${audio.type.toString(16)}`; return null; }
-  // Same segment? Audio must start at the same time (within 0.1 s). PTS is
-  // a 33-bit clock: it wraps after 26.5 hours (marathon streams), and a copy
-  // made from an MP4 quality has an unwrapped time.
   if (t.pts >= 0 && audio.pts >= 0) {
     const gap = wrappedGap(t.pts, audio.pts, PTS_WRAP);
     why.ptsGapMs = Math.round(gap / 90);
