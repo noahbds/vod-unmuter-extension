@@ -216,7 +216,7 @@ const change = (what, vodKeys, pinned) => (vodKeys.length ? askBackground(what, 
 const amount = (vods) => `${vods.length} VOD${vods.length === 1 ? '' : 's'}, ${mb(vods.reduce((n, v) => n + v.bytes, 0))}.`;
 const GONE_FOR_GOOD = 'If Twitch has already deleted the original sound, those VODs will be muted again.';
 
-export async function loadSaved() {
+export async function loadSavedList() {
   const copy = await readCopy();
   if (copy) render(copy);
   // A fresher list from a Twitch tab that's already open (never opens one).
@@ -251,8 +251,8 @@ api.storage.onChanged.addListener((changes, area) => {
 
 // Saved audio is read when its tab is shown.
 let loaded = false;
-document.addEventListener('vu-tab', (e) => { if (e.detail === 'saved' && !loaded) { loaded = true; loadSaved(); } });
+document.addEventListener('vu-tab', (e) => { if (e.detail === 'saved' && !loaded) { loaded = true; loadSavedList(); } });
 // (tab-bar.js ran first: the Saved tab may already be the one shown.)
-if ($('panel-saved') && !$('panel-saved').hidden) { loaded = true; loadSaved(); }
+if ($('panel-saved') && !$('panel-saved').hidden) { loaded = true; loadSavedList(); }
 // After a settings change: only if it's already loaded.
-export const reloadSaved = () => (loaded ? loadSaved() : Promise.resolve());
+export const reloadSaved = () => (loaded ? loadSavedList() : Promise.resolve());
