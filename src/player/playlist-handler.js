@@ -270,7 +270,6 @@ function parseVodToken(bodyText) {
   } catch (e) { /* ignore */ }
   return null;
 }
-const hasVodSsai = (bodyText) => { const t = parseVodToken(bodyText); return !!(t && t.ssaiEnabled); };
 
 function gqlOpName(rawReqBody) {
   try {

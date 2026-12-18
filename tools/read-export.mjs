@@ -85,7 +85,6 @@ const when = (t) => { if (!t) return ''; const x = new Date(t); return `${x.getF
 const num = (n) => Number(n || 0).toLocaleString('en'), size = (b) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${((b || 0) / 1e6).toFixed(1)} MB`), pct = (x) => `${(100 * x).toFixed(x && x < 0.1 ? 1 : 0)}%`;
 const nameOf = (key) => { const v = d.vodByKey.get(key); return v ? [v.channel, v.vodId].filter(Boolean).join(' ') : key || ''; };
 // Anyone's text (titles, errors) must not drive the terminal.
-// eslint-disable-next-line no-control-regex
 const plain = (s) => String(s ?? '').replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, '?');
 function table(cols, rows) {
   if (!rows.length) return '  none';
