@@ -6,11 +6,11 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { buildBundles } from '../../tools/build.mjs';
 import { sandboxCheck } from '../../tools/verify-bundles.mjs';
-import { createFakeIndexedDB, FakeKeyRange } from './helpers/fake-idb.mjs';
-import { segment } from './helpers/ts.mjs';
+import { createFakeIndexedDB, FakeKeyRange } from '../helpers/fake-idb.mjs';
+import { segment } from '../helpers/ts.mjs';
 import { extractAudio, spliceAudio } from '../../src/media/transport-stream.js';
 import { extractMp4Audio, spliceMp4Audio } from '../../src/media/fragmented-mp4.js';
-import { bytes, initFile, join as joinMp4, pair } from './helpers/mp4.mjs';
+import { bytes, initFile, join as joinMp4, pair } from '../helpers/mp4.mjs';
 
 const VOD = 'https://d1m7jfoe9zdc1j.cloudfront.net/abc123_some_chan_555_1700000000/';
 const MASTER = 'https://usher.ttvnw.net/vod/555.m3u8?sig=x&token=y';

@@ -2,7 +2,7 @@
 // against an in-memory IndexedDB.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { setupHookEnv, posted, src } from './helpers/env.mjs';
+import { setupHookEnv, posted, src } from '../helpers/env.mjs';
 
 const { indexedDB } = setupHookEnv({ page: true });
 const saved = await import(src('hook/saved-audio/saved-parts.js'));
@@ -253,7 +253,7 @@ test('a VOD first saved after its check gets its totals, so the menu can say "N 
 async function info_(vod) { return (await saved.listSaved(true)).find((v) => v.vod === vod); }
 
 test('packLossless strips MPEG-TS framing into fmt "adts" (smaller, bit-exact ADTS frames)', async () => {
-  const { segment } = await import('./helpers/ts.mjs');
+  const { segment } = await import('../helpers/ts.mjs');
   const { extractAudio } = await import(src('media/transport-stream.js'));
   const { packetsToAdts, splitAdts } = await import(src('media/adts-muxer.js'));
   const { deflate } = await import(src('media/deflate.js'));
@@ -309,7 +309,7 @@ test('export and import preserve VOD id, title and totals, and stop cleanly if s
 });
 
 test('export and import preserve pinned status, optional settings + autoChannels; "Original" compresses nothing', async () => {
-  const { segment } = await import('./helpers/ts.mjs');
+  const { segment } = await import('../helpers/ts.mjs');
   const { extractAudio } = await import(src('media/transport-stream.js'));
   const { wrapAdts, adtsInfo, packetsToAdts } = await import(src('media/adts-muxer.js'));
   const { pickAacConfig } = await import(src('common/aac-config.js'));

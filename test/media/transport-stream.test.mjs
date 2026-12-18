@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { scanTs, extractAudio, spliceAudio } from '../../src/media/transport-stream.js';
-import { PKT, segment, pat, pmt, pesPackets, videoPackets, adtsFrame, join, pidOf, packetsOf } from './helpers/ts.mjs';
+import { PKT, segment, pat, pmt, pesPackets, videoPackets, adtsFrame, join, pidOf, packetsOf } from '../helpers/ts.mjs';
 
 test('scanTs finds the audio stream (ADTS), its PID and its first PTS', () => {
   const { bytes } = segment({ pts: 123456 });

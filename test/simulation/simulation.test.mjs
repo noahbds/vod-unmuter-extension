@@ -14,8 +14,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildBundles } from '../../tools/build.mjs';
 import { sandboxCheck } from '../../tools/verify-bundles.mjs';
-import { createFakeIndexedDB, FakeKeyRange } from './helpers/fake-idb.mjs';
-import { segment } from './helpers/ts.mjs';
+import { createFakeIndexedDB, FakeKeyRange } from '../helpers/fake-idb.mjs';
+import { segment } from '../helpers/ts.mjs';
 
 const QUALITIES = ['chunked', '720p60', '480p30', '360p30', '160p30', 'audio_only'];
 const PARTS = 240;           // 40 minutes

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { setupHookEnv } from './helpers/env.mjs';
+import { setupHookEnv } from '../helpers/env.mjs';
 
 setupHookEnv({ page: false });
 const { bestToken, cookieAuth } = await import('../../src/hook/player/ssai-token.js');

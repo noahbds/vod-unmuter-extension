@@ -3,8 +3,8 @@
 // everything but the unused `meta` store.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createFakeIndexedDB } from './helpers/fake-idb.mjs';
-import { setupHookEnv, src } from './helpers/env.mjs';
+import { createFakeIndexedDB } from '../helpers/fake-idb.mjs';
+import { setupHookEnv, src } from '../helpers/env.mjs';
 
 const idb = createFakeIndexedDB();
 setupHookEnv({ page: true, idb });

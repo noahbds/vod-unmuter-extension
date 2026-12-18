@@ -2,7 +2,7 @@
 // codec is a stand-in: an "AAC" packet only names the samples it stands for.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { setupHookEnv, src } from './helpers/env.mjs';
+import { setupHookEnv, src } from '../helpers/env.mjs';
 
 setupHookEnv({ page: true });
 const { wrapAdts, concat } = await import(src('media/adts-muxer.js'));

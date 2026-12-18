@@ -49,4 +49,4 @@ export function setupHookEnv({ page = true, fetch, idb } = {}) {
   return { scope: globalThis.scope, indexedDB };
 }
 
-export const src = (rel) => new URL(`../../../src/${rel}`, import.meta.url).href;
+export const src = (rel) => new URL(`../../src/${rel}`, import.meta.url).href;

@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { concat, packetsToAdts, splitAdts, adtsInfo, muxAdts } from '../../src/media/adts-muxer.js';
 import { scanTs, extractAudio, spliceAudio } from '../../src/media/transport-stream.js';
-import { PKT, adtsFrame, segment, pat, pmt, join, packetsOf } from './helpers/ts.mjs';
+import { PKT, adtsFrame, segment, pat, pmt, join, packetsOf } from '../helpers/ts.mjs';
 
 const frames = (n, len = 250) => Array.from({ length: n }, (_, i) => adtsFrame(len + (i % 5) * 37, { fill: i }));
 

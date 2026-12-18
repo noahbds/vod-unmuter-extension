@@ -4,7 +4,7 @@
 // and auto-save both asked, and the second ask queued a second run.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { setupHookEnv, src, storeReady } from './helpers/env.mjs';
+import { setupHookEnv, src, storeReady } from '../helpers/env.mjs';
 
 setupHookEnv({ page: true });
 // A browser that can make AAC (otherwise no quality has anything to compress).

@@ -2,7 +2,7 @@
 // looked for, in which order, and the small helpers.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { setupHookEnv, src } from './helpers/env.mjs';
+import { setupHookEnv, src } from '../helpers/env.mjs';
 
 const requests = [];
 const answers = new Map(); // URL -> status

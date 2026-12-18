@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { adtsConfig, adtsToMp4Audio, extractMp4Audio, mp4AudioToAdts, mp4Boxes, readMp4Fragment, readMp4Init, spliceMp4Audio } from '../../src/media/fragmented-mp4.js';
-import { bytes, initFile, join, pair, sidx, styp } from './helpers/mp4.mjs';
+import { bytes, initFile, join, pair, sidx, styp } from '../helpers/mp4.mjs';
 
 const AAC = 1024; // samples per AAC frame (48 kHz clock)
 // Source: video track 1, audio track 2. 720p60: the other way round.

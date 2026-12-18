@@ -2,7 +2,7 @@
 // answering is given up on, a slow one isn't.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { setupHookEnv, src } from './helpers/env.mjs';
+import { setupHookEnv, src } from '../helpers/env.mjs';
 
 let answer; // (url, init) => Response or promise
 const asked = [];

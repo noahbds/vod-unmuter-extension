@@ -9,8 +9,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { buildBundles } from '../../tools/build.mjs';
 import { sandboxCheck } from '../../tools/verify-bundles.mjs';
-import { createFakeIndexedDB, FakeKeyRange } from './helpers/fake-idb.mjs';
-import { segment } from './helpers/ts.mjs';
+import { createFakeIndexedDB, FakeKeyRange } from '../helpers/fake-idb.mjs';
+import { segment } from '../helpers/ts.mjs';
 
 const DIR = new URL('../fixtures/vods/', import.meta.url);
 const names = fs.readdirSync(DIR).filter((f) => f.endsWith('.vodtest'));
