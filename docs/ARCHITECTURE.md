@@ -48,7 +48,8 @@ line to the extension: settings, the menu's requests, auto-save.
 src/                   the extension's code (below)
 assets/icons/          the extension's icons (16, 32, 48, 128 px)
 assets/art/            logo sources, store images and screenshots (not shipped)
-tools/                 build.mjs: builds dist/ (bundles, checks, zips, source zip)
+tools/                 build.mjs: builds dist/ (npm run build, npm run dev);
+                         its parts are in build/ (below, "Building")
                        verify-bundles.mjs: boots the bundles in a fake page and
                          player worker (run by the build)
                        check-version.mjs: the version is the same everywhere
@@ -185,7 +186,29 @@ the parts talk:
 unminified. It then copies the pages, icons and the AAC encoder (with its
 licenses, in `dist/*/licenses/`) into `dist/chrome/` and `dist/firefox/`.
 The two builds differ only in `manifest.json`. It also makes the zips for
-the stores and a source zip for addons.mozilla.org's review.
+the stores and a source zip for addons.mozilla.org's review, and prints each
+bundle's size and its change since the previous build.
+
+`npm run dev` is watch mode: one build, then a rebuild after each change
+(about 50 ms), with Firefox opened by web-ext, which reloads the extension
+when `dist/` changes (`npm run dev:chrome`: Chrome; `npm run watch`: no
+browser). `node tools/build.mjs --help` lists the options (one browser
+only, no zips).
+
+| File in `tools/build/` | Its part |
+|---|---|
+| `config.mjs` | what is built: the bundles, copied files, third-party files, browsers |
+| `bundler.mjs` | esbuild, one context per bundle kept between rebuilds |
+| `checks.mjs` | the checks below |
+| `output.mjs` | writes `dist/<browser>/` (only the files that changed) and the source zip |
+| `zip.mjs` | zips with Node's zlib, the same zip for the same files |
+| `report.mjs` | the sizes printed after a build |
+| `watch.mjs` | watch mode, and starting the browser |
+
+Values that change with each edit (the build's name, the worker bundles
+carried inside `hook.js`) are filled in after bundling. That keeps the
+esbuild contexts' settings fixed, so rebuilds stay incremental, and gives
+the same code as esbuild's own `define`.
 
 The build stops when:
 
@@ -277,6 +300,8 @@ and `-dev` zips). The dev tools come in through the `*-tools.js` modules of
 `src/dev/collect/`, which the main folders import only for what they do. The
 release build replaces those modules with empty ones and leaves out the Dev
 page. It then checks that no dev file or tool is left (`checkNoDevTools`).
+This is in `tools/build/dev-version.mjs`; `npm run dev` builds and opens
+the dev version (`--target firefox-dev`).
 `__VU_DEV_BUILD__` tells the code which build it is in; unbundled (in the
 tests), the install type decides.
 

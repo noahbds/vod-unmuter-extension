@@ -72,7 +72,8 @@ the release one, not next to it: both would work on the same Twitch tabs.
 3. Click **Load unpacked** and select the `dist/chrome` folder.
 
 After you change the files, run `npm run build` again, click the reload ↻
-icon on the extension, then reload your Twitch tabs.
+icon on the extension, then reload your Twitch tabs. Or use `npm run dev`
+(below), which does that by itself.
 
 ### Firefox (140 or newer)
 
@@ -92,16 +93,19 @@ published add-on.)
 tool, then:
 
 ```bash
-npm run start:firefox   # build, then open Firefox with the extension loaded
-npm run start:chrome    # same in Chrome
+npm run dev             # open Firefox with the dev version; rebuilds and reloads it on every change
+npm run dev:chrome      # same in Chrome
+npm run watch           # rebuild dist/ on every change, without opening a browser
+npm run build           # build dist/ (node tools/build.mjs --help: options)
 npm run lint            # build, then Mozilla's add-on linter on dist/firefox, then ESLint
 npm test                # the unit tests (test/: on dev-debugging only, not on main)
 npm run lint:comments   # the comment rules (tools/check-comments.mjs, two ESLint rules)
 npm run check           # lint, the comment rules and the tests: run before a commit
 ```
 
-The browser reloads the extension whenever `dist/` changes: after editing
-`src/`, run `npm run build`. Settings for web-ext are in `web-ext-config.mjs`.
+A rebuild in watch mode takes well under a second, and the browser reloads
+the extension once `dist/` changes; reload the Twitch tab to get the new
+page scripts. Settings for web-ext are in `web-ext-config.mjs`.
 GitHub Actions builds and lints every push to `main` and every pull request
 (`.github/workflows/build.yml`) and keeps the zips as a download. Tests
 run locally only: `test/` is tracked on dev-debugging, not on main.
