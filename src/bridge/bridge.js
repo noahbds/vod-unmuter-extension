@@ -21,6 +21,7 @@ import {
   PAGE_DELETED,
   PAGE_DEV_ALERT,
   PAGE_GET_SETTINGS,
+  PAGE_OPEN_MENU,
   PAGE_SAVED_LIST,
   PAGE_STORAGE_REPLY,
   PAGE_WATCHED,
@@ -31,6 +32,7 @@ import {
   VU_AUTOSAVE_COMPRESSED,
   VU_AUTOSAVE_DONE,
   VU_AUTOSAVE_FINISHED,
+  VU_OPEN_MENU,
   VU_STORAGE,
   VU_VOD_NEWS,
 } from '../common/messages.js';
@@ -166,6 +168,7 @@ window.addEventListener('message', (ev) => {
   if (d.type === PAGE_APPLY_BACKUP_SETTINGS && window === window.top) applyBackupSettings(d.settings, d.autoChannels);
   if (d.type === PAGE_DEV_ALERT && window === window.top) noteDevAlerts(d.alerts);
   if (d.type === PAGE_SAVED_LIST && window === window.top) cacheSavedList(d);
+  if (d.type === PAGE_OPEN_MENU) api.runtime.sendMessage({ vu: VU_OPEN_MENU, tab: d.tab }).catch(() => {});
 });
 api.storage.onChanged.addListener((changes, area) => {
   if (area === 'sync' || changes.followedChannels || changes.devInstall || changes.devFaults) sendSettings();

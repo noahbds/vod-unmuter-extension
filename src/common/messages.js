@@ -8,6 +8,8 @@
 //    popup, bridge → bg   AUTO_CHECK_NOW: run auto-save now
 //    bridge → background  VOD_NEWS { deleted | wanted | played: [from, to], vodId }:
 //                         what auto-save should leave alone (leave-alone.js)
+//                         OPEN_MENU { tab }: the counter's Settings button
+//                         (open-menu.js)
 //    background → bridge  STORAGE { action, vodKeys?, pinned?, quality? }
 //                         AUTOSAVE { vodIds, titles, meta }: answered at once
 //                         ({ accepted } or { busy }), then reported with
@@ -28,6 +30,7 @@ export const VU_AUTOSAVE_COMPRESSED = 'autosaveCompressed';
 export const VU_AUTO_CHECK_NOW = 'autoCheckNow';
 export const VU_AUTO_PING = 'autoPing';
 export const VU_VOD_NEWS = 'vodNews';
+export const VU_OPEN_MENU = 'openMenu';
 
 // 2. STORAGE actions (ACTION_*), answered by the page (page-bridge.js):
 //    LIST, DELETE, PIN, COMPRESS → { vods, quota, compressed? }
@@ -69,7 +72,8 @@ export const ACTION_DEV = 'dev';
 //                    | PAGE_APPLY_BACKUP_SETTINGS (settings, autoChannels)
 //                    | PAGE_SAVED_LIST (vods, quota: the menu's copy)
 //                    | PAGE_WATCHED (vodId, from, to: seconds played)
-//                    | PAGE_DELETED (vodId, undo?: its saved audio) }
+//                    | PAGE_DELETED (vodId, undo?: its saved audio)
+//                    | PAGE_OPEN_MENU (tab: the menu's tab to show) }
 const FROM_BRIDGE = 'vod-unmuter-bridge';
 const FROM_PAGE = 'vod-unmuter-page';
 export const PAGE_GET_SETTINGS = 'getSettings';
@@ -79,6 +83,7 @@ export const PAGE_APPLY_BACKUP_SETTINGS = 'applyBackupSettings';
 export const PAGE_SAVED_LIST = 'savedList';
 export const PAGE_WATCHED = 'watched';
 export const PAGE_DELETED = 'deletedSaved';
+export const PAGE_OPEN_MENU = 'openMenu';
 /** Dev version: { alerts } for the toolbar icon. */
 export const PAGE_DEV_ALERT = 'devAlert';
 
