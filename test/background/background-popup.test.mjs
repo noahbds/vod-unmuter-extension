@@ -214,7 +214,12 @@ test('background.js batches channel checks into 15-channel GQL queries and clear
 });
 
 test('popup checkDeletedVods uses aliased video(id:) queries and ignores GraphQL errors', async () => {
-  const src = fs.readFileSync(path.join(ROOT, 'src/pages/menu/saved-audio-tab.js'), 'utf8');
+  // Spaces and line breaks don't count: the source is formatted by Prettier.
+  const src = fs
+    .readFileSync(path.join(ROOT, 'src/pages/menu/saved-audio-tab.js'), 'utf8')
+    .replace(/\s+/g, ' ')
+    .replace(/\( /g, '(')
+    .replace(/, \)/g, ')');
   assert.ok(src.includes('video(id:'), 'uses Twitch GQL singular video(id:) alias query');
   assert.ok(!src.includes('videos(ids:'), 'does not use unsupported videos(ids:) field');
   assert.ok(src.includes('storage.append(...storageNodes)'), 'filters null children before native Element.append');

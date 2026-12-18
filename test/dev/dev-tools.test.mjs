@@ -229,7 +229,8 @@ test('master playlist trace: never the IP, serving id or country; withheld quali
 // answering tab's own counts, not the player worker's).
 test('Dev page: every field it sends reaches the page (bridge.js passes it on)', async () => {
   const fs = await import('node:fs');
-  const read = (f) => fs.readFileSync(new URL('../../' + f, import.meta.url), 'utf8');
+  // Spaces and line breaks don't count: the sources are formatted by Prettier.
+  const read = (f) => fs.readFileSync(new URL('../../' + f, import.meta.url), 'utf8').replace(/\s+/g, ' ');
   const pages = ['src/pages/dev/dev.js', 'src/pages/dev/data/data.js'].map(read).join('\n');
   const sent = new Set(
     [...pages.matchAll(/ask\(ACTION_[A-Z]+, \{ ([^}]*?)\s*(?:\{|\})/g)].flatMap((m) =>
@@ -241,7 +242,7 @@ test('Dev page: every field it sends reaches the page (bridge.js passes it on)',
   );
   sent.delete('quiet'); // (for the background: menu-relay.js)
   assert.ok(sent.has('filter') && sent.has('limit') && sent.has('dev'), [...sent].join(','));
-  const passed = /askPage\(\{ (action: msg\.action[^}]*)\}/.exec(read('src/bridge/bridge.js'))[1];
+  const passed = /askPage\( ?\{ (action: msg\.action[^}]*)\}/.exec(read('src/bridge/bridge.js'))[1];
   for (const k of sent) assert.match(passed, new RegExp(`\\b${k}: msg\\.${k}\\b`), `bridge.js drops "${k}"`);
 });
 
