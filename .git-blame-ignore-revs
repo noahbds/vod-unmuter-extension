@@ -3,3 +3,6 @@
 
 # Prettier on the whole repository (3.1.0 reorganisation, phase 6)
 cb457f223cd3e5ead4f107c4cb6986df80726481
+
+# The same on dev-debugging, for its own files and tests
+94eb097a961b6a127ef2d8905fcc7d265ad04d8b
