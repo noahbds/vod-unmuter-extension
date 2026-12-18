@@ -1,7 +1,7 @@
 // Hook module (page and player worker): see src/hook/hook-core.js.
 
 import { scope } from '../base/global-scope.js';
-import { gql } from '../../common/twitch-names.js';
+import { askPlaybackToken } from '../../common/twitch-vod-access.js';
 import { INSTANCE, IS_PAGE, mp4Dirs, ORIGIN, playlists, post, realFetch, renditions, RESTRICTED, segments, settings, vodIdsByBase } from '../base/hook-state.js';
 import { log, shortUrl } from '../base/hook-log.js';
 import { currentJob, forgetCurrent, jobs, switchVod } from '../recovery/recovery-state.js';
@@ -255,10 +255,7 @@ async function maybeUnwrapWeaverMaster(playlistUrl, text, init) {
     // With the viewer's login when there is one: anonymous tokens stop at
     // 1080p (ssai-token.js).
     const ask = async (auth) => {
-      const r = await gql(
-        'query($id: ID!) { videoPlaybackAccessToken(id: $id, params: {platform: "_", playerBackend: "mediaplayer", playerType: "site"}) { value signature } }',
-        { variables: { id: idMatch[1] }, token: auth || undefined, fetchImpl: (u, o) => realFetch.call(scope, u, o) },
-      );
+      const r = await askPlaybackToken(idMatch[1], '_', { token: auth || undefined, fetchImpl: (u, o) => realFetch.call(scope, u, o) });
       if (!r.ok) return { status: r.status, tok: null };
       const j = await r.json().catch(() => null);
       return { status: r.status, tok: (j && j.data && j.data.videoPlaybackAccessToken) || null };

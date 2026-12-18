@@ -8,7 +8,7 @@ import { scope } from '../base/global-scope.js';
 import { IS_PAGE } from '../base/hook-state.js';
 import { readBody, timedFetch } from '../base/timed-fetch.js';
 import { log } from '../base/hook-log.js';
-import { gql } from '../../common/twitch-names.js';
+import { askPlaybackToken, usherPlaylistUrl } from '../../common/twitch-vod-access.js';
 import { twitchLogin } from './twitch-login.js';
 import { readFollows } from './follows-reader.js';
 import { evictVodState } from '../recovery/recovery-state.js';
@@ -128,17 +128,14 @@ async function autoSave(vodId, meta) {
     // Subscriber-only VODs need the viewer's Twitch login, exactly like the
     // player sends it. It only ever goes to Twitch.
     const login = twitchLogin();
-    const reply = await step('access token', 'https://gql.twitch.tv/gql', () => gql('query($id: ID!) { videoPlaybackAccessToken(id: $id, params: {platform: "web", playerBackend: "mediaplayer", playerType: "site"}) { value signature } }', {
-      variables: { id: String(vodId) }, token: login, fetchImpl: timedFetch,
-    }).then((r) => r.json()));
+    const reply = await step('access token', 'https://gql.twitch.tv/gql', () => askPlaybackToken(vodId, 'web', { token: login, fetchImpl: timedFetch }).then((r) => r.json()));
     const tok = reply && reply.data && reply.data.videoPlaybackAccessToken;
     let masterUrl, mr, viaTns = false;
     if (tok) {
-      const qs = `?sig=${tok.signature}&token=${encodeURIComponent(tok.value)}&allow_source=true&allow_audio_only=true&player_backend=mediaplayer`;
-      masterUrl = `https://usher.ttvnw.net/vod/v2/${vodId}.m3u8${qs}&supported_codecs=av1,h265,h264`;
+      masterUrl = usherPlaylistUrl(vodId, tok);
       mr = await step('VOD playlist', masterUrl, () => timedFetch(masterUrl));
       if (!mr.ok && mr.status !== 403) {
-        masterUrl = `https://usher.ttvnw.net/vod/${vodId}.m3u8${qs}`;
+        masterUrl = usherPlaylistUrl(vodId, tok, false);
         mr = await step('VOD playlist', masterUrl, () => timedFetch(masterUrl));
       }
     }
@@ -148,7 +145,7 @@ async function autoSave(vodId, meta) {
       // can still build the VOD's playlist.
       const patchUrl = twitchNoSubPatch();
       if (patchUrl) {
-        masterUrl = `https://usher.ttvnw.net/vod/v2/${vodId}.m3u8`;
+        masterUrl = usherPlaylistUrl(vodId, null);
         const r = await fetchWithTwitchNoSub(patchUrl, masterUrl);
         if (r && r.status === 200 && r.text.includes('#EXT-X-STREAM-INF')) {
           master = r.text;
