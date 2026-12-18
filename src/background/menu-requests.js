@@ -7,13 +7,16 @@ import { noteDeleted } from './leave-alone.js';
 import { menuUsedOwnTab, pickTab, sendToTab } from './work-tab.js';
 import { ACTION_DELETE, ACTION_LIST, VU_STORAGE } from '../common/messages.js';
 
+/**
+ * Sends a request of the menu to a Twitch tab and returns its answer. After
+ * deleting saved audio, auto-save leaves those VODs alone from now on
+ * (leave-alone.js); their Twitch ids come from the list.
+ */
 export async function askTwitchTab(request, open) {
   const picked = await pickTab({ open, front: true });
   if (picked && picked.noAccess) return { noAccess: true, error: 'no access to twitch.tv' };
   if (!picked) return open ? { error: 'no Twitch tab' } : { noTab: true };
   const tabId = picked.tab.id;
-  // Deleting saved audio: auto-save leaves those VODs alone from now on
-  // (leave-alone.js). Their Twitch ids come from the list.
   let deletedIds = [];
   if (request.action === ACTION_DELETE && Array.isArray(request.vodKeys) && request.vodKeys.length) {
     const before = await sendToTab(tabId, { vu: VU_STORAGE, action: ACTION_LIST });
