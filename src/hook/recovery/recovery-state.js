@@ -4,10 +4,12 @@
 // player plays, and freeing the memory of old VODs. What the UI is told
 // about them: ui-report.js.
 
-import { capSize, PLAYING_MS } from '../base/constants.js';
 import { dirExts, INSTANCE, IS_PAGE, known, mp4Dirs, mp4Inits, playlists, post, renditions, segments, vodIdsByBase } from '../base/hook-state.js';
 import { maybeSaveAll } from './save-parts.js';
 import { sendState } from './ui-updates.js';
+import { capSize } from '../base/cap-size.js';
+
+export const PLAYING_MS = 10 * 60 * 1000; // "playing" = downloaded a segment of it in the last 10 min
 
 // Twitch keeps a separate copy of the VOD per quality, so only report the
 // quality the player is actually downloading segments from.

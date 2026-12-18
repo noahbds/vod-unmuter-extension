@@ -3,11 +3,15 @@
 // What the UI is told about a VOD (counter, seek bar, panel), over the
 // BroadcastChannel.
 
-import { ALL_GONE_AFTER_H, parseVodKey, PLAYING_MS, prettyQuality } from '../base/constants.js';
 import { INSTANCE, post, settings } from '../base/hook-state.js';
 import { aacSupported } from '../base/aac-support.js';
 import { checkedDirs } from './sound-sources.js';
-import { isCurrent } from './recovery-state.js';
+import { isCurrent, PLAYING_MS } from './recovery-state.js';
+import { parseVodKey, prettyQuality } from '../../common/twitch-files.js';
+
+// Past this, the sound is often gone (it depends on the channel: README,
+// "How long Twitch keeps the original audio"): a hint for the early verdict.
+const ALL_GONE_AFTER_H = 32;
 
 // Where a segment's audio comes from, for the UI:
 //   kind: 'original'     the original file of the quality being watched

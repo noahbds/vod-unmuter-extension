@@ -70,7 +70,7 @@ const { page, worker, workerCode } = run;
 test('the built file is a plain script, with every module in it', () => {
   assert.doesNotThrow(() => new vm.Script(code));
   assert.ok(!/^\s*(import|export)\b/m.test(code), 'no import/export left');
-  for (const m of ['hook/base/constants.js', 'media/transport-stream.js', 'hook/page-only/backup-relay.js', 'hook/page-only/worker-injection.js', 'hook/page-only/page-bridge.js']) {
+  for (const m of ['hook/base/log-names.js', 'media/transport-stream.js', 'hook/page-only/backup-relay.js', 'hook/page-only/worker-injection.js', 'hook/page-only/page-bridge.js']) {
     assert.ok(inputs.page.includes(`src/${m}`), m);
   }
   assert.ok(!inputs.worker.some((f) => f.startsWith('src/hook/page-only/') || f.startsWith('src/ui/')), 'the worker bundle has no page-only module');

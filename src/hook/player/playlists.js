@@ -2,13 +2,15 @@
 
 import { scope } from '../base/global-scope.js';
 import { gql } from '../../common/twitch-names.js';
-import { capSize, HAS_MUTED_RE, jobName, MUTED_RE } from '../base/constants.js';
 import { INSTANCE, IS_PAGE, mp4Dirs, ORIGIN, playlists, post, realFetch, renditions, RESTRICTED, segments, settings, vodIdsByBase } from '../base/hook-state.js';
 import { log, shortUrl } from '../base/hook-log.js';
 import { currentJob, forgetCurrent, jobs, switchVod } from '../recovery/recovery-state.js';
 import { scheduleResult, sendState } from '../recovery/ui-updates.js';
 import { checkAll, checkMore } from '../recovery/check-order.js';
 import { bestToken, ssaiOn, viewerAuth } from './ssai-token.js';
+import { capSize } from '../base/cap-size.js';
+import { jobName } from '../base/log-names.js';
+import { HAS_MUTED_RE, MUTED_RE } from '../../common/twitch-files.js';
 
 // ------------------------------------------------------------ playlists
 export function readMaster(text, masterUrl) {

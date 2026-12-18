@@ -14,7 +14,9 @@ const rs = { ...await import(src('hook/recovery/recovery-state.js')), ...await i
 const probe = await import(src('hook/recovery/sound-sources.js'));
 const gone = await import(src('hook/saved-audio/deleted-files.js'));
 const { shortUrl, describeArg, logLines, log, logGroup } = await import(src('hook/base/hook-log.js'));
-const { jobName, prettyQuality, isBehind, notAhead, fmtTime, partName, fileLabel, stretches } = await import(src('hook/base/constants.js'));
+const { jobName, fmtTime, partName, fileLabel, partStretches } = await import(src('hook/base/log-names.js'));
+const { isBehind, notAhead } = await import(src('hook/recovery/player-position.js'));
+const { prettyQuality } = await import(src('common/twitch-files.js'));
 const scan = await import(src('hook/recovery/check-order.js'));
 const state = await import(src('hook/base/hook-state.js'));
 
@@ -453,11 +455,11 @@ test('per-part lines: neighbours with the same answers share a line, in VOD orde
   ]);
 });
 
-test('stretches lists where parts are in the VOD', () => {
+test('partStretches lists where parts are in the VOD', () => {
   const job = makeJob();
   const parts = [0, 1, 2, 5, 9].map((n) => seg(job, n, { start: n * 10, duration: 10 }));
-  assert.equal(stretches(parts), '0:00–0:30 (3 parts), 0:50–1:00 (1 part), 1:30–1:40 (1 part)');
-  assert.equal(stretches(parts, 1), '0:00–0:30 (3 parts) and 2 more stretches');
+  assert.equal(partStretches(parts), '0:00–0:30 (3 parts), 0:50–1:00 (1 part), 1:30–1:40 (1 part)');
+  assert.equal(partStretches(parts, 1), '0:00–0:30 (3 parts) and 2 more stretches');
 });
 
 test('the console gets a styled badge, the text as %s (a "%" stays), and objects as they are', () => {

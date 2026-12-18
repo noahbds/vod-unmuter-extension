@@ -5,7 +5,6 @@
 // Twitch's player worker: this asks for it, follows its progress for the
 // panel, and logs the result.
 
-import { jobName } from '../base/constants.js';
 import { scope } from '../base/global-scope.js';
 import { IS_PAGE, savingOn, settings } from '../base/hook-state.js';
 import { log } from '../base/hook-log.js';
@@ -16,6 +15,7 @@ import { listSaved, noteStorageFull, updateVodInfo } from '../saved-audio/saved-
 import { jobs } from './recovery-state.js';
 import { scheduleResult } from './ui-updates.js';
 import { maybeSaveAll, noteSaved, storageFullFor } from './save-parts.js';
+import { jobName } from '../base/log-names.js';
 
 export function scheduleCompress(job) {
   clearTimeout(job.compressTimer);

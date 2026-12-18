@@ -1,6 +1,5 @@
 // Hook module (page and player worker): see src/hook/hook-core.js.
 
-import { fmtTime, jobName, MAX_PARALLEL, partName, SAMPLE_SIZE, SKIP_REST_AFTER_H, stretches } from '../base/constants.js';
 import { saveMode, settings } from '../base/hook-state.js';
 import { log, logGroup } from '../base/hook-log.js';
 import { vodInfo } from '../../common/saved-format.js';
@@ -11,6 +10,14 @@ import { isCurrent, jobs } from './recovery-state.js';
 import { describe, sendResult, sendState, throttledProgress } from './ui-updates.js';
 import { dropBehind, maybeSaveAll } from './save-parts.js';
 import { scheduleCompress } from './compress-requests.js';
+import { fmtTime, jobName, partName, partStretches } from '../base/log-names.js';
+import { MAX_PARALLEL } from './request-limits.js';
+
+const SAMPLE_SIZE = 24;
+// Past this, with nothing found in the sample, the rest isn't checked one
+// by one: past that age, a VOD has all of its sound left or none of it (28 of
+// 28 in the 2026-12-12 log). A part that is played is still checked then.
+const SKIP_REST_AFTER_H = 36;
 
 // Once a VOD is checked, its saved record learns how much of it was muted
 // and could be restored (plus its Twitch id and title when known), so the menu
@@ -102,7 +109,7 @@ export async function recheckSaved(job, segs) {
   await checkSegments(job, list, null, report);
   const restored = list.filter((s) => s.source).length;
   logChecks(job, `${list.length} part(s) lost their saved copy: ${restored} can still be unmuted from Twitch` +
-    (restored < list.length ? ` · not: ${stretches(list.filter((s) => !s.source))}` : '') + ` · checked in ${seconds(started)}`, report);
+    (restored < list.length ? ` · not: ${partStretches(list.filter((s) => !s.source))}` : '') + ` · checked in ${seconds(started)}`, report);
   if (job.finished) { sendResult(job); noteVodTotals(job); }
 }
 
@@ -113,7 +120,7 @@ export async function checkMore(job, segs) {
   await checkSegments(job, segs, null, report);
   const restored = segs.filter((s) => s.source).length;
   logChecks(job, `${segs.length} newly muted part(s) (the VOD is still recording): ${restored} can be unmuted` +
-    (restored < segs.length ? ` · not yet: ${stretches(segs.filter((s) => !s.source))}` : '') + ` · checked in ${seconds(started)}`, report);
+    (restored < segs.length ? ` · not yet: ${partStretches(segs.filter((s) => !s.source))}` : '') + ` · checked in ${seconds(started)}`, report);
   sendResult(job);
   noteVodTotals(job);
   // Save the new ones too (or right after a save that is running now).
@@ -198,9 +205,9 @@ export function checkSummary(job, restored, gone, unknown) {
   const sources = Object.entries(from).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${n} from ${NAMES[k]}`).join(', ');
   return `${restored}/${job.segs.length} muted parts can be unmuted` + (sources ? ` (${sources})` : '') +
     ` · ${fmtTime(muted)} muted in a ${fmtTime(job.total)} VOD` +
-    (gone ? ` · ${gone} stay muted, deleted by Twitch in every quality: ${stretches(job.segs.filter((s) => !s.source && !s.unknown))}` +
+    (gone ? ` · ${gone} stay muted, deleted by Twitch in every quality: ${partStretches(job.segs.filter((s) => !s.source && !s.unknown))}` +
       (job.skipped ? ` (${job.skipped} of them not checked one by one: nothing left in a sample of ${job.sample.size})` : '') : '') +
-    (unknown ? ` · ${unknown} not checked yet (network or server errors), retried in 30 s: ${stretches(job.segs.filter((s) => !s.source && s.unknown))}` : '') +
+    (unknown ? ` · ${unknown} not checked yet (network or server errors), retried in 30 s: ${partStretches(job.segs.filter((s) => !s.source && s.unknown))}` : '') +
     (job.cachedGone ? ` · ${job.cachedGone} files already known as deleted (no request)` : '');
 }
 
@@ -226,7 +233,7 @@ export function retryUnknown(job, attempt) {
     if (!jobs.includes(job)) return;
     const segs = todo();
     if (!segs.length) return;
-    log('info', `${jobName(job)}: retrying ${segs.length} muted part(s) that couldn't be checked (network or server errors), try ${attempt} of 3: ${stretches(segs)}`);
+    log('info', `${jobName(job)}: retrying ${segs.length} muted part(s) that couldn't be checked (network or server errors), try ${attempt} of 3: ${partStretches(segs)}`);
     const started = Date.now();
     const report = [];
     await checkSegments(job, segs, null, report);

@@ -1,7 +1,6 @@
 // Hook module (page and player worker): see src/hook/hook-core.js.
 
 import { scope } from '../base/global-scope.js';
-import { fileLabel, isMiss, jobName, notAhead, partName, prettyQuality, requestFor, SUFFIXES } from '../base/constants.js';
 import { known, realFetch, saveMode, savingOn, segments } from '../base/hook-state.js';
 import { describeArg, log } from '../base/hook-log.js';
 import { extractAudio, spliceAudio } from '../../media/transport-stream.js';
@@ -16,6 +15,12 @@ import { retryUnknown } from '../recovery/check-order.js';
 import { saveFromBytes } from '../recovery/save-parts.js';
 import { mp4Frames } from '../recovery/part-packing.js';
 import { handleOther } from './playlists.js';
+import { fileLabel, jobName, partName } from '../base/log-names.js';
+import { notAhead } from '../recovery/player-position.js';
+import { isMiss, prettyQuality, SUFFIXES } from '../../common/twitch-files.js';
+
+const requestFor = (url, input) =>
+  (typeof input === 'string' || input instanceof URL || !input) ? url : new Request(url, input);
 
 // ------------------------------------------------------------ segments
 const segmentResponse = (body, type = 'video/mp2t') =>

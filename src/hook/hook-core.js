@@ -7,7 +7,8 @@
 //
 // Each module is loaded after the ones it imports.
 import { scope } from './base/global-scope.js';
-import './base/constants.js';
+import './base/log-names.js';
+import './base/cap-size.js';
 import { renditions } from './base/hook-state.js';
 import './base/hook-log.js';
 import { extractAudio, scanTs, spliceAudio } from '../media/transport-stream.js';

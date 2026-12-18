@@ -3,7 +3,6 @@
 // Saving step 1: download the sound of every muted part that can still be
 // unmuted, and store it (compress-jobs.js then makes it smaller).
 
-import { fileLabel, fmtTime, isBehind, isMiss, jobName, notAhead, partName, POSITION_WAIT_MS, prettyQuality, SAVE_PARALLEL, stretches } from '../base/constants.js';
 import { handOff, known, saveMode, savingOn, settings } from '../base/hook-state.js';
 import { log } from '../base/hook-log.js';
 import { readBody } from '../base/timed-fetch.js';
@@ -19,6 +18,10 @@ import { scheduleResult, sendResult } from './ui-updates.js';
 import { noteVodTotals, recheckSaved } from './check-order.js';
 import { mp4Frames, packAdts, packLossless } from './part-packing.js';
 import { compressJob } from './compress-requests.js';
+import { fileLabel, fmtTime, jobName, partName, partStretches } from '../base/log-names.js';
+import { isBehind, notAhead, POSITION_WAIT_MS } from './player-position.js';
+import { isMiss, prettyQuality } from '../../common/twitch-files.js';
+import { SAVE_PARALLEL } from './request-limits.js';
 
 // A job's muted part number `num` (or undefined).
 const segOf = (job, num) => (job.byNum && job.byNum.get(num)) || job.segs.find((s) => s.num === num);
@@ -309,7 +312,7 @@ export async function maybeSaveAll(job) {
     (Object.keys(smallerHits).length || smallerMisses ? ` · smaller qualities than the check found: ${Object.entries(smallerHits).map(([q, n]) => `${n} from ${q}`).join(', ') || 'none had it'}${smallerMisses ? ` (${smallerMisses} asked and deleted)` : ''}` : '') +
     (passed ? ` · ${passed} skipped: you played past them meanwhile` : '') +
     (job.limitReached ? ` · stopped: ${job.storageFull ? 'no room left in the browser (see the warning)' : `the storage limit (${settings.maxStorageMB} MB) is reached`}` : '') +
-    (failed.length && !job.limitReached ? ` · not saved (no quality could be downloaded): ${stretches(failed)}` : '') +
+    (failed.length && !job.limitReached ? ` · not saved (no quality could be downloaded): ${partStretches(failed)}` : '') +
     (job.saved.size && KBPS[settings.saveQuality] && aacSupported !== false ? ' · compressing comes next' : ''));
   job.saving = false;
   job.savedAll = !job.limitReached;
