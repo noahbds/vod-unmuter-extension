@@ -1,6 +1,6 @@
 // Builds the extension for Chrome and Firefox.
 //
-//   node build.mjs
+//   node tools/build.mjs   (npm run build)
 //
 // Output (in dist/):
 //   chrome/                                    unpacked, for "Load unpacked"
@@ -33,7 +33,7 @@
 //   popup/dev.js (the dev version's Dev page).
 // Shared code lives in src/common/ (settings, Twitch API, DOM helpers).
 // Each bundle is wrapped in a guard so it runs once per page or worker. The
-// build then boots them in a sandbox (scripts/verify-bundles.mjs) and stops
+// build then boots them in a sandbox (tools/verify-bundles.mjs) and stops
 // if anything is wrong. Every other file is copied as it is.
 //
 // This file can also be imported: it only builds when run.
@@ -45,9 +45,9 @@ import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import * as esbuild from 'esbuild';
-import { sandboxCheck, uiSandboxCheck } from './scripts/verify-bundles.mjs';
+import { sandboxCheck, uiSandboxCheck } from './verify-bundles.mjs';
 
-const ROOT = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = path.join(ROOT, 'dist');
 const FILES = ['src', 'popup', 'icons', 'LICENSE']; // everything the extension needs
 const HOOK = 'src/hook.js';
@@ -200,7 +200,7 @@ const DEV_MARK = 'vod-unmuter dev tools';
 // (src/common/build.js): the version and a hash of the sources.
 function buildId() {
   const hash = createHash('sha256');
-  for (const f of sourceFiles().concat('manifest.json', 'build.mjs').sort()) hash.update(f + '\0').update(fs.readFileSync(path.join(ROOT, f)));
+  for (const f of sourceFiles().concat('manifest.json', 'tools/build.mjs').sort()) hash.update(f + '\0').update(fs.readFileSync(path.join(ROOT, f)));
   return `${JSON.parse(readText('manifest.json')).version}+${hash.digest('hex').slice(0, 8)}`;
 }
 

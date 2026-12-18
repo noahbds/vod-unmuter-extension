@@ -41,7 +41,7 @@ To build it yourself (needs [Node.js](https://nodejs.org) 22 or newer):
 
 ```bash
 npm ci
-node build.mjs
+npm run build
 ```
 
 This creates, in `dist/`:
@@ -71,7 +71,7 @@ the release one, not next to it: both would work on the same Twitch tabs.
 2. Turn on **Developer mode** (top right).
 3. Click **Load unpacked** and select the `dist/chrome` folder.
 
-After you change the files, run `node build.mjs` again, click the reload ↻
+After you change the files, run `npm run build` again, click the reload ↻
 icon on the extension, then reload your Twitch tabs.
 
 ### Firefox (140 or newer)
@@ -94,13 +94,15 @@ tool, then:
 ```bash
 npm run start:firefox   # build, then open Firefox with the extension loaded
 npm run start:chrome    # same in Chrome
-npm run lint            # build, then Mozilla's add-on linter on dist/firefox
+npm run lint            # build, then Mozilla's add-on linter on dist/firefox, then ESLint
+npm test                # the unit tests (test/unit/): no browser, no network
 ```
 
 The browser reloads the extension whenever `dist/` changes: after editing
 `src/`, run `npm run build`. Settings for web-ext are in `web-ext-config.mjs`.
-GitHub Actions builds and lints every push and pull request
-(`.github/workflows/build.yml`) and keeps the zips as a download.
+GitHub Actions builds, lints and tests every push and pull request
+(`.github/workflows/build.yml`) and keeps the zips as a download. The
+browser tests, on live Twitch VODs, are described in `test/README.md`.
 
 ### Releasing
 
@@ -626,13 +628,16 @@ extension. Firefox: `about:debugging`, *This Firefox*, then *Inspect*.
 ```
 CHANGELOG.md           What changed in each version
 RELEASE.md             Release checklist
-build.mjs              Builds dist/ for Chrome and Firefox (folders + zips, and
-                       a source zip): bundles every script with esbuild,
-                       then checks the page and worker bundles
-scripts/               verify-bundles.mjs: boots the bundles in a fake page and
-                       player worker (used by the build)
+tools/                 build.mjs: builds dist/ for Chrome and Firefox (folders
+                       + zips, and a source zip): bundles every script with
+                       esbuild, then checks the page and worker bundles;
+                       verify-bundles.mjs: boots the bundles in a fake page
+                       and player worker (used by the build);
+                       check-version.mjs (npm run check-version)
+test/                  Unit tests (npm test) and browser tests (test/README.md)
 manifest.json          Extension manifest (Manifest V3, Chrome + Firefox)
-package.json           npm scripts (build, lint, start:*) and web-ext
+package.json           npm scripts (build, test, lint, format, start:*)
+eslint.config.mjs      ESLint (npm run lint:code); .prettierrc.json: Prettier
 web-ext-config.mjs     web-ext settings (lint, run)
 .github/workflows/     CI: build and lint on every push and pull request
 src/hook/              Bundle entries of src/hook.js, which runs in the page
@@ -663,7 +668,7 @@ popup/                 Settings, saved-audio manager, first-run page, shared
                        channel input helper
 icons/                 Extension icons (16, 32, 48, 128 px)
 licenses/              Built in: licenses of the WebAssembly AAC encoder
-                       (build.mjs ships its worker build unchanged, from
+                       (tools/build.mjs ships its worker build unchanged, from
                        node_modules, as src/aac-encoder.js)
 art/                   Logo sources (SVG), 512 px logo, store images (1280x800,
                        440x280); original-*: alternative logo without Twitch's shape

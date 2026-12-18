@@ -1,6 +1,6 @@
 // Runs the built bundles in fake page and player-worker globals that have only
 // standard JavaScript plus the web APIs listed here, and checks that they boot
-// the way Twitch will run them. Used by build.mjs (the build stops if a check
+// the way Twitch will run them. Used by tools/build.mjs (the build stops if a check
 // fails).
 import vm from 'node:vm';
 

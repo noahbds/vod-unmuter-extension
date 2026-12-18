@@ -1,4 +1,4 @@
-// Dev page, and scripts/read-export.mjs: what the live log and an opened
+// Dev page, and tools/read-export.mjs: what the live log and an opened
 // export share. Nothing here needs the browser.
 import { matcher } from '../src/dev/signals.js';
 import { foldAll } from '../src/dev/aggregate.js';

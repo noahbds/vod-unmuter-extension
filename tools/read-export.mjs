@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Reads an export of the Dev page (a ZIP, or its folder unzipped) without a
 // browser, with the Dev page's own code. Nothing is written or sent.
-//   node scripts/read-export.mjs <export.zip> [what] [filters] [--json]
+//   node tools/read-export.mjs <export.zip> [what] [filters] [--json]
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { readExport } from '../popup/dev-import.js';
@@ -22,7 +22,7 @@ import { wasteOf } from '../src/dev/waste.js';
 
 const HELP = `Reads an export of the Dev page, without a browser.
 
-  node scripts/read-export.mjs <export.zip or folder> [what] [filters] [--json]
+  node tools/read-export.mjs <export.zip or folder> [what] [filters] [--json]
 
 What to show (several can be given; --overview when none is):
   --overview            the problems and the totals
