@@ -11,12 +11,14 @@ import { later, lineChart, grid } from '../kit/graphs.js';
 import { el, fill, legend, when, muted, num, plural, select, size, span, table } from '../kit/dev-ui.js';
 
 const FMT = { bytesPerPart: size, storedPerPart: size, requestsPerPart: (n) => n.toFixed(1), msPerRequest: span, compressPerPart: span, failedShare: (n) => `${(100 * n).toFixed(n && n < 0.01 ? 2 : 1)}%` };
+/** A rate's value, formatted, or "–". */
 const show = (k, x) => { const v = RATES[k][1](x); return v === null ? '–' : FMT[k](v); };
-// Duration classes of the request histogram, round enough to read.
+/** Duration classes of the request histogram, round enough to read. */
 const EDGES = [50, 100, 250, 500, 1000, 2500, 5000, 10000, Infinity];
 const EDGE_NAMES = ['under 50 ms', '50–100 ms', '100–250 ms', '250–500 ms', '0.5–1 s', '1–2.5 s', '2.5–5 s', '5–10 s', 'over 10 s'];
 let kind = 'check';
 
+/** The Speed tab. */
 export function speedTab(app) {
   const box = el('div', { id: 'speed' });
   const draw = () => {
@@ -48,9 +50,10 @@ export function speedTab(app) {
   return { el: box, refresh: draw };
 }
 
-// Every request's own time, read once per log and visit.
+/** Every request's own time, read once per log and visit. */
 const MOST = 60000;
 let kept = { d: null, at: 0, lines: null };
+/** The request lines, for the Speed tab (read again after a minute). */
 async function read(app) {
   const { d } = app;
   if (kept.d === d && Date.now() - kept.at < 60000) return kept.lines;
@@ -58,11 +61,12 @@ async function read(app) {
   kept = { d, at: Date.now(), lines: r.lines };
   return r.lines;
 }
+/** Where a time (ms) falls on the log scale from 20 ms to 20 s, 0 to 1. */
 const LOW = Math.log(20), HIGH = Math.log(20000), at = (ms) => Math.min(1, Math.max(0, (Math.log(Math.max(ms, 20)) - LOW) / (HIGH - LOW)));
 const TICKS = [[50, '50 ms'], [100, '100 ms'], [250, '250 ms'], [500, '0.5 s'], [1000, '1 s'], [2500, '2.5 s'], [5000, '5 s'], [10000, '10 s']];
+/** - The version of another open log, drawn behind. */
 function answers(app, lines) {
   const rows = answerGrid(lines, kind), curves = answerCurves(lines, kind), CLS = ['check', 'save', 'compress'];
-  // The version of another open log, drawn behind.
   const other = app.behind(), back = other && other.traces ? answerCurves(other.traces, kind, 1).map((c) => Object.assign(c, { name: `${other.name}, ${c.ver}` })) : [];
   const all = curves.map((c, i) => Object.assign({ cls: CLS[i], name: c.ver }, c)).concat(back.map((c) => Object.assign({ cls: 'behind' }, c)));
   return [all.length ? [el('h3', null, 'Answered within'), all.length > 1 ? legend(all.map((c) => [c.cls, `${c.name} (${num(c.n)})`])) : muted(`Version ${all[0].name}, ${num(all[0].n)} requests.`),

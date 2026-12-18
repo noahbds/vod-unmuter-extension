@@ -7,12 +7,16 @@ import { span } from './findings/words.js';
 import { isBusyStatus, isGoneStatus, severity } from './signals.js';
 
 const SILENCE_MS = 5 * 6e4, WANTED = 20;
+/** "1 part", "2 parts", with thousands separators. */
 const some = (n, one, many = one + 's') => `${n.toLocaleString('en')} ${n === 1 ? one : many}`;
+/** A size in MB. */
 const mb = (b) => `${(b / 1e6).toLocaleString('en', { maximumFractionDigits: b < 1e7 ? 1 : 0 })} MB`;
 const AUTO = /auto-save/;
 
+/** An event of the story before any line. */
 const empty = (key, l) => ({ key, vod: key.startsWith('#') ? '' : key, from: l.t, to: l.t, lines: 0, asked: 0, found: 0, gone: 0, busy: 0, failed: 0, checked: 0, left: 0, checks: 0, savedParts: 0, down: 0, compressed: 0, freed: 0, played: 0, unmuted: 0, muted: 0, newMuted: 0, naps: [], crashes: [], problems: [], removed: 0, how: new Set(), stages: {} });
 
+/** Adds a line to an event of the story. */
 function take(e, l) {
   const d = l.data && typeof l.data === 'object' ? l.data : {};
   e.from = Math.min(e.from, l.t);
@@ -27,6 +31,7 @@ function take(e, l) {
   if (l.stage === 'crash') e.crashes.push(l.text); else if (severity(l) === 'bad' && !l.fault && l.stage !== 'request') e.problems.push(l.text);
 }
 
+/** An event of the story in words. */
 function sentence(e, name) {
   const did = [];
   if (e.checks) did.push(`${e.checks > 1 ? `checked ${e.checks} times, last ` : 'checked '}${some(e.checked, 'muted part')}: ${e.left ? `${e.left === e.checked ? 'all' : e.left} still on Twitch` : 'none left on Twitch'}`);
@@ -43,11 +48,16 @@ function sentence(e, name) {
   if (e.problems.length) bad.push(some(e.problems.length, 'problem') + `, e.g. "${e.problems[0].slice(0, 120)}"`);
   return { text: `${name}: ${did.join('; ')}`, bad: bad.join('; ') };
 }
+/** Whether an event is worth telling. */
 const worth = (e) => e.savedParts || e.compressed || e.played || e.crashes.length || e.problems.length || e.removed || e.failed > 3 || e.busy > 3;
 
-// `lines`: any order, traces and log lines. `nameOf(vod)`: how a VOD is
-// called. `runs`: auto-save's runs. Gives [{ from, to, text, bad, vod, vods,
-// lines, filter }], oldest first; `filter` opens its lines (signals.js).
+/**
+ * `lines`: any order, traces and log lines. `nameOf(vod)`: how a VOD is
+ * called. `runs`: auto-save's runs. Gives [{ from, to, text, bad, vod, vods,
+ * lines, filter }], oldest first; `filter` opens its lines (signals.js). The
+ * background's routine (quiet events of no VOD) is left out. Still too many:
+ * neighbours of the same kind are put together, the closest in time first.
+ */
 export function storyOf(lines, { nameOf = (v) => v, runs = [], wanted = WANTED } = {}) {
   const done = [], open = new Map();
   for (const l of lines.slice().sort((a, b) => a.t - b.t)) {
@@ -64,15 +74,13 @@ export function storyOf(lines, { nameOf = (v) => v, runs = [], wanted = WANTED }
     if (e.key === '#sleep') { if (!e.naps.length) continue; out.push({ from: e.naps[0].from, to: e.to, text: `The computer slept ${span(e.naps.reduce((n, s) => n + s.to - s.from, 0))}${e.naps.length > 1 ? `, woken ${some(e.naps.length - 1, 'time')} for a moment` : ''}`, bad: '', lines: e.lines, quiet: false, filter: { stages: ['sleep'] } }); continue; }
     const where = e.key.startsWith('#') ? { '#background': 'Background', '#page': 'Twitch page', '#player': 'Player', '#storage': 'Storage', '#crash': 'Crash' }[e.key] || e.key.slice(1) : nameOf(e.vod);
     const quiet = !worth(e);
-    if (!e.vod && quiet) continue; // (the background's routine)
+    if (!e.vod && quiet) continue;
     const s = sentence(e, where);
     out.push({ from: e.from, to: e.to, text: s.text, bad: s.bad, vod: e.vod, lines: e.lines, quiet, gone: e.checks && !e.left, e, filter: Object.assign({ since: e.from, until: e.to }, e.vod ? { vod: e.vod } : { stages: Object.keys(e.stages).filter((k) => !['log', 'info', 'warn', 'error', 'debug'].includes(k)) }) });
   }
   const idle = runs.filter((r) => isRun(r) && !(r.work && r.work.length) && !/^skipped/.test(r.result || ''));
   out.sort((a, b) => a.from - b.from);
   out = joinQuiet(out, 1);
-  // Still too many: neighbours of the same kind are put together, the
-  // closest in time first.
   for (let i = 0; out.length > wanted && i < 400; i++) {
     let best = -1, gap = Infinity;
     for (let k = 1; k < out.length; k++) { const a = out[k - 1], b = out[k]; if (!a.vod && !a.vods) continue; if ((b.vod || b.vods) && !a.bad === !b.bad && b.from - a.to < gap) { gap = b.from - a.to; best = k; } }
@@ -84,6 +92,7 @@ export function storyOf(lines, { nameOf = (v) => v, runs = [], wanted = WANTED }
 }
 
 const SUMS = ['lines', 'asked', 'found', 'gone', 'busy', 'failed', 'savedParts', 'down', 'compressed', 'freed', 'played', 'unmuted', 'muted', 'removed'];
+/** Events told together, as one. */
 function joined(list) {
   const es = list.flatMap((x) => x.es || [x.e]), vods = [...new Set(es.map((e) => e.vod))], sum = Object.fromEntries(SUMS.map((k) => [k, es.reduce((n, e) => n + e[k], 0)]));
   const checks = es.filter((e) => e.checks), none = checks.filter((e) => !e.left).length, did = [];
@@ -95,6 +104,7 @@ function joined(list) {
   const bad = list.map((x) => x.bad).filter(Boolean);
   return { from: Math.min(...list.map((x) => x.from)), to: Math.max(...list.map((x) => x.to)), text: `${some(vods.length, 'VOD')}: ${did.join('; ')}`, bad: bad.length > 2 ? `${bad[0]}; and ${bad.length - 1} more` : bad.join('; '), vods, es, lines: sum.lines, filter: { since: Math.min(...list.map((x) => x.from)), until: Math.max(...list.map((x) => x.to)) } };
 }
+/** Joins the quiet events that follow each other. */
 function joinQuiet(list) {
   const out = [];
   let run = [];

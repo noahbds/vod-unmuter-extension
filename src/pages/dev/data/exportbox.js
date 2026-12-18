@@ -6,10 +6,13 @@ import { makeZip } from '../kit/zip.js';
 import { devAsk, liveReader } from './data.js';
 import { parseRanges } from '../../../dev/analysis/signals.js';
 
+/** A time as the value of a datetime-local input (local time). */
 const local = (t) => { const x = new Date(t - new Date(t).getTimezoneOffset() * 6e4); return x.toISOString().slice(0, 16); };
+/** A date and time input, set to `t`. */
 export const timeInput = (label, t) => el('input', { type: 'datetime-local', 'aria-label': label, value: t ? local(t) : '' });
+/** A date and time input's value as a time, or 0. */
 export const timeOf = (input) => (input.value ? new Date(input.value).getTime() : 0);
-// 16-bit sound of a saved part (store-tools.js devPart) as a WAV file.
+/** 16-bit sound of a saved part (store-tools.js devPart) as a WAV file. */
 export function wavOf(r) {
   const pcm = Uint8Array.from(atob(r.pcm), (c) => c.charCodeAt(0));
   const v = new DataView(new ArrayBuffer(44)), word = (at, s) => [...s].forEach((c, i) => v.setUint8(at + i, c.charCodeAt(0)));
@@ -20,8 +23,10 @@ export function wavOf(r) {
   return out;
 }
 
-// `base`: the whole log (live, or an opened export). asked: { vods, from, to,
-// title, note }: what is picked when it opens. done(files): after it's saved.
+/**
+ * `base`: the whole log (live, or an opened export). asked: { vods, from, to,
+ * title, note }: what is picked when it opens. done(files): after it's saved.
+ */
 export function exportBox(app, base, asked = {}, done = () => {}) {
   const radio = (value, label, ...more) => { const i = el('input', { type: 'radio', name: 'scope', value }); return [i, el('label', null, i, ` ${label}`), ...more]; };
   const [all, allRow] = radio('all', 'Everything'), [vod, vodRow] = radio('vod', asked.vods && asked.title ? asked.title : 'One VOD'), [time, timeRow] = radio('time', asked.from && asked.title ? asked.title : 'A period');
@@ -81,7 +86,7 @@ export function exportBox(app, base, asked = {}, done = () => {}) {
   return box;
 }
 
-// What an opened export says about itself, over every tab.
+/** What an opened export says about itself, over every tab. */
 export function exportFacts(d) {
   const s = d.scope, bits = [];
   if (d.note) bits.push(el('p', { class: 'their-note' }, el('b', null, 'Note: '), d.note));

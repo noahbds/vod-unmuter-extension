@@ -1,9 +1,5 @@
 // Dev version. Pure: what is wrong, from the dev log's summaries. The same
 // for the live log and an opened export, so every rule can be tested.
-//
-// d: { now, vods (saved list, with dev.checks), stats (dev/analysis/aggregate.js, one
-// per VOD), runs (storage.local devRuns), bg (the background's lines),
-// tools (what the Dev page's tools found) }
 import { allGone, percentile, requestsOf } from '../aggregate.js';
 import { secondCopy, twitchsOwn } from '../contexts.js';
 import { regressions } from '../failures.js';
@@ -14,10 +10,16 @@ import { clockOf, plural, span } from './words.js';
 import { compressOf, GAP_MS, runsOf, sleepsOf } from './runs.js';
 import { vodList } from './vods.js';
 
+// d: { now, vods (saved list, with dev.checks), stats (dev/analysis/aggregate.js, one
+// per VOD), runs (storage.local devRuns), bg (the background's lines),
+// tools (what the Dev page's tools found) }
+
 const HUNG_RUN_MS = 2 * 36e5;
-// Every rule: { id, title, what it means, find(d) -> [{ level, at, vod,
-// text, filter }] }. level 3: serious, 2: worth a look, 1: good to know.
-// `filter` finds its rows in the Trace tab (dev/analysis/signals.js matcher).
+/**
+ * Every rule: { id, title, what it means, find(d) -> [{ level, at, vod,
+ * text, filter }] }. level 3: serious, 2: worth a look, 1: good to know.
+ * `filter` finds its rows in the Trace tab (dev/analysis/signals.js matcher).
+ */
 export const RULES = [
   { id: 'crash', title: 'The extension crashed', about: 'An uncaught error in the extension\'s own code.', find: (d) => {
     const all = d.stats.flatMap((s) => s.crashes.map((c) => Object.assign({ vod: s.vod }, c)))
@@ -169,14 +171,17 @@ export const RULES = [
     return n ? [{ level: 1, at: last, count: n, text: `${plural(n, 'failure')} made up`, filter: { stages: ['fault'] } }] : [];
   } },
 ];
+/** The VODs whose steps stalled in `stages`. */
 function stuckIn(d, want, stages) {
   return d.stats.map((s) => [s, (s.stalls || []).filter(want)]).filter(([, l]) => l.length).map(([s, l]) => {
     const x = l.reduce((a, b) => (b.ms > a.ms ? b : a));
     return { level: x.ms >= 5 * 6e4 ? 3 : 2, at: l[l.length - 1].t, vod: s.vod || undefined, count: l.length, text: `${x.num == null ? '' : `part ${x.num}, `}${x.step}: ${span(x.ms)} or more`, filter: { vod: s.vod || undefined, stages, words: 'stalled' } };
   });
 }
-// What a sound check found wrong. Holes at the joins only count when they
-// are clearly more common there than in the middle of the parts.
+/**
+ * What a sound check found wrong. Holes at the joins only count when they
+ * are clearly more common there than in the middle of the parts.
+ */
 export function soundProblems(r) {
   const out = [];
   if (r.unreadable.length) out.push(`${plural(r.unreadable.length, 'part')} can't be decoded`);
@@ -185,7 +190,7 @@ export function soundProblems(r) {
   if (r.holes.length > 1 && r.holes.length / Math.max(1, r.joins) > 3 * usual + 0.02) out.push(`a short silence at ${plural(r.holes.length, 'join')} of ${r.joins}`);
   return out;
 }
-// Every problem, worst first, then newest: [{ rule, title, about, level, … }].
+/** Every problem, worst first, then newest: [{ rule, title, about, level, … }]. */
 export function findings(d) {
   const out = [];
   for (const r of RULES) {
@@ -193,7 +198,9 @@ export function findings(d) {
   }
   return out.sort((a, b) => b.level - a.level || b.at - a.at);
 }
+/** Adds the counts of `from` into `into`. */
 const addUp = (into, from) => { for (const [k, n] of Object.entries(from || {})) into[k] = (into[k] || 0) + n; return into; };
+/** Every VOD's statistics added up. */
 export function totals(d) {
   const t = { requests: 0, bytes: 0, bytesBy: {}, kinds: {}, hist: {}, handed: 0, lines: 0, vods: 0, savedFrom: {}, versions: {}, play: { total: 0, how: {} }, downloadsAgain: 0, stages: {} };
   for (const s of d.stats) {

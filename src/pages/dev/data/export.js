@@ -1,21 +1,6 @@
 // The Dev page's export (dev.js), as files for zip.js: a folder per VOD
 // and a file per trace stage, so one VOD's playback or requests can be
 // opened (or grepped) on their own.
-//
-//   vod-unmuter-dev-<date>/
-//     README.txt               what is where (the list at the end of this file)
-//     summary.json             format, version, browser, counts, totals
-//     overview.txt / .json     the problems found and the totals
-//     tables/*.csv             VODs, parts, requests, runs, channels, checks: for a spreadsheet
-//     background/, page/       logs, runs, state, saved VODs, tools, summaries
-//     vods/<channel>_<date>_<id>/   one VOD: record, parts, timeline, traces by stage
-//     answers/*                Twitch's playlists and API replies, one file each
-//     other/<stage>.json       traces about no VOD in particular (e.g. the rate limiter)
-//
-// dev-import.js opens it again: keep both in step, and older formats readable.
-//
-// Each .json file is an array with one entry per line: valid JSON, and
-// grep still finds one entry per line.
 
 import { foldAll, requestsOf } from '../../../dev/analysis/aggregate.js';
 import { lengthsOf, markSleep, withoutSleep } from '../../../dev/analysis/awake.js';
@@ -33,27 +18,51 @@ import { wasteOf } from '../../../dev/analysis/waste.js';
 import { summaryReport } from '../../../dev/analysis/report.js';
 import { reportPage } from './report-page.js';
 
-// (Added to 2 since: life, history, tables/days.csv, how compressing ended; then
-// watched, tables/left-alone.csv, encoder-restarts.csv and playback.csv; then
-// background/history.json and live-state.json.)
-// 1: up to 2.2.0. 2: raw logs, state, tables, overview, parts, timelines.
+//   vod-unmuter-dev-<date>/
+//     README.txt               what is where (the list at the end of this file)
+//     summary.json             format, version, browser, counts, totals
+//     overview.txt / .json     the problems found and the totals
+//     tables/*.csv             VODs, parts, requests, runs, channels, checks: for a spreadsheet
+//     background/, page/       logs, runs, state, saved VODs, tools, summaries
+//     vods/<channel>_<date>_<id>/   one VOD: record, parts, timeline, traces by stage
+//     answers/*                Twitch's playlists and API replies, one file each
+//     other/<stage>.json       traces about no VOD in particular (e.g. the rate limiter)
+//
+// dev-import.js opens it again: keep both in step, and older formats readable.
+//
+// Each .json file is an array with one entry per line: valid JSON, and
+// grep still finds one entry per line.
+
+/**
+ * (Added to 2 since: life, history, tables/days.csv, how compressing ended; then
+ * watched, tables/left-alone.csv, encoder-restarts.csv and playback.csv; then
+ * background/history.json and live-state.json.)
+ * 1: up to 2.2.0. 2: raw logs, state, tables, overview, parts, timelines.
+ */
 export const EXPORT_FORMAT = 2;
 
+/** Text made safe for a file name. */
 const safe = (s) => String(s).replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '-').replace(/\s+/g, ' ').trim().slice(0, 80) || 'unnamed';
+/** A time's day, "2026-12-14", or ''. */
 const day = (t) => (t ? new Date(t).toISOString().slice(0, 10) : '');
+/** A time with milliseconds, for the log as text. */
 const stamp = (t) => new Date(t).toISOString().replace('T', ' ').slice(0, 23);
 
-// Traces kept before 2.1.0's fix may hold the viewer's IP address, serving
-// id or country from a master playlist's session data: blanked here, so no
-// export carries them whatever the log holds.
-// (Escaped once in a JSON string, or more inside a truncated trace's JSON.)
+/**
+ * Traces kept before 2.1.0's fix may hold the viewer's IP address, serving
+ * id or country from a master playlist's session data: blanked here, so no
+ * export carries them whatever the log holds.
+ * (Escaped once in a JSON string, or more inside a truncated trace's JSON.)
+ */
 const SECRET_DATA = /(DATA-ID=\\*"(?:USER-IP|SERVING-ID|USER-COUNTRY)\\*",VALUE=\\*")[^"\\]*/g;
+/** Text with its secrets (tokens, signatures) cut. */
 export const redact = (text) => String(text).replace(SECRET_DATA, '$1…');
 
-// One JSON value per line, inside an array.
+/** One JSON value per line, inside an array. */
 export const jsonLines = (items) => (items.length ? '[\n' + items.map((x) => JSON.stringify(x)).join(',\n') + '\n]\n' : '[]\n');
+/** Log lines as text, one per line. */
 const asText = (lines) => lines.map((l) => `${stamp(l.t)} ${String(l.level).padEnd(5)} ${l.where}${l.tab ? ' [' + l.tab + ']' : ''}: ${l.text}`).join('\n') + '\n';
-// A trace line as written in a stage file: readable time first.
+/** A trace line as written in a stage file: readable time first. */
 const entry = (l) => {
   const out = { time: stamp(l.t), t: l.t, where: l.where };
   if (l.tab) out.tab = l.tab;
@@ -67,11 +76,13 @@ const entry = (l) => {
   return out;
 };
 
-// The folder of each VOD: "<channel>_<day streamed>_<Twitch id>", or its
-// storage folder name when nothing more is known. Two VODs never share one.
-// A VOD the extension never checked (nothing muted) has no saved info: its
-// key, Twitch's folder name "<hash>_<channel>_<stream id>_<start, s>", gives
-// the channel and day, and its master playlist trace the VOD id (`ids`).
+/**
+ * The folder of each VOD: "<channel>_<day streamed>_<Twitch id>", or its
+ * storage folder name when nothing more is known. Two VODs never share one.
+ * A VOD the extension never checked (nothing muted) has no saved info: its
+ * key, Twitch's folder name "<hash>_<channel>_<stream id>_<start, s>", gives
+ * the channel and day, and its master playlist trace the VOD id (`ids`).
+ */
 export function vodFolders(vodKeys, vods, ids = new Map()) {
   const info = new Map((vods || []).map((v) => [v.vod, v]));
   for (const key of vodKeys) {
@@ -90,18 +101,23 @@ export function vodFolders(vodKeys, vods, ids = new Map()) {
   return out;
 }
 
-// One VOD's mute watch (background mute-watch.js), readable: times, and
-// each change's minutes after the stream's end, with the window it happened
-// in (between the previous look and this one).
+/**
+ * One VOD's mute watch (background mute-watch.js), readable: times, and
+ * each change's minutes after the stream's end, with the window it happened
+ * in (between the previous look and this one).
+ */
 const afterEnd = (t, end) => (end && t ? Math.round((t - end) / 6e3) / 10 : null);
+/** A check's outcome, for the export. */
 const outcomeOf = (o) => ({ time: stamp(o.at), ok: o.ok, error: o.error, muted: o.muted, restorable: o.restorable, deleted: o.deleted, saved: o.saved, minutesAfterEnd: o.minutesAfterEnd, minutesAfterMuted: o.minutesAfterMuted });
+/**
+ * - Muted at the watch's first look: when it happened isn't known, only that it
+ *   was before (firstMutedMinutesAfterEnd is then a most).
+ */
 export function muteTimeline(w) {
   const firstMuted = (w.events || []).find((e) => e.mutedSec > 0);
   return {
     vodId: w.vodId, channel: w.channel, firstSeen: stamp(w.firstSeenAt), lastLook: stamp(w.lastAt), live: w.live,
     endedAt: w.endedAt ? stamp(w.endedAt) : null, endSeen: w.endSeenAt ? stamp(w.endSeenAt) : null,
-    // Muted at the watch's first look: when it happened isn't known, only
-    // that it was before (firstMutedMinutesAfterEnd is then a most).
     firstMutedAtFirstLook: firstMuted ? !firstMuted.prevAt : undefined,
     firstMutedMinutesAfterEnd: firstMuted ? afterEnd(firstMuted.at, w.endedAt) : null,
     firstMutedWindowMinutes: firstMuted && firstMuted.prevAt ? Math.round((firstMuted.at - firstMuted.prevAt) / 6e3) / 10 : null,
@@ -111,23 +127,34 @@ export function muteTimeline(w) {
   };
 }
 
-// A table as CSV: `cols` [title, value(row)].
+/** A table cell as CSV: never a formula (titles are anyone's text). */
 const cell = (v) => {
   let t = v === null || v === undefined ? '' : String(v);
-  if (/^[=+\-@]/.test(t) && !/^-?[\d.]+$/.test(t)) t = `'${t}`; // never a formula (titles are anyone's text)
+  if (/^[=+\-@]/.test(t) && !/^-?[\d.]+$/.test(t)) t = `'${t}`;
   return /[",\n\r]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
 };
+/** Rows as CSV: `cols` is [[title, value of a row]]. */
 export const csv = (cols, rows) => [cols.map(([t]) => cell(t)).join(','), ...rows.map((r) => cols.map(([, f]) => cell(f(r))).join(','))].join('\n') + '\n';
 
-// d: { now, version, userAgent, bg (background lines, traces included),
-// runs, muteWatch (storage.local devMuteWatch), page: { lines, vods, requests } or null, pageError, traces (the
-// page's trace lines), answers ({ id: text } of the page's `answer` lines), and when known selections, autoState, settings, tools,
-// parts ({ vod: how each saved part is stored }) }. Returns [{ name, data }].
+/**
+ * d: { now, version, userAgent, bg (background lines, traces included),
+ * runs, muteWatch (storage.local devMuteWatch), page: { lines, vods, requests } or null, pageError, traces (the
+ * page's trace lines), answers ({ id: text } of the page's `answer` lines), and when known selections, autoState, settings, tools,
+ * parts ({ vod: how each saved part is stored }) }. Returns [{ name, data }].
+ * - What can't be read or worked out is said, and the rest goes on.
+ * - Twitch's answers: a file each, named in their trace's data.file.
+ * - Everything the Dev page works out, from the same rules.
+ * - As stored: what opening this export again reads first.
+ * - What outlives the log, the State tab at each serious problem, and what ran
+ *   just now.
+ * - Background.
+ * - Page.
+ * - Per VOD.
+ */
 export function exportFiles(d) {
   const root = `vod-unmuter-dev-${new Date(d.now).toISOString().slice(0, 16).replace(/[:T]/g, '-')}/`;
   const files = [];
   const add = (name, data) => files.push({ name: root + name, data: redact(data) });
-  // What can't be read or worked out is said, and the rest goes on.
   const missing = (d.missing || []).slice();
   const part = (what, make, or) => { try { return make(); } catch (e) { missing.push({ what, why: String((e && e.message) || e) }); return or; } };
   const byStage = (lines) => {
@@ -136,7 +163,6 @@ export function exportFiles(d) {
     return m;
   };
 
-  // Twitch's answers: a file each, named in their trace's data.file.
   const answerFiles = new Map();
   const fileAnswer = (l) => {
     const a = l.stage === 'answer' && l.data;
@@ -164,7 +190,6 @@ export function exportFiles(d) {
     vods: {},
   };
 
-  // Everything the Dev page works out, from the same rules.
   const tools = d.tools || [];
   const all = {
     now: d.now, live: false, bg: d.bg, runs: d.runs, muteWatch: d.muteWatch || {}, autoState: d.autoState || {}, selections: d.selections || [], tools, life: d.life || {}, history: d.history || {}, watched: d.watched || {}, archive: d.archive || {}, space: d.space || [], awake: d.awake || [],
@@ -193,9 +218,7 @@ export function exportFiles(d) {
   part('tables/days.csv', () => add('tables/days.csv', csv([['day', ([k]) => k.split('|')[0]], ['version', ([k]) => k.split('|')[1]], ...dayCols.map((c) => [c, ([, x]) => x[c] || 0])], days)));
   part('background/channels.json', () => add('background/channels.json', jsonLines(chans)));
   part('background/runs-detailed.json', () => add('background/runs-detailed.json', jsonLines(runs.map((r) => Object.assign({ time: stamp(r.at) }, r)))));
-  // As stored: what opening this export again reads first.
   part('background/state.json', () => add('background/state.json', JSON.stringify({ muteWatch: d.muteWatch || {}, autoState: d.autoState || {}, selections: d.selections || [], settings: d.settings || null, life: d.life || {}, history: d.history || {}, watched: d.watched || {} }, null, 1) + '\n'));
-  // What outlives the log, the State tab at each serious problem, and what ran just now.
   part('background/history.json', () => add('background/history.json', JSON.stringify({ archive: d.archive || {}, space: d.space || [], awake: d.awake || [], snapshots: d.snapshots || [], lastExport: d.lastExport || null }, null, 1) + '\n'));
   if (d.liveState) add('background/live-state.json', JSON.stringify(Object.assign({ time: stamp(d.liveState.at) }, d.liveState), null, 1) + '\n');
   const known = archiveOf(all, vods);
@@ -204,7 +227,6 @@ export function exportFiles(d) {
   part('tables/files-asked.csv', () => add('tables/files-asked.csv', csv([['file', (r) => r.name], ['asked', (r) => r.asked], ['found', (r) => r.found], ['vods', (r) => r.vods]], waste.by.file)));
   part('background/log.json', () => add('background/log.json', jsonLines(d.bg.filter((l) => l.level !== 'trace'))));
 
-  // Background.
   add('background/log.txt', asText(d.bg.filter((l) => l.level !== 'trace')));
   add('background/runs.json', jsonLines(d.runs.map((r) => Object.assign({ time: stamp(r.at) }, r))));
   for (const [stage, list] of byStage(d.bg.filter((l) => l.level === 'trace'))) add(`background/${safe(stage)}.json`, jsonLines(list));
@@ -212,7 +234,6 @@ export function exportFiles(d) {
   if (timelines.length) add('background/mute-timeline.json', jsonLines(timelines));
   const timelineOf = new Map(timelines.map((m) => [m.vodId, m]));
 
-  // Page.
   if (d.page) {
     add('page/log.txt', asText(d.page.lines || []));
     add('page/log.json', jsonLines(d.page.lines || []));
@@ -223,7 +244,6 @@ export function exportFiles(d) {
     add('page/requests.json', JSON.stringify(d.page.requests || {}, null, 1) + '\n');
   }
 
-  // Per VOD.
   const info = new Map(((d.page && d.page.vods) || []).map((v) => [v.vod, v]));
   const partRows = [];
   for (const key of vodKeys) part(`VOD ${folders.get(key)}`, () => {
@@ -269,8 +289,10 @@ export function exportFiles(d) {
   return files;
 }
 
-// The totals kept while it ran, against those counted again from the traces:
-// where they differ, lines were dropped (or a summary is wrong).
+/**
+ * The totals kept while it ran, against those counted again from the traces:
+ * where they differ, lines were dropped (or a summary is wrong).
+ */
 export function differences(live, again) {
   if (!live) return [];
   const by = new Map(again.map((s) => [s.vod, s])), out = [];
@@ -281,7 +303,7 @@ export function differences(live, again) {
   return out;
 }
 
-// The Overview as text: to read, or to paste in an issue.
+/** The Overview as text: to read, or to paste in an issue. */
 export function overviewText(d, found, t, vods) {
   const n = (x) => Number(x || 0).toLocaleString('en'), gb = (b) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${(b / 1e6).toFixed(0)} MB`);
   const name = new Map(vods.filter((v) => v.key).map((v) => [v.key, [v.channel, v.vodId].filter(Boolean).join(' ')]));

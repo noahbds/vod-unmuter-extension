@@ -1,6 +1,9 @@
-// Dev version (background, Dev page). What the extension holds at this
-// moment and no log says: its alarms, its run lock, the Twitch tabs.
+/**
+ * Dev version (background, Dev page). What the extension holds at this
+ * moment and no log says: its alarms, its run lock, the Twitch tabs.
+ */
 const TWITCH = ['https://www.twitch.tv/*', 'https://m.twitch.tv/*', 'https://player.twitch.tv/*'];
+/** What the background holds now: alarms, storage, open Twitch tabs, bytes used. */
 export async function heldState(api, session) {
   const [alarms, held, tabs, bytes] = await Promise.all([
     api.alarms.getAll().catch(() => []),

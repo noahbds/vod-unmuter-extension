@@ -1,8 +1,11 @@
-// Dev version. Pure: Twitch's quality playlists read and compared: with what
-// the extension gives the player, or between two dates.
-const MUTED = /^((?:.*\/)?)(\d+)-muted\.(ts|mp4)(\?.*)?$/; // (hook/player/playlists.js)
+/**
+ * Dev version. Pure: Twitch's quality playlists read and compared: with what
+ * the extension gives the player, or between two dates.
+ * (hook/player/playlists.js)
+ */
+const MUTED = /^((?:.*\/)?)(\d+)-muted\.(ts|mp4)(\?.*)?$/;
 
-// { lines: [{ text, num, muted }], parts: Map(num -> { file, sec, start }), ended }
+/** { lines: [{ text, num, muted }], parts: Map(num -> { file, sec, start }), ended } */
 export function readQuality(text) {
   const lines = [], parts = new Map();
   let sec = 0, time = 0;
@@ -21,8 +24,10 @@ export function readQuality(text) {
   }
   return { lines, parts, ended: /#EXT-X-ENDLIST/.test(text), seconds: time };
 }
-// What the player gets: each muted file under its original name, with its
-// whole address. `url`: the playlist's.
+/**
+ * What the player gets: each muted file under its original name, with its
+ * whole address. `url`: the playlist's.
+ */
 export function rewritten(text, url) {
   return String(text || '').split('\n').map((raw) => {
     const m = MUTED.exec(raw.trim());
@@ -32,15 +37,19 @@ export function rewritten(text, url) {
   }).join('\n');
 }
 
-// Lines side by side: [{ a, b, same }], runs of same lines longer than
-// 2 * AROUND folded into { skipped }. `b` has the same lines in the same
-// order (the rewrite changes lines in place).
+/**
+ * Lines side by side: [{ a, b, same }], runs of same lines longer than
+ * 2 * AROUND folded into { skipped }. `b` has the same lines in the same
+ * order (the rewrite changes lines in place).
+ */
 const AROUND = 2;
+/** Two playlists side by side, with the same lines folded. */
 export function sideBySide(a, b) {
   const x = String(a).split('\n'), y = String(b).split('\n'), rows = [];
   for (let i = 0; i < Math.max(x.length, y.length); i++) rows.push({ a: x[i], b: y[i], n: i + 1, same: x[i] === y[i] });
   return foldSame(rows);
 }
+/** Folds long runs of rows that are the same on both sides. */
 function foldSame(rows) {
   const keep = new Array(rows.length).fill(false);
   rows.forEach((r, i) => { if (!r.same) for (let k = Math.max(0, i - AROUND); k <= Math.min(rows.length - 1, i + AROUND); k++) keep[k] = true; });
@@ -53,8 +62,10 @@ function foldSame(rows) {
   return out;
 }
 
-// Two dates: parts that became muted, or are no longer, came, or went; and
-// the tags that changed. Each list of numbers in order.
+/**
+ * Two dates: parts that became muted, or are no longer, came, or went; and
+ * the tags that changed. Each list of numbers in order.
+ */
 export function comparePlaylists(a, b) {
   const x = readQuality(a), y = readQuality(b), out = { newlyMuted: [], unmuted: [], added: [], gone: [], tags: [], muted: [0, 0], parts: [x.parts.size, y.parts.size], seconds: [x.seconds, y.seconds], ended: [x.ended, y.ended] };
   for (const [n, p] of y.parts) { if (p.muted) out.muted[1]++; const q = x.parts.get(n); if (!q) out.added.push(n); else if (p.muted && !q.muted) out.newlyMuted.push(n); else if (!p.muted && q.muted) out.unmuted.push(n); }
@@ -64,6 +75,7 @@ export function comparePlaylists(a, b) {
   for (const k of new Set([...ta.keys(), ...tb.keys()])) if (ta.get(k) !== tb.get(k)) out.tags.push({ tag: k, from: ta.get(k), to: tb.get(k) });
   return out;
 }
+/** Numbers as ranges: "1-4, 7". */
 export function rangesOf(nums) {
   const out = [];
   for (const n of nums.slice().sort((a, b) => a - b)) { const last = out[out.length - 1]; if (last && n === last[1] + 1) last[1] = n; else out.push([n, n]); }

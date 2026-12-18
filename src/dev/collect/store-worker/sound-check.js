@@ -7,16 +7,18 @@ import { decodeFrames } from '../../../store-worker/aac/aac-encode.js';
 import { partEntry } from '../../../common/saved-format.js';
 import { compareSound, holeAt, peaks, rms, toPcm16 } from '../../analysis/sound.js';
 
-// ---- sound
+/** Sound. */
 export const mono = (chans) => {
   if (chans.length === 1) return chans[0];
   const out = new Float32Array(chans[0].length);
   for (const c of chans) for (let i = 0; i < out.length; i++) out[i] += c[i] / chans.length;
   return out;
 };
+/** Whether two ADTS frames have the same sample rate and channels. */
 const sameKind = (a, b) => !!a && !!b && adtsInfo(a).sampleRate === adtsInfo(b).sampleRate && adtsInfo(a).channels === adtsInfo(b).channels;
-const LEAD = 8; // frames decoded before a part, so it starts as it does in the player
-// A part's frames, with the end of what plays before it.
+/** Frames decoded before a part, so it starts as it does in the player */
+const LEAD = 8;
+/** A part's frames, with the end of what plays before it. */
 async function partFrames(vod, num) {
   const rec = await loadRecord(vod, num);
   const frames = await framesOf(rec);
@@ -25,8 +27,10 @@ async function partFrames(vod, num) {
   const lead = (prev.length ? prev : rec.lead ? splitAdts(rec.lead) : []).slice(-LEAD);
   return { rec, frames, lead: sameKind(lead[0], frames[0]) ? lead : [], info: adtsInfo(frames[0]) };
 }
-// One saved part as samples to play and draw; `join`: the 3 seconds on each
-// side of where it meets the next part, decoded in one go like the player.
+/**
+ * One saved part as samples to play and draw; `join`: the 3 seconds on each
+ * side of where it meets the next part, decoded in one go like the player.
+ */
 export async function devPart(vod, num, join) {
   const p = await partFrames(vod, num);
   if (!p) return { error: 'this part isn\'t saved, or can\'t be read' };
@@ -49,12 +53,14 @@ export async function devPart(vod, num, join) {
     hole: at === null ? null : holeAt(m, at + 512, p.info.sampleRate), fmt: p.rec.fmt, kbps: p.rec.kbps || null, bytes: partEntry(p.rec).bytes, peaks: peaks(m), loudness: rms(m), pcm: toPcm16(chans, from, to),
   };
 }
-// Every saved part of a VOD: can it be decoded, is it silent, does it follow
-// the one before in time, and is there a hole where they meet? Music and
-// speech have holes of their own, so the same question is asked in the
-// middle of the parts (`elsewhere`): only a difference means something.
+/**
+ * Every saved part of a VOD: can it be decoded, is it silent, does it follow
+ * the one before in time, and is there a hole where they meet? Music and
+ * speech have holes of their own, so the same question is asked in the
+ * middle of the parts (`elsewhere`): only a difference means something.
+ */
 export const newCheck = (vod, parts) => ({ vod, parts, unreadable: [], silent: [], gaps: [], holes: [], joins: 0, joinKinds: {}, elsewhere: { tested: 0, holes: 0 }, formats: {} });
-// One part, added to `out`; `prev`: what this gave for the part before it.
+/** One part, added to `out`; `prev`: what this gave for the part before it. */
 export async function checkPart(out, vod, num, prev) {
   const rec = await loadRecord(vod, num);
   const frames = await framesOf(rec);
@@ -85,6 +91,7 @@ export async function checkPart(out, vod, num, prev) {
   } catch (e) { out.unreadable.push(num); }
   return { num, frames, kind, pts: rec.pts };
 }
+/** Decodes a VOD's saved parts and checks their sound and joins. */
 export async function devSoundCheck(vod, onProgress) {
   const nums = [...await loadSavedNums(vod)].sort((a, b) => a - b);
   const t0 = Date.now(), out = newCheck(vod, nums.length);
@@ -96,7 +103,7 @@ export async function devSoundCheck(vod, onProgress) {
   out.ms = Date.now() - t0;
   return out;
 }
-// A saved part next to the original Twitch still has (`adts`: its frames).
+/** A saved part next to the original Twitch still has (`adts`: its frames). */
 export async function devCompareSound(vod, num, adts) {
   const p = await partFrames(vod, num);
   const other = splitAdts(adts || new Uint8Array(0));

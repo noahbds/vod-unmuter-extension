@@ -4,27 +4,37 @@
 // saying that a file is deleted? And the filters every search uses, the same
 // on the live log (dev/collect/store-worker/dev-db.js) and on an opened export.
 
-// "<quality>/<number><suffix>.<ext>" of a VOD file's URL, or null.
+/** "<quality>/<number><suffix>.<ext>" of a VOD file's URL, or null. */
 export function fileOf(url) {
   const m = /^(.*\/)([^/]+)\/(\d+)(-muted|-unmuted)?\.(ts|mp4)$/.exec(String(url || '').split(/[?#]/)[0]);
   return m ? { base: m[1], q: m[2], num: +m[3], sfx: m[4] || '', ext: m[5] } : null;
 }
 
+/** Whether an HTTP status means the file is gone. */
 export const isGoneStatus = (s) => s === 403 || s === 404 || s === 410;
+/** Whether an HTTP status means Twitch is busy. */
 export const isBusyStatus = (s) => s === 429 || (typeof s === 'number' && s >= 500);
 const EXPECTED = /subscriber-only/i;
-// The player stops its own requests all the time (seeking, another quality):
-// Twitch's says "Request cancelled", the browser "aborted".
+/**
+ * The player stops its own requests all the time (seeking, another quality):
+ * Twitch's says "Request cancelled", the browser "aborted".
+ */
 export const isAborted = (d) => d.kind === 'play' && d.status === 'error' && /abort|cancel/i.test(String(d.error || ''));
 export const HANG_MS = 30000;
-// An SSAI bypass that really failed. One the player called off itself (it left
-// the VOD) is not: 3.0.0 logged those as 'fallback' with "Request cancelled".
+/**
+ * An SSAI bypass that really failed. One the player called off itself (it left
+ * the VOD) is not: 3.0.0 logged those as 'fallback' with "Request cancelled".
+ */
 export const ssaiCancelled = (x) => x.outcome === 'cancelled' || (x.outcome === 'fallback' && /abort|cancel/i.test(String(x.error || '')));
+/** Whether the SSAI bypass failed (not cancelled). */
 export const ssaiBad = (x) => (x.outcome === 'fallback' || x.outcome === 'unbypassed') && !ssaiCancelled(x);
 const FAILED = /\bfailed\b|not saved: |: not saved$|no quality could be downloaded|no answer after|broke off|could not|no sound found|no audio stream|unknown \(network|had no AAC frames|storage unavailable/i;
 const GONE = /deleted everywhere|known as deleted|deleted \(\d+\)/i;
 
-// 'bad' (something really failed), 'gone' (Twitch deleted it: normal), or ''.
+/**
+ * 'bad' (something really failed), 'gone' (Twitch deleted it: normal), or ''.
+ * An encoder that started again went on: ''.
+ */
 export function severity(l) {
   const d = (l.data && typeof l.data === 'object') ? l.data : {};
   if (l.stage === 'crash' || l.level === 'error') return 'bad';
@@ -38,7 +48,7 @@ export function severity(l) {
   }
   if (l.stage === 'limit') return /^HTTP|Twitch busy/.test(l.text) ? 'bad' : '';
   if (d.playerError) return 'bad';
-  if (d.trouble) return d.trouble === 'restart' ? '' : 'bad'; // (started again: it went on)
+  if (d.trouble) return d.trouble === 'restart' ? '' : 'bad';
   if (d.stalled) return d.waiting ? '' : 'bad';
   if (l.stage === 'message') return d.outcome === 'answered' ? '' : 'bad';
   if (l.stage === 'sound') return d.bad ? 'bad' : '';
@@ -47,17 +57,22 @@ export function severity(l) {
   return FAILED.test(l.text) ? 'bad' : '';
 }
 
+/** A filter's values as a Set, or null when none. */
 const list = (v) => (Array.isArray(v) && v.length ? new Set(v) : null);
+/** Whether a filter has a value. */
 const has = (v) => v !== undefined && v !== null && v !== '';
+/** A filter's words, lower case. */
 const wordsOf = (w) => String(w || '').toLowerCase().split(/\s+/).filter(Boolean);
 
-// A function telling whether a line matches `f`:
-//   traces    true: trace lines only; false: log lines only; else both
-//   since, until (times) · vod: VOD folder, or a part of it · vodExact
-//   q: quality · seg: part number · stages, levels, wheres: lists · run
-//   status: "403", "error", "bad" (429, 5xx, network errors) · kind
-//   minMs: took at least this long, without the sleep (`asleep`, dev/analysis/awake.js) · problems: real failures only
-//   words: all must be in the text (or the data's JSON), any case
+/**
+ * A function telling whether a line matches `f`:
+ *   traces    true: trace lines only; false: log lines only; else both
+ *   since, until (times) · vod: VOD folder, or a part of it · vodExact
+ *   q: quality · seg: part number · stages, levels, wheres: lists · run
+ *   status: "403", "error", "bad" (429, 5xx, network errors) · kind
+ *   minMs: took at least this long, without the sleep (`asleep`, dev/analysis/awake.js) · problems: real failures only
+ *   words: all must be in the text (or the data's JSON), any case
+ */
 export function matcher(f = {}) {
   const stages = list(f.stages), levels = list(f.levels), wheres = list(f.wheres);
   const words = wordsOf(f.words);
@@ -91,7 +106,7 @@ export function matcher(f = {}) {
   };
 }
 
-// "12–40, 55" (dev/collect/hook/trace-info.js ranges) → [12, 13, …, 40, 55].
+/** "12–40, 55" (dev/collect/hook/trace-info.js ranges) → [12, 13, …, 40, 55]. */
 export function parseRanges(text) {
   const out = [];
   for (const p of String(text || '').split(/,\s*/)) {
@@ -101,7 +116,7 @@ export function parseRanges(text) {
   return out;
 }
 
-// Twitch's folder name "<hash>_<channel>_<stream id>_<start, s>".
+/** Twitch's folder name "<hash>_<channel>_<stream id>_<start, s>". */
 export function folderInfo(key) {
   const m = /^[0-9a-z]+?_(.+)_(\d+)_(\d{10})$/.exec(String(key || ''));
   return m ? { channel: m[1], streamId: m[2], streamedAt: +m[3] * 1000 } : {};

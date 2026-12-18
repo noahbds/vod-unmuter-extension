@@ -7,6 +7,7 @@ import { grid, later } from '../kit/graphs.js';
 import { card, el, fill, legend, muted, num, plural, table, when } from '../kit/dev-ui.js';
 
 const H = 36e5, DAY = 864e5, HOURS = Array.from({ length: 24 }, (_, i) => String(i)), DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+/** The Coverage tab: when the browser was awake to save. */
 export function coverageTab(app) {
   const box = el('div', { id: 'coverage' });
   const draw = () => {
@@ -34,7 +35,7 @@ export function coverageTab(app) {
   return { el: box, refresh: draw };
 }
 
-// A closed computer wakes for seconds now and then: was it of any use?
+/** A closed computer wakes for seconds now and then: was it of any use? */
 function awake(app, lines) {
   const list = wakes(app.d, lines);
   if (!list.length) return '';

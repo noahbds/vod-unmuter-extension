@@ -1,13 +1,20 @@
-// Dev version (storage worker, Dev page, tests). Pure: what in the
-// compression has stayed at the same place for too long. A part takes well
-// under a second; the first one also starts the encoder, a few seconds.
-export const STALL_MS = [6e4, 5 * 6e4, 15 * 6e4]; // said again at each
-// Waiting for another compression (another VOD's, or another tab's) is normal
-// for minutes: only said when it's long.
+/**
+ * Dev version (storage worker, Dev page, tests). Pure: what in the
+ * compression has stayed at the same place for too long. A part takes well
+ * under a second; the first one also starts the encoder, a few seconds.
+ * Said again at each
+ */
+export const STALL_MS = [6e4, 5 * 6e4, 15 * 6e4];
+/**
+ * Waiting for another compression (another VOD's, or another tab's) is normal
+ * for minutes: only said when it's long.
+ */
 const WAIT_FROM = 1;
 
-// places: lane -> { vod, num, step, at, fault? }. `told`: place -> how many
-// times it was said (kept by the caller). Returns those to say now.
+/**
+ * places: lane -> { vod, num, step, at, fault? }. `told`: place -> how many
+ * times it was said (kept by the caller). Returns those to say now.
+ */
 export function stallsIn(places, told, now) {
   const out = [];
   for (const [lane, x] of places) {

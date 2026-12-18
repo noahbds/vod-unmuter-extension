@@ -4,9 +4,11 @@ import { addDays, PART_STEPS } from './aggregate.js';
 import { awakeParts } from './awake.js';
 import { fileOf } from './signals.js';
 
-// Requests of these lines: [{ start, head, end, kind, status, q, num, vod,
-// wait, bytes, l }], by start. A request's trace is written when the headers
-// are there (`head`); the file after it has its own line (`end`).
+/**
+ * Requests of these lines: [{ start, head, end, kind, status, q, num, vod,
+ * wait, bytes, l }], by start. A request's trace is written when the headers
+ * are there (`head`); the file after it has its own line (`end`).
+ */
 export function requestBars(lines) {
   const out = [], byUrl = new Map();
   const list = lines.filter((l) => l.stage === 'request' && l.data).sort((a, b) => a.t - b.t);
@@ -26,8 +28,10 @@ export function requestBars(lines) {
   return out.sort((a, b) => a.start - b.start);
 }
 
-// How many were going on at once, in `n` steps from `from` to `to`: the most
-// in each step, per kind ({ check: [..], save: [..] }), and the highest total.
+/**
+ * How many were going on at once, in `n` steps from `from` to `to`: the most
+ * in each step, per kind ({ check: [..], save: [..] }), and the highest total.
+ */
 export function atOnce(bars, from, to, n = 120) {
   const step = Math.max(1, (to - from) / n), by = {}, total = new Array(n).fill(0);
   for (const kind of [...new Set(bars.map((b) => b.kind))]) {
@@ -46,8 +50,10 @@ export function atOnce(bars, from, to, n = 120) {
   return { by, step, most: Math.max(0, ...total) };
 }
 
-// What the saved parts' time went on, from their traces:
-// { n, steps: [{ key, label, sum, median, slow }] } (none: older logs).
+/**
+ * What the saved parts' time went on, from their traces:
+ * { n, steps: [{ key, label, sum, median, slow }] } (none: older logs).
+ */
 export function partSteps(lines, sleeps = []) {
   const rows = lines.filter((l) => l.stage === 'save' && l.data && l.data.timing && /^part \d+ saved/.test(l.text)).map((l) => awakeParts(Object.fromEntries(Object.keys(PART_STEPS).map((k) => [k, Number(l.data.timing[k] ?? l.data[k]) || 0])), l.t, sleeps));
   const steps = Object.entries(PART_STEPS).map(([key, label]) => {
@@ -56,28 +62,35 @@ export function partSteps(lines, sleeps = []) {
   });
   return { n: rows.length, steps };
 }
-// The same from the daily totals (no median there).
+/** The same from the daily totals (no median there). */
 export function partStepsOf(days) {
   const t = Object.values(days).reduce((a, x) => { for (const [k, n] of Object.entries(x)) a[k] = (a[k] || 0) + n; return a; }, {});
   return { n: t.timedParts || 0, steps: Object.entries(PART_STEPS).map(([key, label]) => ({ key, label, sum: t[key] || 0, mean: t.timedParts ? (t[key] || 0) / t.timedParts : 0 })) };
 }
 
-// ---- trends
-// d.stats' daily totals with those of VODs whose summaries are gone (d.history).
+/**
+ * Trends.
+ * d.stats' daily totals with those of VODs whose summaries are gone (d.history).
+ */
 export function daysOf(d) {
   return d.stats.reduce((into, s) => addDays(into, s.days), addDays({}, d.history));
 }
+/** Days' totals grouped by the part `part` of their key (0: day, 1: version). */
 const group = (days, part) => {
   const out = {};
   for (const [k, x] of Object.entries(days)) addDays(out, { [k.split('|')[part]]: x });
   return out;
 };
+/** Days' totals, by day. */
 export const byDay = (days) => Object.entries(group(days, 0)).map(([day, x]) => Object.assign({ day }, x)).sort((a, b) => (a.day < b.day ? -1 : 1));
-// "2.2.1+1a2b3c4d": the version's numbers. Two builds of one version (the
-// hash says nothing of which is newer) by the days they were seen: the one
-// first seen earlier, then the one still seen later. A bare "2.2.1" (lines
-// that didn't know their build) comes before that version's builds.
+/**
+ * "2.2.1+1a2b3c4d": the version's numbers. Two builds of one version (the
+ * hash says nothing of which is newer) by the days they were seen: the one
+ * first seen earlier, then the one still seen later. A bare "2.2.1" (lines
+ * that didn't know their build) comes before that version's builds.
+ */
 const order = (v) => String(v).split('+')[0].split('.').map((n) => String(parseInt(n, 10) || 0).padStart(4, '0')).join('');
+/** Days' totals, by version. */
 export const byVersion = (days) => {
   const seen = {};
   for (const k of Object.keys(days)) {
@@ -89,6 +102,7 @@ export const byVersion = (days) => {
   return Object.entries(group(days, 1)).map(([ver, x]) => Object.assign({ ver }, x)).sort((a, b) => cmp(order(a.ver), order(b.ver))
     || cmp(a.ver.includes('+'), b.ver.includes('+')) || cmp(seen[a.ver].first, seen[b.ver].first) || cmp(seen[a.ver].last, seen[b.ver].last) || cmp(a.ver, b.ver));
 };
+/** a / b, or null when b is 0. */
 const per = (a, b) => (b ? (a || 0) / b : null);
 export const RATES = {
   bytesPerPart: ['Downloaded per saved part', (x) => per(x.bytes, x.saved)],

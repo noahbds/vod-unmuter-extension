@@ -13,8 +13,10 @@ import { api } from '../../page-parts/background-request.js';
 
 const ALARMS = { 'vu-autosave': 'Auto-save run', 'vu-end-watch': 'Looks for streams that just ended', 'vu-own-tab-close': 'Closes the extension\'s own tab', 'vu-dev-faults': 'Ends the failure switches' };
 const EVERY_MS = 2000;
-const LATE_MS = 60000; // as noted (dev/collect/background/background-tools.js), here without the sleep
+/** As noted (dev/collect/background/background-tools.js), here without the sleep */
+const LATE_MS = 60000;
 
+/** - (Once it's on the page: it reads again as long as it's shown.) */
 export function stateTab(app) {
   const { d } = app;
   const now = el('div'), life = el('div');
@@ -53,14 +55,16 @@ export function stateTab(app) {
   box = el('div', { id: 'state' }, d.live ? now : then, past, life);
   fill(past, snapshots(app), conflicts(app), stuck(app));
   drawLife();
-  // (Once it's on the page: it reads again as long as it's shown.)
   if (d.live) { fill(now, muted('Reading…')); setTimeout(read, 0); }
   return { el: box, refresh: drawLife };
 }
+/** A request limiter's state in words. */
 const limiter = (x) => (x ? `${num(x.running)} of ${num(x.limit)}${x.waiting ? `, ${num(x.waiting)} waiting` : ''}` : '');
 
-// What was held at one moment: now, when an export was made, or when a
-// problem appeared. `b`: the background's part (src/dev/collect/background/held.js), `p`: the tabs'.
+/**
+ * What was held at one moment: now, when an export was made, or when a
+ * problem appeared. `b`: the background's part (src/dev/collect/background/held.js), `p`: the tabs'.
+ */
 function heldView(app, b, p, { t, problem = 'no Twitch tab answered', buttons = () => '' }) {
   const { d } = app;
   const h = b.held, until = (x) => (x > t ? `for ${span(x - t)} more at most` : '');
@@ -81,7 +85,7 @@ function heldView(app, b, p, { t, problem = 'no Twitch tab answered', buttons = 
     el('h2', null, 'What the background keeps'), table([['Name', (x) => x[0]], ['Size', (x) => size(x[1]), 'num']], b.bytes.slice().sort((x, y) => y[1] - x[1]).slice(0, 12))];
 }
 
-// ---- kept from before
+/** Kept from before. */
 function snapshots(app) {
   const list = (app.d.snapshots || []).slice().reverse(), out = el('div', { class: 'detail', hidden: '' });
   if (!list.length) return [el('h2', null, 'When problems appeared'), muted('What was held is kept each time something serious goes wrong (the last 6). Nothing so far.')];
@@ -89,12 +93,14 @@ function snapshots(app) {
   const show = (s) => { out.hidden = false; fill(out, el('div', { class: 'detail-head' }, el('b', null, `${when(s.at)}: ${s.why}`), el('span', { class: 'grow' }), link('Close', () => { out.hidden = true; })), heldView(app, s.background, s.page, { t: s.at })); };
   return [el('h2', null, 'When problems appeared'), table([['When', (s) => when(s.at)], ['What went wrong', (s) => s.why], ['VOD', name], ['Running then', (s) => [s.background.held.autoBusyUntil > s.at && 'auto-save', s.background.held.compressUntil > s.at && 'compressing', !s.page && 'no tab answered'].filter(Boolean).join(', ') || 'nothing']], list, { onrow: show }), out];
 }
+/** What else replaced what the hook wrapped. */
 function conflicts(app) {
   const by = new Map();
   for (const x of app.d.stats.flatMap((s) => s.conflicts || []).sort((a, b) => a.t - b.t)) { const k = `${x.what}|${x.when}|${x.where}|${x.code}`, y = by.get(k); if (y) { y.n++; y.last = x.t; } else by.set(k, Object.assign({ n: 1, last: x.t }, x)); }
   return [el('h2', null, 'Other extensions on the page'), by.size ? [muted('Another script put its own function in place of one that is changed here too. That is only a problem if it drops what it is given.'),
     table([['Last seen', (x) => when(x.last)], ['Function', (x) => x.what], ['Changed', (x) => (x.when === 'before' ? 'before this extension' : 'after it')], ['In the', (x) => x.where], ['By', (x) => (twitchsOwn(x) ? 'Twitch itself' : secondCopy(x) ? 'another copy of VOD Unmuter' : 'not known')], ['Times', (x) => num(x.n), 'num'], ['Its code begins with', (x) => el('code', null, x.code || '')]], [...by.values()].reverse())] : muted('None replaces the browser functions this extension changes.')];
 }
+/** What stood still: checks, downloads, storage calls, locks. */
 function stuck(app) {
   const WHAT = { check: 'A check', save: 'A download to save', storage: 'A storage call', lock: 'A lock' };
   const list = app.d.stats.flatMap((s) => (s.stalls || []).map((x) => Object.assign({ vod: s.vod }, x))).sort((a, b) => b.t - a.t);

@@ -2,9 +2,6 @@
 // one (build.mjs). What the Dev page asks of a Twitch tab beyond the log
 // (page-bridge.js ACTION_DEV): live status, checking or saving a VOD now,
 // the sound checks, the benchmark, the storage check.
-//
-// Long ones answer at once with an id; their progress and result are kept in
-// the dev log's database (`tools`), which any Twitch tab can read.
 import { scope } from '../../../common/global-scope.js';
 import { channel, settings } from '../../../hook/base/hook-state.js';
 import { timedFetch, readBody } from '../../../hook/base/timed-fetch.js';
@@ -19,6 +16,9 @@ import { jobs } from '../../../hook/recovery/recovery-state.js';
 import { listSaved } from '../../../hook/saved-audio/saved-parts.js';
 import { PAGE_DEV_ALERT, postToBridge } from '../../../common/messages.js';
 
+// Long ones answer at once with an id; their progress and result are kept in
+// the dev log's database (`tools`), which any Twitch tab can read.
+
 scope.__vuDevMark = 'vod-unmuter dev tools';
 
 if (channel) {
@@ -28,10 +28,12 @@ if (channel) {
   });
 }
 
-// Every copy of the hook in every Twitch tab says what it is doing.
-// Every Twitch tab: what its copies of the hook are doing, and where the
-// compression stands in its storage worker (each tab has its own: only the
-// one that compresses knows).
+/**
+ * Every Twitch tab: what its copies of the hook are doing, and where the
+ * compression stands in its storage worker (each tab has its own: only the
+ * one that compresses knows). A channel doesn't hear itself: this page's own
+ * state comes through a second one.
+ */
 function status() {
   return new Promise((resolve) => {
     const id = Math.random().toString(36).slice(2), tabs = [], steps = [], workers = [];
@@ -41,14 +43,13 @@ function status() {
       if (m.type === 'dev-status') tabs.push(m);
       if (m.type === 'dev-steps') { steps.push(...m.steps); workers.push({ tab: m.tab, calls: m.calls || [], locks: m.locks || [] }); }
     };
-    // (A channel doesn't hear itself: this page's own state comes through a second one.)
     const ear = new BroadcastChannel(channel.name);
     ear.addEventListener('message', on);
     ear.postMessage({ type: 'dev-status?', id });
     setTimeout(() => { ear.close(); resolve({ tabs, steps, workers }); }, 150);
   });
 }
-// One job's parts, from the copy of the hook that has it (hook-watch.js).
+/** One job's parts, from the copy of the hook that has it (hook-watch.js). */
 function job(vod, q) {
   return new Promise((resolve) => {
     if (!channel) { resolve(null); return; }
@@ -60,6 +61,7 @@ function job(vod, q) {
   });
 }
 
+/** - (no late progress over the result) */
 async function startTool(tool, about, work) {
   const rec = { id: `${tool}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`, at: Date.now(), tool, vod: about.vod || '', ver: settings.version, userAgent: navigator.userAgent, state: 'running', done: 0, total: 0 };
   await callStore('devToolPut', [rec]);
@@ -76,14 +78,14 @@ async function startTool(tool, about, work) {
     (e) => { Object.assign(rec, { state: 'failed', error: String((e && e.message) || e) }); })
     .then(async () => {
       rec.ms = Date.now() - rec.at;
-      last = Infinity; // (no late progress over the result)
+      last = Infinity;
       await callStore('devToolPut', [rec]);
       trace('tool', about.vod ? what : null, `${tool}: ${rec.error ? 'failed: ' + rec.error : 'done'} in ${rec.ms} ms`, { tool, ms: rec.ms, result: rec.result, error: rec.error });
     }).catch((e) => log('warn', `the Dev page's "${tool}" could not be kept`, e));
   return { id: rec.id };
 }
 
-// The original's sound, if Twitch still has it: the small files first.
+/** The original's sound, if Twitch still has it: the small files first. */
 async function original(base, num) {
   if (!/^https:\/\/[\w.-]+\.(cloudfront\.net|ttvnw\.net|twitch\.tv)\//.test(String(base))) return { error: 'this VOD\'s address isn\'t in the log' };
   for (const name of ['audio_only/N-unmuted.ts', 'audio_only/N.ts', 'chunked/N-unmuted.ts', 'chunked/N.ts']) {
@@ -96,6 +98,7 @@ async function original(base, num) {
   return { error: 'Twitch has no original of this part any more' };
 }
 
+/** "Check again" or "save now" on a VOD, from the Dev page: run in this tab. */
 function save(d, only) {
   const vodId = String(d.vodId || '');
   if (!/^\d+$/.test(vodId)) return { error: 'this VOD\'s Twitch id isn\'t known' };
@@ -109,15 +112,19 @@ function save(d, only) {
   });
 }
 
-// An answer of the storage worker, or null when it doesn't come in time: a
-// stuck worker must not stop what shows that it is stuck.
+/**
+ * An answer of the storage worker, or null when it doesn't come in time: a
+ * stuck worker must not stop what shows that it is stuck.
+ */
 const soon = (promise, ms = 1500) => Promise.race([promise.catch(() => null), new Promise((r) => setTimeout(() => r(null), ms))]);
+/** The extension's Web Locks held and waiting. */
 async function locks() {
   try { const { held, pending } = await navigator.locks.query(); return { held: held.filter((l) => /^vod-unmuter/.test(l.name)).map((l) => l.name), pending: pending.filter((l) => /^vod-unmuter/.test(l.name)).map((l) => l.name) }; } catch (e) { return null; }
 }
 
 const ACTS = {
-  hello: async () => ({ ok: true }), // does this page run the current code? (background-tools.js)
+  // does this page run the current code? (background-tools.js)
+  hello: async () => ({ ok: true }),
   async live(d) {
     const after = Number(d.afterId) || 0;
     const [{ tabs, steps }, lines] = await Promise.all([status(), callStore('devLogQuery', [after ? { afterId: after, limit: 3000 } : { limit: 1 }])]);

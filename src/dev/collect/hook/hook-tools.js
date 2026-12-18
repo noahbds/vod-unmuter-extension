@@ -1,17 +1,6 @@
 // Hook module (page and player worker), dev version only: the release build
 // replaces it with an empty one (build.mjs), so nothing may import a name
 // from here.
-//
-//   Crashes: uncaught errors of the extension's own code go to the dev log.
-//   Failure switches (Dev page, Tools): made-up failures of the extension's
-//     own downloads (hook/base/timed-fetch.js). The player's own requests never
-//     pass here. (Two are the storage worker's: store-tools.js.) They end by themselves (`until`).
-//   Answers: Twitch's playlists and API replies as text (dev/analysis/answers.js).
-//   Player errors: the page sees the video stop ("Error #3000"), the copy of
-//     the hook that served its parts says which ones, and how (below).
-//   Playback: the parts that aren't muted, and what the video did with them
-//     (jumps, waits, pauses), for the VOD's page (dev/analysis/playback.js).
-//   Live status: what this copy of the hook is doing, when the Dev page asks.
 import { scope } from '../../../common/global-scope.js';
 import { BUILD } from '../../../common/build-id.js';
 import { channel, devHooks, devSink, INSTANCE, IS_PAGE, known, post, realFetch, segments, settings, vodIdsByBase, WHERE } from '../../../hook/base/hook-state.js';
@@ -30,6 +19,17 @@ import { crashOf } from '../../analysis/crash.js';
 import { jobParts } from './hook-watch.js';
 import { answerId, answerKind, answerTitle, readAnswer } from '../../analysis/answers.js';
 
+//   Crashes: uncaught errors of the extension's own code go to the dev log.
+//   Failure switches (Dev page, Tools): made-up failures of the extension's
+//     own downloads (hook/base/timed-fetch.js). The player's own requests never
+//     pass here. (Two are the storage worker's: store-tools.js.) They end by themselves (`until`).
+//   Answers: Twitch's playlists and API replies as text (dev/analysis/answers.js).
+//   Player errors: the page sees the video stop ("Error #3000"), the copy of
+//     the hook that served its parts says which ones, and how (below).
+//   Playback: the parts that aren't muted, and what the video did with them
+//     (jumps, waits, pauses), for the VOD's page (dev/analysis/playback.js).
+//   Live status: what this copy of the hook is doing, when the Dev page asks.
+
 // The Dev page's storage requests: no time limit (they read or test all of
 // it), and noteVodCheck changes the saved list (common/storage-requests.js).
 for (const fn of ['devSoundCheck', 'devBenchmark', 'devHealth', 'devStats', 'devLogQuery']) LONG.add(fn);
@@ -37,13 +37,16 @@ CHANGES.add('noteVodCheck');
 
 scope.__vuDevMark = 'vod-unmuter dev tools';
 
-// ---- crashes
+// Crashes.
 // Twitch's page and player have many errors of their own. Ours: the error's
 // first place is in the extension's scripts; in the player worker, whose code
 // follows the hook in the same file, above the line where the hook ends.
-const HOOK_LINES = Number('__VU_HOOK_LINES__' /* set by build.mjs */) || 0;
+// Set by build.mjs
+const HOOK_LINES = Number('__VU_HOOK_LINES__') || 0;
 const here = (() => { const m = /((?:blob|https?):[^\s)]+?):\d+:\d+/.exec(String(new Error('here').stack)); return m ? m[1] : ''; })();
+/** Whether a crash's file and line are in the extension's own code. */
 const ours = (file, line) => (IS_PAGE ? /-extension:\/\/[^/]+\/src\/(hook|ui)\.js/.test(file) : !!here && file === here && line > 0 && line <= HOOK_LINES);
+/** Traces a crash of the extension's own code. */
 function note(error, ev) {
   const c = crashOf(error, ev);
   if (!c || !ours(c.file, c.line)) return;
@@ -55,12 +58,14 @@ if (scope.addEventListener) {
   scope.addEventListener('unhandledrejection', (ev) => note(ev.reason, null));
 }
 
-// ---- answers
+// Answers.
 // The text goes to a store of its own (dev/collect/store-worker/dev-db.js), the line only says
 // which one. An unchanged answer isn't kept twice, and one that keeps
 // changing (a VOD still recording) at most every ANSWER_EVERY_MS.
 const ANSWER_EVERY_MS = 2 * 60e3;
-const lastAnswers = new Map(); // request -> { same, id, t }
+/** Request -> { same, id, t } */
+const lastAnswers = new Map();
+/** the request was stopped */
 devHooks.answer = (url, res, sentAt, body) => {
   if (!answerKind(url) || !(devSink.wanted && devSink.wanted())) return;
   let copy;
@@ -83,14 +88,15 @@ devHooks.answer = (url, res, sentAt, body) => {
     }
     line.text = answerTitle(a, note);
     devSink.add(line);
-  }).catch(() => { /* the request was stopped */ });
+  }).catch(() => {});
 };
 
-// ---- player errors
+// Player errors.
 // How the last parts were given to the player, then what it was playing when
 // its video stopped with an error.
 const SERVED = 40, AROUND_SEC = 30, ANSWER_MS = 800;
-const served = new Map(); // "vod part" -> how
+/** "vod part" -> how */
+const served = new Map();
 const addLine = devSink.add;
 if (addLine) devSink.add = (l) => {
   if (l.stage === 'play' && typeof l.seg === 'number' && l.data && l.data.result) {
@@ -101,6 +107,10 @@ if (addLine) devSink.add = (l) => {
   }
   return addLine(l);
 };
+/**
+ * Traces a player error with the muted parts around it and how each was served;
+ * false when no current job matches.
+ */
 function playerError(e) {
   const job = jobs.find((j) => isCurrent(j) && (!e.vodId || !j.vodId || String(j.vodId) === e.vodId));
   if (!job) return false;
@@ -135,10 +145,12 @@ if (IS_PAGE && scope.document && scope.document.addEventListener) {
   }, true);
 }
 
-// ---- playback
+// Playback.
 // The parts that aren't muted pass untouched: noted here, with where they
 // start (from the quality's playlist). The muted ones have their own trace.
-const starts = new Map(); // quality's folder URL -> Map(part -> [start, seconds])
+// Quality's folder URL -> Map(part -> [start, seconds])
+const starts = new Map();
+/** Notes where each part of a quality's playlist starts. */
 function readStarts(url, text) {
   if (!text.includes('#EXTINF')) return;
   const at = new Map();
@@ -153,8 +165,11 @@ function readStarts(url, text) {
   starts.set(key, at);
   if (starts.size > 12) starts.delete(starts.keys().next().value);
 }
+/** A quality's folder name, from its base URL. */
 const folderOf = (base) => base.split('/').slice(-2)[0];
-const playerFetch = scope.fetch; // (hook/player/segments.js)
+/** (hook/player/segments.js) */
+const playerFetch = scope.fetch;
+/** The player's fetch, noting the parts that aren't muted (dev version). */
 scope.fetch = function (input, init) {
   const answer = playerFetch.call(this, input, init);
   if (settings.version && !settings.dev) return answer;
@@ -168,8 +183,12 @@ scope.fetch = function (input, init) {
   return answer;
 };
 
-// The page sees the video. Its events wait until its VOD's folder is known.
+/** The page sees the video. Its events wait until its VOD's folder is known. */
 const vodOf = (id) => { for (const [base, x] of vodIdsByBase) if (String(x) === String(id)) return { vodKey: folderOf(base) }; const j = jobs.find((x) => x.vodId && String(x.vodId) === String(id)); return j ? { vodKey: j.vodKey } : null; };
+// The player's buffer and pauses, in the page. A pause shorter than
+// WAIT_MIN_MS isn't noted (Twitch pauses for a moment to jump). Nothing is
+// noted outside Dev mode; while settings aren't known yet, the log holds the
+// lines.
 if (IS_PAGE && scope.document && scope.document.addEventListener) {
   const WAIT_MIN_MS = 250, HELD = 50;
   const pathId = () => (/\/videos\/(\d+)/.exec(scope.location.pathname) || [])[1] || '';
@@ -187,7 +206,7 @@ if (IS_PAGE && scope.document && scope.document.addEventListener) {
     wait = null;
     if (w && ms >= WAIT_MIN_MS) say(`stood still at ${at(w.at)} s for ${ms} ms${over ? '' : ', and never went on'}`, { player: 'wait', at: at(w.at), ms, over });
   };
-  const endPause = (over) => { const p = pause; pause = null; if (p && Date.now() - p.t >= WAIT_MIN_MS) /* (Twitch pauses for a moment to jump) */ say(`paused at ${at(p.at)} s for ${Date.now() - p.t} ms`, { player: 'pause', at: at(p.at), ms: Date.now() - p.t, over }); };
+  const endPause = (over) => { const p = pause; pause = null; if (p && Date.now() - p.t >= WAIT_MIN_MS) say(`paused at ${at(p.at)} s for ${Date.now() - p.t} ms`, { player: 'pause', at: at(p.at), ms: Date.now() - p.t, over }); };
   // From opening the page to the first picture that moves. (Twitch loads its video before it is in the page: no event of that.)
   const start = (over, sec) => say(over ? `started at ${at(sec)} s, after ${Date.now() - since} ms` : 'never started', { player: 'start', at: sec === undefined ? undefined : at(sec), ms: Date.now() - since, over });
   // Leaving the page, or another VOD.
@@ -210,7 +229,7 @@ if (IS_PAGE && scope.document && scope.document.addEventListener) {
   };
   for (const [name, fn] of Object.entries(on)) {
     scope.document.addEventListener(name, (ev) => {
-      if (settings.version && !settings.dev) return; // (not known yet: the log holds the lines)
+      if (settings.version && !settings.dev) return;
       const now = pathId();
       if (now !== id) { if (id) end(); held = []; since = !id && now === openedOn ? performance.timeOrigin : Date.now(); id = now; }
       const v = ev.target;
@@ -221,10 +240,12 @@ if (IS_PAGE && scope.document && scope.document.addEventListener) {
   scope.document.addEventListener('visibilitychange', () => { if (settings.dev) callStore('devHidden', [scope.document.hidden]).catch(() => {}); });
 }
 
-// ---- failure switches
+/** Failure switches. */
 const faults = () => { const f = settings.dev && settings.devFaults; return f && f.until > Date.now() ? f : null; };
+/** Whether faults are being simulated. */
 devSink.faults = () => !!faults();
 export const FAULT_SLOW_MS = 3000;
+/** A Twitch request, with the faults being simulated (slow, failing), its answer noted. */
 devHooks.fetch = function (url, init) {
   const sentAt = Date.now();
   const real = () => realFetch.call(scope, url, init).then((r) => { devHooks.answer(url, r, sentAt, init && init.body); return r; });
@@ -243,10 +264,13 @@ devHooks.fetch = function (url, init) {
   return real();
 };
 
-// The storage worker has no settings of its own: told when they change (it
-// makes up "storage full", and records its own crashes).
+/**
+ * The storage worker has no settings of its own: told when they change (it
+ * makes up "storage full", and records its own crashes).
+ */
 let told = '';
 const flush = devSink.flush;
+/** Writes the lines waiting, and in the page the request statistics. */
 devSink.flush = () => {
   flush();
   if (!IS_PAGE || !settings.version) return;
@@ -256,13 +280,14 @@ devSink.flush = () => {
   callStore('devSetup', [{ on: !!settings.dev, version: BUILD || settings.version, tab: scope.__vodUnmuterTab || '', own: !!scope.location && scope.location.pathname === '/robots.txt', faults: settings.devFaults || null, hidden: !!(scope.document && scope.document.hidden) }]).catch(() => {});
 };
 
-// ---- live status
+// Live status.
 // The compression after an auto-save run has no job: its progress is what the
 // work tab's page is told (page-bridge.js).
 // A VOD that finds the storage nearly full has the others compressed first
 // (hook/page-only/auto-save-runner.js): that comes with its own progress, `room` is that VOD.
 let compress = null, compressAt = 0;
-const COMPRESS_SILENT_MS = 35 * 60000; // (longer than bridge.js waits for it) it stopped without a word
+/** (longer than bridge.js waits for it) it stopped without a word */
+const COMPRESS_SILENT_MS = 35 * 60000;
 if (IS_PAGE && scope.addEventListener) {
   scope.addEventListener(WORK_EVENT, ({ detail: d }) => {
     if (!d) return;
@@ -296,7 +321,7 @@ if (channel) {
           for (const s of job.segs) if (s.source === 'saved') s.source = null;
           if (job.finished) sendResult(job);
         }
-        if (IS_PAGE) { try { scope.localStorage.removeItem('vod-unmuter-follows-hash'); } catch (e) { /* ignore */ } }
+        if (IS_PAGE) { try { scope.localStorage.removeItem('vod-unmuter-follows-hash'); } catch (e) {} }
       }
       return;
     }

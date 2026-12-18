@@ -2,7 +2,7 @@
 // action, by typing a part of its name.
 import { el, vodName, when } from './dev-ui.js';
 
-// items(): [{ kind, text, run }]
+/** items(): [{ kind, text, run }] */
 export function palette(items) {
   let box = null;
   const open = () => {
@@ -34,6 +34,7 @@ export function palette(items) {
   addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') { e.preventDefault(); open(); } });
   return open;
 }
+/** The command palette's items: tabs, actions, runs, VODs. */
 export function paletteItems(app, tabs, actions, runs) {
   return [
     ...tabs.map(([k, title]) => ({ kind: 'Tab', text: title, run: () => app.go(k) })), ...actions,

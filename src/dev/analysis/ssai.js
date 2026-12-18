@@ -4,14 +4,17 @@
 // happened in words, and the events grouped by VOD.
 import { ssaiBad, ssaiCancelled } from './signals.js';
 
-// 'switched', 'clean', 'cancelled', 'fallback' (failed) or 'unbypassed'.
+/** 'switched', 'clean', 'cancelled', 'fallback' (failed) or 'unbypassed'. */
 export const outcomeOf = (x) => (ssaiCancelled(x) ? 'cancelled' : x.outcome || '?');
 
+/** A duration in ms or s, or "?". */
 const ms = (n) => (typeof n === 'number' ? (n < 1000 ? `${Math.round(n)} ms` : `${(n / 1000).toFixed(1)} s`) : '?');
+/** The median of the numbers. */
 export const median = (arr) => {
   const s = arr.filter((x) => typeof x === 'number').sort((a, b) => a - b);
   return s.length ? s[Math.floor(s.length / 2)] : null;
 };
+/** The p-th percentile of the numbers. */
 export const pctl = (arr, p) => {
   const s = arr.filter((x) => typeof x === 'number').sort((a, b) => a - b);
   return s.length ? s[Math.min(s.length - 1, Math.floor((p / 100) * s.length))] : null;
@@ -19,7 +22,7 @@ export const pctl = (arr, p) => {
 
 const STEP = { gql: 'while asking GQL for a new token', usher: 'while asking usher for the direct playlist', read: 'while reading the direct playlist' };
 
-// What happened, in one or two sentences.
+/** What happened, in one or two sentences. */
 export function explain(x) {
   const o = outcomeOf(x);
   const vod = x.vodId ? `VOD ${x.vodId}` : 'the VOD';
@@ -46,7 +49,11 @@ export function explain(x) {
   return x.text || '';
 }
 
-// The events grouped by VOD, most recent first.
+/**
+ * The events grouped by VOD, most recent first. Whether the player ended up
+ * with the VOD's direct playlist: its last word decides. (Older versions kept
+ * only how many qualities each side listed.)
+ */
 export function byVod(all) {
   const m = new Map();
   for (const x of all) {
@@ -66,11 +73,9 @@ export function byVod(all) {
     const latest = v.events.slice().sort((a, b) => b.t - a.t).find((x) => outcomeOf(x) !== 'cancelled') || null;
     const sw = v.events.filter((x) => x.outcome === 'switched');
     return Object.assign(v, {
-      // Did the player end up with the VOD's direct playlist? Its last word decides.
       state: !latest ? 'cancelled' : ssaiBad(latest) ? 'bad' : latest.outcome === 'clean' ? 'clean' : 'ok',
       ms: median(sw.map((x) => x.ms)),
       ladder: (sw.find((x) => x.directList) || {}).directList || null,
-      // (Older versions kept only how many qualities each side listed.)
       counted: (sw.find((x) => x.variants != null && x.directVariants != null) || null),
       weaverLadder: (v.events.find((x) => x.weaverList) || {}).weaverList || null,
       lost: [...new Set(sw.flatMap((x) => x.lost || []))],
@@ -79,7 +84,7 @@ export function byVod(all) {
   }).sort((a, b) => b.last - a.last);
 }
 
-// Every #EXT-X-SESSION-DATA key the weaver sent, with the values seen and how often.
+/** Every #EXT-X-SESSION-DATA key the weaver sent, with the values seen and how often. */
 export function sessionKeys(all) {
   const m = new Map();
   for (const x of all) {
@@ -95,13 +100,14 @@ export function sessionKeys(all) {
   return [...m.values()].sort((a, b) => a.key.localeCompare(b.key));
 }
 
-// How many of something, by a label: [[label, n]], most first.
+/** How many of something, by a label: [[label, n]], most first. */
 export function countBy(all, f) {
   const m = new Map();
   for (const x of all) { const k = f(x); if (k == null || k === '') continue; m.set(k, (m.get(k) || 0) + 1); }
   return [...m.entries()].sort((a, b) => b[1] - a[1]);
 }
 
-// Time to bypass, in buckets.
+/** Time to bypass, in buckets. */
 export const BUCKETS = [[0, 250, '< 250 ms'], [250, 500, '250–500 ms'], [500, 1000, '0.5–1 s'], [1000, 2000, '1–2 s'], [2000, Infinity, '≥ 2 s']];
+/** The BUCKETS name of a number. */
 export const bucketOf = (n) => (BUCKETS.find(([a, b]) => n >= a && n < b) || BUCKETS[BUCKETS.length - 1])[2];

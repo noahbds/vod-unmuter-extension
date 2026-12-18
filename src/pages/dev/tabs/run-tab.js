@@ -20,9 +20,10 @@ const KINDS = { other: 'Opening the VOD', check: 'Checking', save: 'Saving', com
 const CLS = { check: 'check', save: 'save dashed' };
 const LIMIT = 30000, WATERFALL = 150;
 
+/** - requests: read once, not at every redraw */
 export function runPage(app, key) {
   const box = el('div', { id: 'runPage' }), open = new Set();
-  const later = el('div'), odd = el('div', { id: 'unusual' }); // requests: read once, not at every redraw
+  const later = el('div'), odd = el('div', { id: 'unusual' });
   const all = () => runsOf(app.d);
   const draw = () => {
     const runs = all().filter((r) => r.isRun), i = runs.findIndex((r) => runKey(r) === String(key)), r = runs[i];
@@ -61,7 +62,10 @@ export function runPage(app, key) {
   return { el: box, refresh: draw, live: true };
 }
 
-// Its lines against those of the other runs that had sound to save too.
+/**
+ * Its lines against those of the other runs that had sound to save too. If it
+ * fails, the rest of the page stands without it.
+ */
 async function whatIsUnusual(app, r, runs, out) {
   const saved = (x) => x.phases.some((p) => p.saved > 0), others = runs.filter((x) => x.id && x !== r && x.isRun && x.phases.length && saved(x) === saved(r)).slice(-12);
   if (others.length < 4) return;
@@ -73,19 +77,22 @@ async function whatIsUnusual(app, r, runs, out) {
     fill(out, el('h2', null, 'Anything unusual?'), muted(`Against ${plural(u.of, 'other run')} that ${saved(r) ? 'saved sound too' : 'had nothing to save either'}. Numbers and names don't count.`),
       u.rare.length ? [el('h3', null, 'Only here, or almost'), table(cols((x) => `${num(x.seen)} of ${u.of}`), u.rare.slice(0, 30), { onrow: (x) => app.go('moment', String(x.l.t)) })] : '',
       u.missing.length ? [el('h3', null, 'Usually there, not here'), table(cols((x) => `${num(x.seen)} of ${u.of}`), u.missing.slice(0, 20))] : '', !u.rare.length && !u.missing.length ? el('p', null, badge('No', 'good'), ' It did what the others did.') : '');
-  } catch (e) { /* the rest of the page stands without it */ }
+  } catch (e) {}
 }
 
-// Time without the sleeps: a run that was asleep for an hour isn't an hour long.
+/** Time without the sleeps: a run that was asleep for an hour isn't an hour long. */
 const awake = (sleeps, from) => (t) => t - from - asleepMs(sleeps, from, t);
 
-// The day of a VOD's stream (a channel often has several VODs in one run).
+/** The day of a VOD's stream (a channel often has several VODs in one run). */
 const day = (p) => { const t = folderInfo(p.vod).streamedAt; return t ? new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : ''; };
 
-// Where saving's time went: a bar a VOD, longest first, cut into opening,
-// checking and saving. The short ones and those with nothing left are added
-// up in a row each, until asked for.
+/**
+ * Where saving's time went: a bar a VOD, longest first, cut into opening,
+ * checking and saving. The short ones and those with nothing left are added
+ * up in a row each, until asked for.
+ */
 const SHOWN = 12, allShown = new Set();
+/** A run's parts saved over time. */
 function savingChart(app, r, f) {
   const key = runKey(r), box = el('div'), name = (p) => p.channel || p.vodId || 'VOD';
   const row = (p) => {
@@ -115,10 +122,13 @@ function savingChart(app, r, f) {
 }
 
 const TROUBLE = { restart: 'the encoder was started again', failed: 'a part was left lossless', gaveUp: 'compressing was given up until the next run' };
-// Parts compressed since compressing began: steady, it climbs straight; a
-// flat stretch is the encoder stuck. Drawn from the time of each part, read
-// once from the log (until then, and in older logs, each VOD climbs straight).
+/**
+ * Parts compressed since compressing began: steady, it climbs straight; a
+ * flat stretch is the encoder stuck. Drawn from the time of each part, read
+ * once from the log (until then, and in older logs, each VOD climbs straight).
+ */
 const paces = new Map(), paceBoxes = new Map();
+/** A run's parts compressed over time. */
 function compressChart(app, r, f) {
   const c = f.compression, now = f.live.compress;
   if (!c || c.kind === 'none') return '';
@@ -135,17 +145,20 @@ function compressChart(app, r, f) {
   }
   return [head, box];
 }
+/**
+ * - Parts done by each moment (awake ms since `from`).
+ * - Stuck: no part done for a long while (well over the usual time between
+ *   two).
+ */
 function drawPace(app, r, f, box, { from, to, after, c }) {
   const x = awake(f.sleeps, from), end = Math.max(1, x(to)), name = (p) => `${p.channel || p.vodId} ${day(p)}`;
   const mine = new Map(after.map((p) => [p.vod, p])), got = (paces.get(runKey(r)) || []).filter((p) => mine.has(p.vod) && p.t >= from - 1000 && p.t <= to + 5000);
   const parts = after.reduce((n, p) => n + (p.after.changed || 0), 0), exact = got.length >= parts / 2;
-  // Parts done by each moment (awake ms since `from`).
   let at;
   const done = exact ? got.map((p) => ({ t: x(p.t), n: p.parts || 1, p })).sort((a, b) => a.t - b.t) : [];
   if (exact) { const sums = []; let n = 0; for (const d of done) sums.push((n += d.n)); at = (t) => { let lo = 0, hi = done.length; while (lo < hi) { const m = (lo + hi) >> 1; if (done[m].t <= t) lo = m + 1; else hi = m; } return lo ? sums[lo - 1] : 0; }; }
   else at = (t) => after.reduce((n, p) => { const a = x(p.after.start), b = x(p.after.end), k = p.after.changed || 0; return n + (t >= b ? k : t > a ? (k * (t - a)) / Math.max(1, b - a) : 0); }, 0);
   const N = 300, points = Array.from({ length: N + 1 }, (_, i) => { const t = (end * i) / N, y = at(t); return { x: t, y, tip: `${since(t)} in: ${num(y)} of ${num(parts)} parts compressed` }; });
-  // Stuck: no part done for a long while (well over the usual time between two).
   const gaps = done.slice(1).map((d, i) => d.t - done[i].t).sort((a, b) => a - b), usual = gaps.length ? gaps[Math.floor(gaps.length / 2)] : 0, stalls = [];
   for (let i = 1; i < done.length; i++) { const gap = done[i].t - done[i - 1].t; if (gap >= Math.max(20000, 50 * usual)) stalls.push({ from: done[i - 1].t, to: done[i].t, p: done[i].p }); }
   const lastDone = exact && done.length ? done[done.length - 1].t : x(Math.max(...after.map((p) => p.after.end)));
@@ -166,6 +179,7 @@ function drawPace(app, r, f, box, { from, to, after, c }) {
     exact ? null : muted(paces.get(runKey(r)) === null ? 'Reading the time of each part…' : 'This log doesn\'t say when each part was done: each VOD climbs straight from its start to its end.'));
 }
 
+/** A run's VODs and what happened to each. */
 function vodTable(app, r) {
   const info = new Map((r.vods || []).map((v) => [String(v.vodId), v]));
   const took = (p, k) => (lengthsOf(p)[k] ? span(lengthsOf(p)[k]) : ''), opening = (p) => { const x = lengthsOf(p); return Math.max(0, x.ms - x.check - x.save - x.compress); };
@@ -178,18 +192,20 @@ function vodTable(app, r) {
   ], r.phases, { onrow: (p) => app.openVod(p.vod) });
 }
 
-// ---- its requests
+/**
+ * Its requests, on a clock that stops while the computer sleeps: sent each
+ * second, in steps of a few seconds when the run is long. Percentiles are
+ * rounded up to their bucket.
+ */
 async function requests(app, r, out, open) {
   fill(out, el('h2', null, 'Requests'), muted('Reading them…'));
   let got;
   try { got = await app.d.query({ run: r.id, stages: ['request', 'save'], limit: LIMIT }); } catch (e) { got = { lines: [], error: e.message }; }
-  // (On a clock that stops while the computer sleeps.)
   const sleeps = sleepsOf(app.d), x = awake(sleeps, 0);
   const list = requestBars(got.lines).map((b) => Object.assign(b, { wait: b.wait - asleepMs(sleeps, b.start - b.wait, b.start), start: x(b.start), head: x(b.head), end: x(b.end) }));
   if (!list.length) { fill(out, el('h2', null, 'Requests'), muted(got.error || 'None in the log any more.')); return; }
   const from = Math.min(...list.map((b) => b.start)), to = Math.max(...list.map((b) => b.end));
   const kinds = [...new Set(list.map((b) => b.kind))].sort((a, b) => (a in CLS ? 0 : 1) - (b in CLS ? 0 : 1) || (a < b ? -1 : 1));
-  // Requests sent each second, in steps of a few seconds when the run is long.
   const total = Math.max(1, to - from), bin = [1, 2, 5, 10, 15, 30, 60, 120, 300].map((s) => s * 1000).find((s) => total / s <= 60) || 600000, nb = Math.ceil(total / bin);
   const count = (want) => { const c = new Array(nb).fill(0); for (const b of list) if (want(b.kind)) c[Math.min(nb - 1, Math.floor((b.start - from) / bin))]++; return c.map((v) => v / (bin / 1000)); };
   const others = kinds.filter((k) => !CLS[k]), lines = kinds.filter((k) => CLS[k]).map((k) => [CLS[k], KINDS[k], count((x) => x === k)]);
@@ -201,7 +217,7 @@ async function requests(app, r, out, open) {
   const rows = kinds.map((k) => {
     const mine = list.filter((b) => b.kind === k), hist = {}, statuses = {};
     for (const b of mine) { const x = bucketOf(b.head - b.start); hist[x] = (hist[x] || 0) + 1; statuses[b.status] = (statuses[b.status] || 0) + 1; }
-    const worst = Math.max(...mine.map((b) => b.head - b.start)); // (percentiles are rounded up to their bucket)
+    const worst = Math.max(...mine.map((b) => b.head - b.start));
     return { k, n: mine.length, bytes: mine.reduce((n, b) => n + b.bytes, 0), median: Math.min(worst, percentile(hist, 0.5)), slow: Math.min(worst, percentile(hist, 0.95)), worst, wait: Math.max(...mine.map((b) => b.wait)), statuses };
   });
   fill(out, 
@@ -211,9 +227,10 @@ async function requests(app, r, out, open) {
     steps.n ? [el('h2', null, `Where the time of a saved part went`), partBars(steps)] : '',
     fold(open, 'waterfall', `Each request, one by one`, waterfall(app, list)));
 }
+/** How long each step of a part took, on average. */
 export const partBars = (s) => el('div', null, bars(s.steps.map((x) => ({ label: x.label, value: x.sum / s.n, text: x.median === undefined ? `${span(x.mean)} on average` : `${span(x.sum / s.n)} on average, 5% over ${span(x.slow)}` }))), muted(`From ${plural(s.n, 'saved part')}. Several are saved at once, so these add up to more than the run's time.`));
 
-// The requests as bars: waiting for the answer, then the download.
+/** The requests as bars: waiting for the answer, then the download. */
 function waterfall(app, list) {
   const box = el('div'), slow = el('input', { type: 'checkbox' });
   let shown = WATERFALL;

@@ -3,10 +3,13 @@
 import { el, hms } from './dev-ui.js';
 
 const STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 14400, 21600, 43200, 86400, 172800].map((s) => s * 1000);
+/** The step between ticks, for at most `most` ticks. */
 const stepFor = (total, most) => STEPS.find((s) => total / s <= most) || total;
 
-// A time since the start, said with its unit (an axis of "1:30" reads as
-// hours as easily as minutes): 0, 30 s, 1 min, 1 min 30 s, 2 h 15 min.
+/**
+ * A time since the start, said with its unit (an axis of "1:30" reads as
+ * hours as easily as minutes): 0, 30 s, 1 min, 1 min 30 s, 2 h 15 min.
+ */
 export function since(ms) {
   const s = Math.round(ms / 1000);
   if (!s) return '0';
@@ -15,21 +18,24 @@ export function since(ms) {
   if (h) return m ? `${h} h ${m} min` : `${h} h`;
   return r ? `${m} min ${r} s` : `${m} min`;
 }
-// Round times since 0 for an axis up to `total`: [[t, text]].
+/** Round times since 0 for an axis up to `total`: [[t, text]]. */
 export function sinceTicks(total, most = 8) {
   const out = [];
   for (let t = 0, step = stepFor(Math.max(1, total), most); t <= total; t += step) out.push([t, since(t)]);
   return out;
 }
 
-// Rows of bars over one time axis. rows: [{ label, bars: [{ cls, from, to,
-// tip, onclick, text }] }]. `clock`: the axis says the time of day, else the
-// time since `from` (`place`: the axis is a place in the VOD, `from` included).
+/**
+ * Rows of bars over one time axis. rows: [{ label, bars: [{ cls, from, to,
+ * tip, onclick, text }] }]. `clock`: the axis says the time of day (round
+ * times of day here, not in UTC), else the time since `from` (`place`: the
+ * axis is a place in the VOD, `from` included).
+ */
 export function lanes(rows, { from, to, clock = false, place = false, marks = [] }) {
   const total = Math.max(1, to - from), x = (t) => (100 * (t - from)) / total;
   const ticks = [], step = stepFor(total, 8);
   if (clock) {
-    const off = new Date(from).getTimezoneOffset() * 6e4; // (round times of day here, not in UTC)
+    const off = new Date(from).getTimezoneOffset() * 6e4;
     for (let t = Math.ceil((from - off) / step) * step + off; t < to; t += step) ticks.push([x(t), step >= 864e5 || new Date(t).getHours() + new Date(t).getMinutes() + new Date(t).getSeconds() === 0 ? new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: step < 6e4 ? '2-digit' : undefined, hour12: false })]);
   } else if (place) for (let t = Math.ceil(from / step) * step; t < to; t += step) ticks.push([x(t), hms(t)]);
   else for (let t = 0; t <= total; t += step) ticks.push([(100 * t) / total, since(t)]);
@@ -42,10 +48,12 @@ export function lanes(rows, { from, to, clock = false, place = false, marks = []
   el('div'), el('div', { class: 'lane-ticks' }, ticks.filter(([p]) => p < 97).map(([p, t]) => el('span', { style: `left:${p}%` }, t))));
 }
 
-// Bars from zero, one a row, each cut into its parts on one time scale (a
-// VOD's time: opening, checking, saving). rows: [{ label, sub (muted, after
-// the label), parts: [{ cls, ms, tip }], value (at the right), onclick, cls
-// ('group': rows that add up several) }]. The axis says the time since 0.
+/**
+ * Bars from zero, one a row, each cut into its parts on one time scale (a
+ * VOD's time: opening, checking, saving). rows: [{ label, sub (muted, after
+ * the label), parts: [{ cls, ms, tip }], value (at the right), onclick, cls
+ * ('group': rows that add up several) }]. The axis says the time since 0.
+ */
 export function ranked(rows, { most, label }) {
   const total = Math.max(1, most), at = (t) => (100 * t) / total, ticks = sinceTicks(total, 6);
   return el('div', { class: 'ranked', role: 'group', 'aria-label': label }, rows.map((r) => [
@@ -57,9 +65,11 @@ export function ranked(rows, { most, label }) {
   el('div'), el('div', { class: 'lane-ticks' }, ticks.filter(([t]) => at(t) < 95).map(([t, v]) => el('span', { class: t ? 'mid' : null, style: `left:${at(t)}%` }, v))), el('div'));
 }
 
-// One measure over days or versions: columns from zero, the last one named.
-// points: [{ label, value (null: none), note }]
-// `named`: the last one's value next to the title.
+/**
+ * One measure over days or versions: columns from zero, the last one named.
+ * points: [{ label, value (null: none), note }]
+ * `named`: the last one's value next to the title.
+ */
 export function columns(title, points, fmt, named = true) {
   const width = `max-width:${Math.max(110, points.length * 26)}px`;
   const most = Math.max(...points.map((p) => p.value || 0), 1e-9);
@@ -69,9 +79,12 @@ export function columns(title, points, fmt, named = true) {
     el('div', { class: 'cols-ends', style: width }, el('span', null, points.length ? points[0].label : ''), points.length > 1 ? el('span', null, points[points.length - 1].label) : null));
 }
 
-// Dots on a scale of times since something, from a minute to weeks: each
-// step ten times or so the one before. rows: [{ label, dots: [{ cls, ms, tip }] }]
+/**
+ * Dots on a scale of times since something, from a minute to weeks: each
+ * step ten times or so the one before. rows: [{ label, dots: [{ cls, ms, tip }] }]
+ */
 const LOG = [[6e4, '1 min'], [6e5, '10 min'], [36e5, '1 h'], [6 * 36e5, '6 h'], [864e5, '1 day'], [7 * 864e5, '7 days']];
+/** Each row's times as dots, on a log scale from 30 s to 9 days. */
 export function sinceDots(rows) {
   const lo = Math.log(3e4), hi = Math.log(9 * 864e5), x = (ms) => (100 * (Math.log(Math.min(9 * 864e5, Math.max(3e4, ms))) - lo)) / (hi - lo);
   return el('div', { class: 'lanes dots' }, rows.map((r) => {

@@ -12,10 +12,15 @@ import { perDay } from '../../../dev/analysis/lifespan.js';
 import { wasteOf } from '../../../dev/analysis/waste.js';
 import { browserOf } from '../../../dev/analysis/report.js';
 
+/** Text escaped for HTML. */
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+/** A count, and a size in MB or GB. */
 const n = (x) => Number(x || 0).toLocaleString('en'), mb = (b) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${((b || 0) / 1e6).toFixed(1)} MB`);
+/** A time as "2026-12-14 18:00", or ''. */
 const at = (t) => (t ? new Date(t).toISOString().replace('T', ' ').slice(0, 16) : '');
+/** Rows as an HTML table: `cols` is [[title, value of a row, numeric]]. */
 const table = (cols, rows) => `<div class="scroll"><table><thead><tr>${cols.map(([t, , c]) => `<th${c ? ' class="num"' : ''}>${esc(t)}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${cols.map(([, f, c]) => `<td${c ? ' class="num"' : ''}>${esc(f(r))}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+/** [label, value] rows as HTML bars. */
 const bars = (rows) => { const most = Math.max(1, ...rows.map((r) => r[1])); return `<div class="bars">${rows.map(([label, v, text]) => `<span>${esc(label)}</span><span class="track"><i style="width:${((100 * v) / most).toFixed(1)}%"></i></span><span class="num">${esc(text)}</span>`).join('')}</div>`; };
 
 const CSS = `:root{color-scheme:light dark;--bg:light-dark(#fff,#18181b);--fg:light-dark(#18181b,#efeff1);--muted:light-dark(#63636e,#adadb8);--line:light-dark(#e2e2e6,#34343a);--field:light-dark(#f4f4f5,#26262c);--s1:light-dark(#257de0,#338ced);--s2:light-dark(#f47230,#e76624);--other:light-dark(#b9b9c2,#5d5d68);--bad:light-dark(#b91c1c,#ff8f8f);--warn:light-dark(#92400e,#fbbf24)}
@@ -26,7 +31,7 @@ const CSS = `:root{color-scheme:light dark;--bg:light-dark(#fff,#18181b);--fg:li
 .bars{display:grid;grid-template-columns:minmax(6em,max-content) 1fr max-content;gap:5px 12px;align-items:center}.track{height:12px}.track i{display:block;height:100%;background:var(--s1);border-radius:0 3px 3px 0}
 .days{display:flex;align-items:flex-end;gap:2px;height:120px;border-bottom:1px solid var(--line);max-width:700px}.days span{flex:1;max-width:30px;height:100%;display:flex;flex-direction:column;justify-content:flex-end;gap:2px}.days i{display:block}.c1{background:var(--s1)}.c2{background:var(--s2)}.c3{background:var(--other)}.key i{display:inline-block;width:10px;height:10px;margin:0 5px 0 14px;border-radius:2px}`;
 
-// d: the log (dev-parts.js fields), with `note`.
+/** d: the log (dev-parts.js fields), with `note`. */
 export function reportPage(d) {
   const t = totals(d), vods = vodList(d), list = groupProblems(findings(d), d), records = archiveOf(d, vods), causes = lossCauses(records, offTime(d)), days = perDay(records, d.now - 30 * 864e5), waste = wasteOf(d.stats), most = Math.max(1, ...days.map((x) => x.saved + x.lost + x.gone));
   const mutedVods = vods.filter((v) => v.muted || v.savedParts).sort((a, b) => (b.endedAt || b.last || 0) - (a.endedAt || a.last || 0)), card = (label, value, sub) => `<div><span>${esc(label)}</span><b>${esc(value)}</b><small>${esc(sub)}</small></div>`;

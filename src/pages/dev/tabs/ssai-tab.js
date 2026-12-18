@@ -5,8 +5,11 @@ import { ssaiBad } from '../../../dev/analysis/signals.js';
 import { BUCKETS, bucketOf, byVod, countBy, explain, median, outcomeOf, pctl, sessionKeys } from '../../../dev/analysis/ssai.js';
 import { badge, bars, card, copy, el, fold, link, muted, num, plural, span, table, when, longList } from '../kit/dev-ui.js';
 
+/** a / b as a percentage, or "—". */
 const pct = (a, b) => (b ? `${Math.round((100 * a) / b)}%` : '—');
+/** A bitrate in kb/s or Mb/s. */
 const kbpsLabel = (kbps) => (kbps ? (kbps >= 1000 ? `${(kbps / 1000).toFixed(1)} Mb/s` : `${kbps} kb/s`) : '?');
+/** A duration, or "—". */
 const msOr = (n) => (typeof n === 'number' ? span(n) : '—');
 
 const OUTCOME = {
@@ -18,14 +21,16 @@ const OUTCOME = {
 };
 const KIND = { gql: 'GQL token', master: 'Master', media: 'Media' };
 const STATE = { ok: ['Bypassed', 'good'], clean: ['No SSAI', ''], bad: ['SSAI kept', 'bad'], cancelled: ['Called off', ''] };
+/** A badge for how an SSAI bypass ended. */
 const outBadge = (x) => { const [t, tone, tip] = OUTCOME[outcomeOf(x)] || [x.outcome, '']; const b = badge(t, tone); if (tip) b.dataset.tip = tip; return b; };
 
+/** A codec string's name. */
 function codecName(c) {
   if (!c) return '';
   return c.split(',').map((p) => (/^(hev1|hvc1)/.test(p) ? 'HEVC' : /^av01/.test(p) ? 'AV1' : /^avc1/.test(p) ? 'H.264' : /^mp4a/.test(p) ? 'AAC' : p)).join(' + ');
 }
 
-// One row per event in the list.
+/** One row per event in the list. */
 function rowSummary(x) {
   if (x.kind === 'master') {
     const lad = x.variants != null ? `${x.variants}→${x.directVariants ?? '?'} q` : null;
@@ -40,7 +45,7 @@ function rowSummary(x) {
   return '';
 }
 
-// Where the time went: GQL token, usher, reading the answer.
+/** Where the time went: GQL token, usher, reading the answer. */
 function waterfall(x) {
   const parts = [['gql', 'GQL token', x.gqlMs], ['usher', 'usher', x.usherMs], ['read', 'read', x.readMs]].filter(([, , v]) => typeof v === 'number' && v >= 0);
   const total = x.ms || parts.reduce((a, [, , v]) => a + v, 0);
@@ -51,7 +56,7 @@ function waterfall(x) {
     el('div', { class: 'legend' }, parts.map(([k, label, v]) => el('span', null, el('i', { class: `sw wf-${k}` }), `${label} ${span(v)}`))));
 }
 
-// The weaver's qualities next to the direct playlist's.
+/** The weaver's qualities next to the direct playlist's. */
 function ladderTable(x) {
   const w = x.weaverList || [], d = x.directList || [];
   if (!w.length && !d.length) return null;
@@ -75,6 +80,7 @@ function ladderTable(x) {
     w[0] || d[0] ? el('div', { class: 'muted small' }, 'Served from: ', [w[0] && `weaver ${w[0].host || '?'}${w[0].path ? ' ' + w[0].path : ''}`, d[0] && `direct ${d[0].host || '?'}${d[0].path ? ' ' + d[0].path : ''}`].filter(Boolean).join(' → ')) : null);
 }
 
+/** A master playlist's session data, as a table. */
 function sessionTable(x) {
   const keys = [...new Set([...Object.keys(x.session || {}), ...Object.keys(x.directSession || {})])].sort();
   if (!keys.length) return null;
@@ -87,6 +93,7 @@ function sessionTable(x) {
     ], keys));
 }
 
+/** What a playback token said, as a table. */
 function tokenTable(x) {
   const a = x.reqToken || (x.usher && x.usher.token), b = x.newToken;
   if (!a && !b) return null;
@@ -110,6 +117,7 @@ function tokenTable(x) {
     ], rows));
 }
 
+/** The usher request's options, as a table. */
 function usherTable(x) {
   const u = x.usher;
   if (!u || !u.params) return null;
@@ -119,6 +127,7 @@ function usherTable(x) {
     keys.length ? el('div', { class: 'ssai-params' }, keys.map((k) => el('span', null, el('code', null, k), '=', el('span', { class: 'mono' }, u.params[k])))) : muted('No query parameters.'));
 }
 
+/** A media playlist's shape, as a table. */
 function mediaTable(x) {
   if (!x.media && x.kind !== 'media') return null;
   const m = x.media || {};
@@ -133,6 +142,7 @@ function mediaTable(x) {
     ].filter(([, v]) => v != null && v !== '').map(([k, v]) => el('div', { class: 'ssai-cell' }, el('div', { class: 'muted' }, k), el('div', { class: 'mono' }, String(v))))));
 }
 
+/** An SSAI bypass's details. */
 function details(app, x, open) {
   const fields = [
     ['Where', `${x.where || '?'}${x.tab ? ' · tab ' + x.tab : ''}`],
@@ -162,15 +172,17 @@ function details(app, x, open) {
 }
 
 const FILTERS = [['all', 'All'], ['problems', 'Problems'], ['switched', 'Bypassed'], ['cancelled', 'Called off'], ['clean', 'No SSAI']];
+/** Whether an SSAI line passes the filter `f`. */
 const keep = (f, x) => f === 'all' || (f === 'problems' ? ssaiBad(x) : outcomeOf(x) === f);
 
+/** An SSAI line's key. */
 const keyOf = (x) => `${x.t}|${x.kind}|${x.outcome}|${x.vodId}|${x.tab}`;
 
+/** - Made once: redrawing the tab keeps the event shown and where the list is. */
 export function ssaiTab(app) {
   const box = el('div');
   const open = new Set();
   let filter = 'all', vodFilter = null, drawn = null, drawnFor = null;
-  // Made once: redrawing the tab keeps the event shown and where the list is.
   const listView = longList({
     label: 'SSAI events',
     row: (x) => {
@@ -186,10 +198,15 @@ export function ssaiTab(app) {
     detail: (x) => details(app, x, open),
   });
   const head = el('div'), empty = muted('No event matches.'), tail = el('div');
+  /**
+   * Draws the tab. The live view redraws on every new line: nothing to do
+   * unless an SSAI event came, or the filters changed. In order: the verdict;
+   * per VOD; where the time goes, and where Twitch served it from; what Twitch
+   * sends, over every event (spots a change in its setup); the events. The list
+   * is put in place once: moving it out and back would lose its scroll.
+   */
   const draw = () => {
     const all = app.d.stats.flatMap((s) => s.ssai || []).slice().sort((a, b) => b.t - a.t);
-    // The live view redraws on every new line: nothing to do unless an SSAI
-    // event came, or the filters changed.
     const now = `${app.d.stats.length}|${all.length}|${all.length ? keyOf(all[0]) : ''}|${filter}|${vodFilter}`;
     if (now === drawn && app.d === drawnFor) return;
     drawn = now; drawnFor = app.d;
@@ -213,7 +230,6 @@ export function ssaiTab(app) {
     const gqlN = switched.filter((x) => x.kind === 'gql').length, masterN = switched.filter((x) => x.kind === 'master').length;
     const total = switched.map((x) => x.ms);
 
-    // The verdict, first.
     const banner = badVods.length
       ? el('div', { class: 'ssai-banner bad' }, el('b', null, `${plural(badVods.length, 'VOD')} kept Twitch's SSAI playlist`), ': muted parts there were not unmuted. ',
           badVods.slice(0, 4).map((v, i) => [i ? ', ' : '', link(`${v.channel || ''} ${v.vodId || ''}`.trim(), () => { vodFilter = v.vodId; filter = 'all'; draw(); })]))
@@ -230,7 +246,6 @@ export function ssaiTab(app) {
         lost.length ? `lost: ${lost.join(', ')}` : fewer.length ? `e.g. ${fewer[0].variants} → ${fewer[0].directVariants} (${fewer[0].channel || fewer[0].vodId})` : `via ${masterN ? 'master fallback' : ''}${masterN && gqlN ? ' + ' : ''}${gqlN ? 'GQL token swap' : ''}`,
         lost.length || fewer.length ? 'warn' : 'good'));
 
-    // Per VOD.
     const vodTable = table([
       ['', (v) => badge(...STATE[v.state])],
       ['Channel', (v) => v.channel || '—'],
@@ -246,7 +261,6 @@ export function ssaiTab(app) {
       ['Bypass', (v) => msOr(v.ms), 'num'],
     ], vods.slice(0, 40), { onrow: (v) => { vodFilter = vodFilter === v.vodId ? null : v.vodId; draw(); } });
 
-    // Where the time goes, and where Twitch served it from.
     const bucketRows = BUCKETS.map(([, , label]) => ({ label, value: total.filter((n) => typeof n === 'number' && bucketOf(n) === label).length })).map((r) => Object.assign(r, { text: num(r.value) }));
     const cols = el('div', { class: 'cols' },
       el('section', null, el('h3', null, 'Time to bypass'), bucketRows.some((r) => r.value) ? bars(bucketRows) : muted('No bypass yet.')),
@@ -254,7 +268,6 @@ export function ssaiTab(app) {
       el('section', null, el('h3', null, 'Direct CDN hosts'), (() => { const r = countBy(switched, (x) => x.directHost); return r.length ? bars(r.map(([label, value]) => ({ label, value, text: num(value) }))) : muted('None yet.'); })()),
       el('section', null, el('h3', null, 'Events by path and outcome'), bars(countBy(all, (x) => `${KIND[x.kind] || x.kind} · ${(OUTCOME[outcomeOf(x)] || [x.outcome])[0]}`).map(([label, value]) => ({ label, value, text: num(value) })))));
 
-    // What Twitch sends, over every event: spots a change in its setup.
     const keys = sessionKeys(all);
     const tokens = all.map((x) => x.reqToken || (x.usher && x.usher.token)).filter(Boolean);
     const vals = (m) => [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([v, n]) => `${v}${m.size > 1 ? ` ×${n}` : ''}`).join(', ') || '—';
@@ -273,7 +286,6 @@ export function ssaiTab(app) {
         return ladders.length ? el('section', null, el('h3', null, 'Quality ladders (weaver → direct)'), table([['Ladder', ([l]) => el('span', { class: 'mono' }, l)], ['Times', ([, n]) => num(n), 'num']], ladders)) : null;
       })());
 
-    // The events.
     const list = all.filter((x) => keep(filter, x) && (!vodFilter || x.vodId === vodFilter));
     listView.keep(list, keyOf);
     const chips = el('div', { class: 'chips' },
@@ -298,7 +310,6 @@ export function ssaiTab(app) {
     listView.el.hidden = !list.length;
     empty.hidden = !!list.length;
     tail.replaceChildren(cols, fold(open, 'ssai-twitch', 'What Twitch sent (session data, tokens, quality ladders)', twitch));
-    // (Put in place once: moving the list out and back would lose its scroll.)
     if (box.firstChild !== head) box.replaceChildren(head, listView.el, empty, tail);
   };
   draw();

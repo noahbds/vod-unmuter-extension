@@ -4,15 +4,19 @@ import { splitAdts } from '../../../media/adts-muxer.js';
 import { decodeFrames, encoderDelay, encoderName, reencode } from '../../../store-worker/aac/aac-encode.js';
 import * as devDb from './dev-db.js';
 
-// ---- benchmark
+// Benchmark.
 // The same 60 parts of made-up sound, compressed one at a time then two at
 // once. No saved sound is read or written.
 const BENCH_PARTS = 60, BENCH_SECONDS = 10;
+/**
+ * Times the encoder (measuring its delay starts it too) and storage: 40
+ * records the size of a lossless part, written then read.
+ */
 export async function devBenchmark(kbps = 96, parts = BENCH_PARTS, onProgress) {
   const info = { sampleRate: 48000, channels: 2 };
   const encoder = await encoderName(kbps);
   const out = { kbps, parts, secondsPerPart: BENCH_SECONDS, encoder, cores: (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || null, runs: [] };
-  const delay = encoder === 'none' ? null : await encoderDelay(info, kbps); // (starts the encoder too)
+  const delay = encoder === 'none' ? null : await encoderDelay(info, kbps);
   if (delay === null) return Object.assign(out, { error: 'this browser has no AAC encoder here' });
   const n = 1024 * Math.round((BENCH_SECONDS * info.sampleRate) / 1024);
   let seed = 7;
@@ -41,7 +45,6 @@ export async function devBenchmark(kbps = 96, parts = BENCH_PARTS, onProgress) {
     out.runs.push({ encoders: lanes, ms: Math.round(ms), msPerPart: Math.round((ms / parts) * 10) / 10, decodeMsPerPart: Math.round((decodeMs / parts) * 10) / 10 });
   }
   out.speedup = Math.round((out.runs[0].ms / out.runs[1].ms) * 100) / 100;
-  // Storage: 40 records the size of a lossless part, written then read.
   const ids = Array.from({ length: 40 }, (_, i) => `#bench-${i}`);
   let t = performance.now();
   for (const id of ids) await devDb.devToolPut({ id, at: 0, data: new Uint8Array(2e5) });

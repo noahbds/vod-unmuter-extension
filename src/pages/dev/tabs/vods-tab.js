@@ -17,9 +17,11 @@ import { bufferChart, jobInspector, leftOverTime, playlists } from './vod-more-t
 
 const KIND = { saved: 'good', partly: 'warn', removed: '', notsaved: 'warn', failed: 'bad', gone: 'gone', unmuted: '', live: '', unchecked: 'warn', unknown: '' };
 
-// ---- what auto-save leaves alone
+// What auto-save leaves alone.
 const opened = new Set();
+/** How much of a VOD was played. */
 const share = (x) => (x.length ? `${Math.floor(Math.min(100, (100 * x.played) / x.length))}% of ${clock(x.length)}` : x.played ? `${clock(x.played)} of a length not known yet` : '');
+/** A button that lets auto-save take a VOD again. */
 const allowAgain = (app, x, then) => el('button', { type: 'button', class: 'allow', title: 'Forgets that you deleted it, and what you watched of it', onclick: async (e) => {
   e.stopPropagation();
   const b = e.currentTarget;
@@ -31,6 +33,7 @@ const allowAgain = (app, x, then) => el('button', { type: 'button', class: 'allo
   b.title = (r && r.error) || '';
   return undefined;
 } }, 'Allow again');
+/** The VODs auto-save left alone. */
 function leftAloneList(app) {
   const rows = leftAlone(app.d, app.vods), left = rows.filter((x) => x.reason).length;
   if (!rows.length) return null;
@@ -40,8 +43,9 @@ function leftAloneList(app) {
       rows, { onrow: (x) => app.openVod(x.key), can: (x) => !!x.key })));
 }
 
-// ---- the list
+// The list.
 let state = { words: '', result: '' };
+/** The VODs tab. */
 export function vodsTab(app, result, words) {
   if (result !== undefined && result !== null) state = { words: '', result };
   if (words) state = { words, result: '' };
@@ -68,8 +72,13 @@ export function vodsTab(app, result, words) {
   return { el: el('div', null, el('div', { class: 'filters' }, q, chips, el('span', { class: 'grow' }), count), leftAloneList(app), out), refresh: draw };
 }
 
-// ---- one VOD
+// One VOD.
 const STATE_MARK = { saved: '', compressed: '', removed: '–', restorable: '!', failed: '×', gone: '', skipped: '' };
+/**
+ * A VOD's page. Its stored parts are read when it has some (otherwise the
+ * traces alone). The buffer's lines know the VOD by its Twitch id: it may
+ * have nothing muted.
+ */
 export function vodPage(app, key) {
   const { d } = app;
   const v = app.vodByKey.get(key) || vodList(d).find((x) => x.key === key);
@@ -168,12 +177,11 @@ export function vodPage(app, key) {
     traces = r.lines;
     let stored = (d.parts && d.parts[key]) || [];
     let known = !!d.page && (v.savedParts === 0 || stored.length > 0);
-    if (d.live && v.savedParts) try { stored = (await devAsk({ act: 'parts', vod: key })).parts; known = true; } catch (e) { /* the traces alone */ }
+    if (d.live && v.savedParts) try { stored = (await devAsk({ act: 'parts', vod: key })).parts; known = true; } catch (e) {}
     parts = partMap(traces.slice().sort((a, b) => a.t - b.t), stored, v.result === 'saved', known);
     drawMap();
     drawTime();
     drawPlayback(played, traces, (l) => list.set(l));
-    // (The buffer's lines know the VOD by its Twitch id: it may have nothing muted.)
     const buffer = v.vodId ? (await d.query({ stages: ['buffer'], words: v.vodId, limit: 2000 })).lines.filter((l) => l.data && String(l.data.vodId) === String(v.vodId)) : [];
     more.replaceChildren(...[errorsAround(app, traces.concat(buffer)), bufferChart(app, buffer, traces), playlists(app, traces)].filter(Boolean));
     closer.replaceChildren(...[strip(app, v, parts, traces), downloads(app, v, traces), drift(traces), loudness(app, v, parts)].filter(Boolean));
@@ -183,9 +191,10 @@ export function vodPage(app, key) {
   return { el: box, say: (t) => { says.textContent = t; } };
 }
 
-// ---- playback: one sitting at a time
+// Playback: one sitting at a time.
 const GIVEN_CLS = { untouched: 'other', original: 'check', other: 'save', saved: 'compress', muted: 'sleep' };
 const ROWS = 400;
+/** A playback event in words. */
 const eventText = (e) => ({
   quality: () => `Quality: ${qualityName(e.from)} to ${qualityName(e.to)}`,
   jump: () => `${Math.abs(e.to - e.from) < NUDGE_SEC ? 'The player moved itself' : 'Jumped'} from ${clock(e.from)} to ${clock(e.to)}`,
@@ -193,6 +202,7 @@ const eventText = (e) => ({
   wait: () => (e.over === false ? 'Stood still, and never went on' : 'Stood still, waiting for data'),
   pause: () => 'Paused', speed: () => `Speed ${e.rate}`, end: () => 'Played to the end', error: () => `Error: ${e.message}`,
 }[e.kind] || (() => e.kind))();
+/** Draws a VOD's playback: its events over time. */
 function drawPlayback(box, traces, show) {
   const all = sittings(traces);
   if (!all.length) { box.replaceChildren(muted('Not played since this was recorded.')); return; }
@@ -223,8 +233,9 @@ function drawPlayback(box, traces, show) {
   draw(all[0]);
 }
 
-// ---- sound
+// Sound.
 let playing = null;
+/** A part's sound wave (with its join marked). */
 function wave(peaks, seconds, joinAt) {
   const W = 600, H = 60, top = Math.max(0.02, ...peaks);
   const path = peaks.map((p, i) => `M${((i + 0.5) * W) / peaks.length} ${H / 2 - (p / top) * 28}V${H / 2 + (p / top) * 28 + 0.5}`).join('');
@@ -240,6 +251,7 @@ function wave(peaks, seconds, joinAt) {
   if (joinAt != null) add(`M${(joinAt / seconds) * W} 0V${H}`, 'join');
   return svg;
 }
+/** A part's decoded sound (`r.pcm`), with a button to play it, in `out`. */
 export function playable(out, r) {
   const raw = atob(r.pcm), n = raw.length / 2 / r.channels;
   const ctx = playing || (playing = new AudioContext());
@@ -258,6 +270,7 @@ export function playable(out, r) {
   out.replaceChildren(wave(r.peaks, r.seconds, r.joinAt), el('div', { class: 'row-actions' }, b, el('span', { class: 'muted' }, [`${r.seconds.toFixed(2)} s`, `${r.rate / 1000} kHz`, r.loudness < 1e-4 ? 'silent' : '', r.joinAt != null ? `the line is the join, at ${r.joinAt.toFixed(2)} s${r.hole ? ': there is a short silence there' : ''}` : ''].filter(Boolean).join(' · '))));
   play();
 }
+/** A saved part's sound next to Twitch's: same or different, and both waves. */
 function compared(out, r) {
   if (out.stop) out.stop();
   const same = r.correlation > 0.95 && Math.abs(r.levelDb) < 1;

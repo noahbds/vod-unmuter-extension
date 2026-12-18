@@ -1,20 +1,25 @@
 // What an export is made of, read from the live log (dev-data.js) or taken
 // from an opened one. Whatever can't be read is named in `missing`, and the
 // rest is exported. Used by the Dev page and the background.
-//
-// what: { from, to (ms), vods (folders), runs, title } cuts it; note; safe
-// (made-up names); sounds ({ name: bytes }); notes; known.
 import { exportFiles } from './export.js';
 import { anonymize } from '../../../dev/analysis/anonymize.js';
 import { sliceOf } from '../../../dev/analysis/slice.js';
 
+// what: { from, to (ms), vods (folders), runs, title } cuts it; note; safe
+// (made-up names); sounds ({ name: bytes }); notes; known.
+
 const PAGE = 10000;
-const MOST = 200000; // as many as the persistent log keeps (dev/collect/store-worker/dev-db.js)
+/** As many as the persistent log keeps (dev/collect/store-worker/dev-db.js) */
+const MOST = 200000;
+/** Does nothing (no progress to show). */
 const yes = () => {};
 
-// Every trace, a page at a time (newest first), so no message carries all of
-// them. `readPage(beforeId, limit)` gives an array. A page that fails is asked
-// for once more; then the older ones are missing.
+/**
+ * Every trace, a page at a time (newest first, each page read before the
+ * oldest of the previous), so no message carries all of them.
+ * `readPage(beforeId, limit)` gives an array. A page that fails is asked for
+ * once more; then the older ones are missing.
+ */
 export async function allTraces(readPage, progress = yes, missing = []) {
   const pages = [];
   for (let beforeId = 0, n = 0; n < MOST;) {
@@ -25,12 +30,12 @@ export async function allTraces(readPage, progress = yes, missing = []) {
     n += lines.length;
     progress(n);
     if (lines.length < PAGE || !lines[0].id) break;
-    beforeId = lines[0].id; // oldest of this page
+    beforeId = lines[0].id;
   }
   return pages.flat();
 }
 
-// read: { page(beforeId, limit), answers(ids), parts(vod), state() }
+/** read: { page(beforeId, limit), answers(ids), parts(vod), state() } */
 export async function gather(d, read, say = yes) {
   const missing = [], out = { missing, answers: {}, parts: {}, traces: [], liveState: null };
   if (!d.page) missing.push({ what: 'The Twitch page\'s part (log, traces, saved VODs)', why: d.error || 'no Twitch tab' });
@@ -54,7 +59,7 @@ export async function gather(d, read, say = yes) {
 }
 
 const FIELDS = ['now', 'version', 'userAgent', 'runs', 'muteWatch', 'selections', 'autoState', 'settings', 'tools', 'life', 'history', 'watched', 'archive', 'space', 'awake', 'snapshots', 'lastExport'];
-// The export's files. `got`: gather()'s, or null for an opened export.
+/** The export's files. `got`: gather()'s, or null for an opened export. */
 export function filesOfExport(d, got, what = {}) {
   let x;
   if (got) x = Object.assign(Object.fromEntries(FIELDS.map((k) => [k, d[k]])), { bg: d.bg.concat(d.answers || []).sort((a, b) => a.t - b.t), answers: got.answers, liveState: got.liveState, parts: got.parts, page: d.page ? { lines: d.lines, vods: d.vods, requests: d.requests, stats: d.stored } : null, pageError: d.error, traces: got.traces, missing: got.missing });

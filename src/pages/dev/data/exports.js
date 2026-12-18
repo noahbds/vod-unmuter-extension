@@ -5,6 +5,7 @@ import { archiveOf, mergeRecord } from '../../../dev/analysis/archive.js';
 import { forget, listKept, zipOf } from './library.js';
 import { badge, download, el, fill, link, muted, num, plural, size, table, when } from '../kit/dev-ui.js';
 
+/** The Exports tab: the kept exports, made by hand or by themselves. */
 export function exportsTab(app) {
   const box = el('div', { id: 'exports' }), list = el('div'), say = el('p', { class: 'muted', role: 'status' });
   const flip = (key, title, about, on) => { const c = el('input', { type: 'checkbox', value: key }); c.checked = on; c.addEventListener('change', async () => { const { devAutoExport } = await api.storage.local.get({ devAutoExport: {} }); await api.storage.local.set({ devAutoExport: Object.assign(devAutoExport, { [key]: c.checked }) }); }); return el('label', null, c, el('span', null, el('b', null, title), el('span', { class: 'muted' }, about))); };
@@ -20,9 +21,10 @@ export function exportsTab(app) {
   draw().catch((e) => fill(list, muted(`They can't be read: ${e.message}`)));
   return { el: box };
 }
+/** Adds what an export knows of each VOD to the archive. */
 async function addArchive(d) {
   const { devArchive } = await api.storage.local.get({ devArchive: {} }), before = Object.keys(devArchive).length;
-  // (A cut export knows only a part of its VODs: what is kept says more.)
+  /** (A cut export knows only a part of its VODs: what is kept says more.) */
   const record = (r) => ({ c: r.channel, t: r.title, s: r.streamedAt || undefined, e: r.endedAt || undefined, mu: r.mutedAt || undefined, m: r.muted, sv: r.saved, k: r.savedAt || undefined, g: r.goneFirst, l: r.lost, at: r.last, n: r.looks.map((x) => [x.at, x.left, x.of]) });
   const all = archiveOf(d).filter((r) => r.vodId);
   for (const r of all) devArchive[r.vodId] = devArchive[r.vodId] ? mergeRecord(record(r), devArchive[r.vodId]) : record(r);

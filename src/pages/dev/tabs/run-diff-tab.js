@@ -4,7 +4,7 @@ import { runsOf } from '../../../dev/analysis/findings/runs.js';
 import { runKey, startedBy } from './runs-tab.js';
 import { badge, el, link, long, muted, num, table, vodName, when } from '../kit/dev-ui.js';
 
-// `arg`: "<run> <run>".
+/** `arg`: "<run> <run>". */
 export function runDiffPage(app, arg) {
   const [ka, kb] = String(arg).split(' '), runs = runsOf(app.d).filter((r) => r.isRun), a = runs.find((r) => runKey(r) === ka), b = runs.find((r) => runKey(r) === kb), back = link('← All runs', () => app.go('runs'));
   if (!a || !b) return { el: el('div', null, back, muted('One of these runs isn\'t in this log any more.')) };

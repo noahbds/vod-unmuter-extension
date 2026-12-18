@@ -7,6 +7,7 @@ import { el, link, muted, num, plural, select, vodName, when } from '../kit/dev-
 const SPANS = { 3: 'Last 3 hours', 12: 'Last 12 hours', 24: 'Last 24 hours', 72: 'Last 3 days', 168: 'Last 7 days' }, MOST = 40000;
 let hours = '24';
 const PLAIN = { log: 1, info: 1, warn: 1, error: 1, debug: 1 };
+/** The Story tab: what happened, in words. */
 export function storyTab(app) {
   const out = el('div', { id: 'story' }), pick = select({ 'aria-label': 'Time told' }, Object.entries(SPANS), hours), { d } = app;
   const nameOf = (key) => { const v = app.vodByKey.get(key); return v ? `${v.channel || 'VOD'}${v.title ? ` "${v.title.slice(0, 40)}${v.title.length > 40 ? '…' : ''}"` : ''}` : key; };

@@ -2,13 +2,6 @@
 // one (build.mjs). Crashes of the background's own code, the mark on the
 // toolbar icon for new serious problems, the end of the failure switches, and
 // Twitch's API replies as text.
-//
-// storage.local: devAlerts { key: { at, kind, text, vod } } (from the page
-// through bridge.js, or from here), devAlertsSeen (when the Dev page was last
-// opened), devAlertsOff (the Dev page's switch), devFaults { busy, slow,
-// silent, full, hang, until } (set by the Dev page), devAnswers (the newest API
-// replies, as trace lines: apart from devBgLog, which is written often),
-// devLife (below: this worker's starts, and how late the alarms ring).
 import { api, clearDevBuffer, devLastRuns, devRun, devRunUpdate, devTrace, EMPTY_STATE, isDevMode, log, LOG_VERSION, session, waitStateIdle } from '../../../background/background-state.js';
 import { currentAutoList } from '../../../background/followed-channels.js';
 import { findWork } from '../../../background/channel-vods.js';
@@ -23,9 +16,17 @@ import { cancelAutoExport } from './background-export.js';
 import { crashOf } from '../../analysis/crash.js';
 import { answerId, answerKind, answerTitle, readAnswer } from '../../analysis/answers.js';
 
+// storage.local: devAlerts { key: { at, kind, text, vod } } (from the page
+// through bridge.js, or from here), devAlertsSeen (when the Dev page was last
+// opened), devAlertsOff (the Dev page's switch), devFaults { busy, slow,
+// silent, full, hang, until } (set by the Dev page), devAnswers (the newest API
+// replies, as trace lines: apart from devBgLog, which is written often),
+// devLife (below: this worker's starts, and how late the alarms ring).
+
 globalThis.__vuDevMark = 'vod-unmuter dev tools';
 const FAULTS_ALARM = 'vu-dev-faults';
 
+/** Keeps a crash of the background's own code (dev version). */
 async function note(error, ev) {
   const c = crashOf(error, ev);
   if (!c || !isDevMode()) return;
@@ -40,6 +41,7 @@ if (globalThis.addEventListener) {
   globalThis.addEventListener('unhandledrejection', (ev) => { note(ev.reason, null).catch(() => {}); });
 }
 
+/** The dev version's badge: alerts not seen yet, or null. */
 badgeHooks.dev = async () => {
   if (!isDevMode()) return null;
   const { devAlerts, devAlertsSeen, devAlertsOff } = await api.storage.local.get({ devAlerts: {}, devAlertsSeen: 0, devAlertsOff: false });
@@ -47,12 +49,16 @@ badgeHooks.dev = async () => {
   return fresh.length ? { text: '!', title: `VOD Unmuter (dev): ${fresh.length} new problem(s), see the Dev page: ${fresh[fresh.length - 1].text}`.slice(0, 250) } : null;
 };
 
-// The Dev page's requests: a Twitch tab whose page runs this code. Reloading
-// the extension leaves the tabs already open with the old page code (Firefox
-// only renews their bridge.js), and another install of the extension may have
-// got there first: both answer "unknown request", or leave things out.
-const current = new Set(); // tabs known to be right (a tab's page can only get newer)
+/**
+ * The Dev page's requests: a Twitch tab whose page runs this code. Reloading
+ * the extension leaves the tabs already open with the old page code (Firefox
+ * only renews their bridge.js), and another install of the extension may have
+ * got there first: both answer "unknown request", or leave things out.
+ * Tabs known to be right (a tab's page can only get newer)
+ */
+const current = new Set();
 const HELLO_MS = 5000;
+/** - (a page just loaded: its settings are on their way) */
 async function isCurrent(tab) {
   if (current.has(tab.id)) return true;
   if (!(await runsThisBuild(tab))) return false;
@@ -62,25 +68,28 @@ async function isCurrent(tab) {
     const r = await Promise.race([asked, new Promise((ok) => setTimeout(() => ok(null), tab.status === 'loading' ? 4 * HELLO_MS : HELLO_MS))]);
     if (r && r.ok) { current.add(tab.id); return true; }
     if (!r || r.error !== 'unavailable') return false;
-    await new Promise((ok) => setTimeout(ok, 700)); // (a page just loaded: its settings are on their way)
+    await new Promise((ok) => setTimeout(ok, 700));
   }
   return false;
 }
+/** our own tab: always this code, unless another install is there */
 relayHooks.dev = async (request, picked, open) => {
   if (![ACTION_DEV, ACTION_DEVLOG, ACTION_DEVLOG_CLEAR, ACTION_DEVTRACE].includes(request.action) || !picked || picked.noAccess) return picked;
   if (await isCurrent(picked.tab)) return picked;
   for (const tab of await api.tabs.query({ url: TWITCH_TABS }).catch(() => [])) if (tab.id !== picked.tab.id && await isCurrent(tab)) return { tab, opened: false };
   if (!open) return { oldPage: true };
-  const own = await pickTab({ open: true, fresh: true }); // our own tab: always this code, unless another install is there
+  const own = await pickTab({ open: true, fresh: true });
   return own && own.tab && await isCurrent(own.tab) ? own : { oldPage: true };
 };
 api.tabs.onRemoved.addListener((id) => current.delete(id));
 
-// ---- answers (dev/analysis/answers.js): the same reply to the same question is kept
+// Answers (dev/analysis/answers.js): the same reply to the same question is kept.
 // once, with how often it came again.
-const ANSWERS_KEPT = 60, ANSWERS_CHARS = 1.2e6; // (storage.local holds 10 MB in all)
+// (storage.local holds 10 MB in all)
+const ANSWERS_KEPT = 60, ANSWERS_CHARS = 1.2e6;
 const realFetch = globalThis.fetch;
 let answersWrite = Promise.resolve();
+/** Keeps a copy of a Twitch answer the background got, for the Dev page. */
 async function keepAnswer(url, body, res, ms) {
   const a = readAnswer({ url, body, status: res.status, ms, text: await res.text() });
   if (!isDevMode()) return;
@@ -96,20 +105,22 @@ async function keepAnswer(url, body, res, ms) {
     await api.storage.local.set({ devAnswers: all });
   }).catch(() => {});
 }
+/** not kept */
 globalThis.fetch = async function (url, init) {
   const sentAt = Date.now();
   const r = await realFetch.call(globalThis, url, init);
-  if (typeof url === 'string' && answerKind(url)) try { keepAnswer(url, init && init.body, r.clone(), Date.now() - sentAt).catch(() => {}); } catch (e) { /* not kept */ }
+  if (typeof url === 'string' && answerKind(url)) try { keepAnswer(url, init && init.body, r.clone(), Date.now() - sentAt).catch(() => {}); } catch (e) {}
   return r;
 };
 
-// ---- this worker's life
+// This worker's life.
 // The browser stops it whenever it's idle and starts it again for an event.
 // devLife: { starts: [{ at, browser }], alarms: { name: { n, at, scheduled,
 // maxLateMs, late: [{ at, ms }] } } }. Late: over LATE_MS after its time (the
 // computer asleep, or the browser holding alarms back).
 const LATE_MS = 30000, STARTS_KEPT = 300, LATE_KEPT = 60;
 let lifeWrite = Promise.resolve();
+/** Changes devLife, after the previous change. */
 function life(change) {
   lifeWrite = lifeWrite.then(async () => {
     if (!isDevMode()) return;
@@ -121,7 +132,8 @@ function life(change) {
   return lifeWrite;
 }
 const startedAt = Date.now();
-const SOON_MS = 400; // (isDevMode is known a moment after the start)
+/** (isDevMode is known a moment after the start) */
+const SOON_MS = 400;
 let startTimer = setTimeout(() => {
   startTimer = null;
   life(async (x) => {
@@ -152,8 +164,10 @@ if (api.tabs && api.tabs.onRemoved) api.tabs.onRemoved.addListener((tabId) => {
   }).catch(() => {});
 });
 
-// ---- what would a run pick?
-// The same choice as a run's, on a copy of the state: nothing is kept or saved.
+/**
+ * What would a run pick?
+ * The same choice as a run's, on a copy of the state: nothing is kept or saved.
+ */
 async function preview(force) {
   const { autoState, savedCache } = await api.storage.local.get({ autoState: EMPTY_STATE, savedCache: null });
   const saved = new Map(((savedCache && savedCache.vods) || []).filter((v) => v.vodId).map((v) => [String(v.vodId), v]));
@@ -176,6 +190,7 @@ const CLEAR_LOCAL = [
   'devSpace', 'devAwake', 'devSnapshots', 'devLastExport', 'devNotes',
   'devKnown', 'devRecord', 'devAutoLast',
 ];
+/** Clears the dev version's records in storage.local, once every write in progress is done. */
 async function wipeLocal() {
   clearTimeout(startTimer);
   startTimer = null;
@@ -188,22 +203,24 @@ async function wipeLocal() {
   if (drop.length) await api.storage.local.remove(drop);
   clearDevBuffer();
 }
+/**
+ * - First wipe storage.local so open Twitch tabs receive clean settings
+ *   (devFaults off, followedLogins empty) before their own logs are cleared.
+ * - Second pass: drop anything logged in the background while reaching the tab.
+ */
 async function clearEverything() {
-  try { if (api.alarms && api.alarms.clear) await api.alarms.clear(FAULTS_ALARM); } catch (e) { /* none */ }
-  // First wipe storage.local so open Twitch tabs receive clean settings
-  // (devFaults off, followedLogins empty) before their own logs are cleared.
+  try { if (api.alarms && api.alarms.clear) await api.alarms.clear(FAULTS_ALARM); } catch (e) {}
   await wipeLocal();
   const tab = await askTwitchTab({ action: ACTION_DEV, dev: { act: 'clearAll' } }, true);
   const tabOk = !!(tab && tab.cleared && !tab.error && !tab.noTab && !tab.noAccess && !tab.oldPage);
   const tabWhy = tabOk ? '' : tab && tab.oldPage ? 'the open Twitch tab still runs older extension code: reload that tab'
     : tab && tab.noAccess ? 'the extension isn\'t allowed on twitch.tv'
     : (tab && typeof tab.error === 'string' && tab.error) || 'the Twitch tab didn\'t answer';
-  // Second pass: drop anything logged in the background while reaching the tab.
   await wipeLocal();
   try {
     if (session.remove) await session.remove(['deletedVodCache', 'deletedVodCacheV2']);
     else await session.set({ deletedVodCache: null, deletedVodCacheV2: null });
-  } catch (e) { /* ignore */ }
+  } catch (e) {}
   await refreshBadge();
   return { ok: tabOk, tabError: tabWhy };
 }
@@ -225,6 +242,7 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   return true;
 });
 
+/** Ends the faults being simulated. */
 const endFaults = () => api.storage.local.set({ devFaults: null });
 api.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local') return;

@@ -2,6 +2,9 @@
 // sees, to measure when Twitch mutes a VOD and whether the muted parts'
 // originals are already gone when the run it starts checks them. (Measured
 // so far: never muted while live, then muted 2–4 minutes after the end.)
+import { api, devTrace, isDevMode, log } from '../../../background/background-state.js';
+import { watchListeners } from '../../../background/stream-end-watch.js';
+
 // end-watch.js asks Twitch's API every 2 minutes while a stream is live and
 // for 3 hours after; each look's change is kept here with when it was seen
 // and the previous look (the change happened in between), and each run it
@@ -13,20 +16,26 @@
 // minutesAfterEnd, outcome }], results: [what each auto-save check of it
 // found] } }, exported as background/mute-timeline.json and shown on the
 // Dev page (Mute watch).
-import { api, devTrace, isDevMode, log } from '../../../background/background-state.js';
-import { watchListeners } from '../../../background/stream-end-watch.js';
 
-const OLD_ALARM = 'vu-mute-watch'; // its own 2-minute look, before end-watch.js
+/** Its own 2-minute look, before end-watch.js */
+const OLD_ALARM = 'vu-mute-watch';
 const KEEP_DAYS = 7;
 
+/** A duration in minutes. */
 const minutes = (ms) => `${(ms / 6e4).toFixed(ms < 6e5 ? 1 : 0)} min`;
+/** "channel VOD id", for the log. */
 const name = (w) => `${w.channel || 'channel?'} VOD ${w.vodId}`;
+/** Seconds, or "?" when not known. */
 const sec = (n) => (n === null || n === undefined ? '?' : `${n} s`);
+/** Minutes from the stream's end to `t`, or null. */
 const afterEndMin = (w, t) => (w.endedAt ? Math.round((t - w.endedAt) / 6e3) / 10 : null);
 
-// The timelines are written one change at a time (looks, a run's answer and
-// a check's result can come together).
+/**
+ * The timelines are written one change at a time (looks, a run's answer and
+ * a check's result can come together).
+ */
 let writes = Promise.resolve();
+/** Changes devMuteWatch, after the previous change. */
 function updateWatch(change) {
   const run = writes.then(async () => {
     const { devMuteWatch } = await api.storage.local.get({ devMuteWatch: {} });
@@ -38,11 +47,13 @@ function updateWatch(change) {
   writes = run.catch(() => {});
   return run;
 }
+/** Resolves once every write so far is done (dev tools). */
 export const waitMuteWatchIdle = () => writes.then(() => {});
 
 let started = false;
+/** Starts watching when VODs get muted (dev version, once). */
 export function startMuteWatch() {
-  try { if (api.alarms.clear) api.alarms.clear(OLD_ALARM); } catch (e) { /* none */ }
+  try { if (api.alarms.clear) api.alarms.clear(OLD_ALARM); } catch (e) {}
   if (!isDevMode() || started) return;
   started = true;
   watchListeners.push((e) => {
@@ -51,6 +62,10 @@ export function startMuteWatch() {
   });
 }
 
+/**
+ * - The background log (the Dev page's Log tab): changes, not the first look
+ *   (end-watch.js logs the muting that starts a run).
+ */
 function noteLook(e) {
   return updateWatch((watch) => {
     for (const [id, w] of Object.entries(watch)) if (e.at - (w.lastAt || 0) > KEEP_DAYS * 864e5) delete watch[id];
@@ -68,12 +83,11 @@ function noteLook(e) {
     else if (last.live !== e.live) text = `${name(w)}: the stream ${e.live ? 'is live again' : 'ended'}${since}, ${muted}`;
     else text = `${name(w)}: muted ${sec(last.mutedSec)} → ${sec(e.mutedSec)}, ${e.endedAt ? `${minutes(Math.max(0, e.at - e.endedAt))} after the stream ended` : 'while live'}${since}`;
     devTrace('mute-watch', text, { vodId: e.vodId, channel: w.channel, live: e.live, mutedSec: e.mutedSec, previousMutedSec: last ? last.mutedSec : undefined, endedAt: e.endedAt ? new Date(e.endedAt).toISOString() : null, minutesAfterEnd: afterEndMin(w, e.at), previousLookAt: prevAt });
-    // The background log (the Dev page's Log tab): changes, not the first
-    // look (end-watch.js logs the muting that starts a run).
     if (last) log('info', `mute watch: ${text}`);
   });
 }
 
+/** Notes what a look at Twitch's API found about each VOD. */
 function noteAsked(e) {
   return updateWatch((watch) => {
     for (const v of e.vods) {
@@ -85,9 +99,11 @@ function noteAsked(e) {
   });
 }
 
-// A VOD's auto-save result (results.js), for the timeline: what its check
-// found, minutes after the muting. Every result of a watched VOD is kept;
-// the one answering a run the watch started is also logged.
+/**
+ * A VOD's auto-save result (results.js), for the timeline: what its check
+ * found, minutes after the muting. Every result of a watched VOD is kept;
+ * the one answering a run the watch started is also logged.
+ */
 export function noteMuteResult(result) {
   if (!isDevMode() || !result || !result.vodId) return Promise.resolve();
   return updateWatch((watch) => {

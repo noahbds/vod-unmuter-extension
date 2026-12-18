@@ -10,6 +10,7 @@ import { noteOn } from '../data/notes.js';
 import { el, link, muted, plural, select, when } from '../kit/dev-ui.js';
 
 let around = '10';
+/** A moment's page: everything around a time. */
 export function momentPage(app, arg) {
   const t = Number(arg), out = el('div'), pick = select({ 'aria-label': 'How long before and after' }, [['2', '2 s before and after'], ['10', '10 s before and after'], ['60', '1 min before and after'], ['600', '10 min before and after']], around), list = traceList(app, 'Lines of this moment');
   const draw = () => {

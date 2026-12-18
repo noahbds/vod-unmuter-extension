@@ -9,9 +9,10 @@ import { lineChart, logHours } from '../kit/graphs.js';
 import { badge, card, el, fill, legend, link, muted, num, plural, table, when } from '../kit/dev-ui.js';
 
 const H = 36e5, DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+/** Whether two channel names are the same, case ignored. */
 const same = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
 
-// "Gone in about 2 h", from what happened to others. { text, level, why }
+/** "Gone in about 2 h", from what happened to others. { text, level, why } */
 export function deadlineWords(app, r, now) {
   const x = deadlineOf(r, app.archive, now);
   if (!x) return null;
@@ -21,13 +22,14 @@ export function deadlineWords(app, r, now) {
   return { text: left > 0 ? `Probably gone in ${span(left)}` : 'Could go at any moment', level: left < 3 * H ? 'bad' : left < 24 * H ? 'warn' : '', why: `Half of ${why} had lost it ${span(x.hours * H)} after the end.` };
 }
 
-// How much is still there, by hours since the end. lines: [{ cls, name, records }]
+/** How much is still there, by hours since the end. lines: [{ cls, name, records }] */
 export function lifeChart(lines) {
   const x = logHours(), series = lines.map((l) => ({ cls: l.cls, name: l.name, step: true, dots: false, points: survivalCurve(l.records).filter((p) => p.h <= 336).map((p) => ({ x: x.at(p.h), y: p.share, tip: `${l.name}, ${span(p.h * H)} after the end: ${Math.round(100 * p.share)}% still there (${plural(p.vods, 'VOD')} followed that long)` })) })).filter((s) => s.points.length);
   if (!series.length) return null;
   return [series.length > 1 ? legend(series.map((s) => [s.cls, s.name])) : '', lineChart(series, { x: { from: 0, to: 1, ticks: x.ticks.map(([h, t]) => [x.at(h), t]) }, y: { most: 1, fmt: (v) => `${Math.round(100 * v)}%` }, label: 'Muted sound still on Twitch, by time since the stream ended' })];
 }
 
+/** A channel's page: its VODs and how long their muted parts lasted. */
 export function channelPage(app, login) {
   const box = el('div', { id: 'channel' });
   const draw = () => {

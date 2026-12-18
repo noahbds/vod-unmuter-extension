@@ -12,6 +12,7 @@ import { badge, bars, card, el, fill, legend, link, muted, num, plural, select, 
 
 const ROWS = 25;
 let channel = '';
+/** The Race tab: how fast muted parts are deleted. */
 export function raceTab(app) {
   const box = el('div', { id: 'race' });
   const draw = () => {
@@ -48,9 +49,12 @@ export function raceTab(app) {
   return { el: box, refresh: draw };
 }
 
-// One line per channel would be a tangle: the one chosen, or the two that
-// lost the most, against the rest.
+/**
+ * One line per channel would be a tangle: the one chosen, or the two that
+ * lost the most, against the rest.
+ */
 const CLS = ['check', 'save'];
+/** What share of muted parts is left, by the VODs' age. */
 function curves(app, channel) {
   const name = (r) => String(r.channel || '').toLowerCase(), by = new Map();
   for (const r of app.archive) if (r.looks.length && r.endedAt) { if (!by.has(name(r))) by.set(name(r), []); by.get(name(r)).push(r); }
@@ -59,14 +63,14 @@ function curves(app, channel) {
   const back = app.behind(), chart = lifeChart([...picked.filter((k) => by.has(k)).map((k, i) => ({ cls: CLS[i], name: by.get(k)[0].channel, records: by.get(k) })), { cls: 'other', name: picked.length ? 'Every other channel' : 'Every channel', records: app.archive.filter((r) => !picked.includes(name(r))) }, ...(back ? [{ cls: 'behind', name: back.name, records: back.archive.filter((r) => !channel || name(r) === channel) }] : [])]);
   return chart ? [chart, muted(`Share of the muted parts still there. Each VOD counts until its last check${channel ? '' : picked.length ? ': the channels that lost the most, against the rest' : ''}. Kept for good, also for VODs no longer in the log.`)] : '';
 }
-// Each channel, by age: which ones can't wait.
+/** Each channel, by age: which ones can't wait. */
 function agesGrid(app) {
   const rows = channelAges(app.archive);
   if (!rows.length) return '';
   return [el('h2', null, 'Still there, by channel and age'), grid(rows.map((r) => ({ label: link(r.name, () => app.go('channel', r.key)), cells: r.cells.map((c, i) => { const s = c.of ? c.left / c.of : null; return { share: s, cls: s > 0.6 ? 'over' : '', text: c.of ? `${Math.round(100 * s)}%` : '', tip: c.of ? `${r.name}, ${LOOK_AGES[i][1]} after the end: ${num(c.left)} of ${num(c.of)} muted parts left, in ${plural(c.vods, 'VOD')}` : 'Never looked at then' }; }) })), LOOK_AGES.map(([, t]) => t), { wide: true }),
     muted('The share of muted parts Twitch still had. Outlined: never looked at at that age. The channels with the most VODs first.')];
 }
-// Was it late, or was it already gone?
+/** Was it late, or was it already gone? */
 function lost(app, channel) {
   const list = noticedVsLost(app.archive).filter((x) => !channel || String(x.r.channel).toLowerCase() === channel), x = logHours();
   if (list.length < 2) return '';
@@ -76,6 +80,7 @@ function lost(app, channel) {
     muted(`One dot per VOD: how long after the end it was first checked, and how much of its muted sound was already gone. Checked within an hour: ${share(soon)} gone on average (${num(soon.length)}). Later: ${share(late)} (${num(late.length)}). Dots high on the left: nothing would have saved them.`)];
 }
 
+/** Parts saved and lost, by day. */
 function perDays(app, channel) {
   const { d } = app, DAY = 864e5, now = d.live ? Date.now() : d.now, list = perDay(app.archive.filter((r) => !channel || String(r.channel).toLowerCase() === channel), now - 60 * DAY);
   if (!list.length) return '';

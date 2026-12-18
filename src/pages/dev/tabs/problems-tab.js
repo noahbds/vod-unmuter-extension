@@ -8,7 +8,7 @@ import { badge, copy, el, fold, link, muted, plural, when } from '../kit/dev-ui.
 export const LEVEL = { 3: ['Serious', 'bad'], 2: ['Look', 'warn'], 1: ['Note', ''] };
 const open = new Set();
 
-// Markdown for a bug report; its key lines come from the log.
+/** Markdown for a bug report; its key lines come from the log. */
 export async function copyReport(button, app, what) {
   button.disabled = true;
   const f = what.filter || (what.vod ? { vod: what.vod, problems: true } : null);
@@ -16,6 +16,7 @@ export async function copyReport(button, app, what) {
   button.disabled = false;
   return copy(button, reportOf(app.d, what, lines, app.vodByKey.get(what.vod)));
 }
+/** Marks a problem as known (with a reason), or not. */
 async function setKnown(app, f, reason) {
   const { devKnown } = await api.storage.local.get({ devKnown: {} }), k = knownKey(f);
   if (reason === null) delete devKnown[k]; else devKnown[k] = { reason, at: Date.now(), version: app.d.version, count: f.count || 1 };
@@ -23,6 +24,7 @@ async function setKnown(app, f, reason) {
   app.d.known = devKnown;
 }
 
+/** A list of problems, grouped by cause. */
 export function problemList(app, list, show, draw) {
   const { d } = app, known = list.filter((f) => isKnown(f, d.known, d.version)), fresh = list.filter((f) => !known.includes(f));
   const row = (f) => {

@@ -2,8 +2,10 @@
 // Nothing leaves this page. Returns what dev-data.js fromParts takes.
 import { readZip } from '../kit/zip.js';
 
+/** A "2026-12-14 18:00:00" time read as UTC, or null. */
 const utc = (s) => (s ? Date.parse(String(s).replace(' ', 'T') + 'Z') : null);
 const LINE = /^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(?:\.\d+)?) (\w+) +([\w-]+)(?: \[([^\]]+)\])?: (.*)$/;
+/** Log lines read back from an export's text log. */
 export function parseLog(text) {
   const out = [];
   for (const row of String(text || '').split('\n')) {
@@ -13,6 +15,7 @@ export function parseLog(text) {
   }
   return out;
 }
+/** An event of an older export, as a trace line. */
 const traceOf = (e, stage, vod) => {
   const l = { t: e.t, where: e.where, tab: e.tab || '', level: 'trace', text: e.text };
   if (stage !== 'other') l.stage = stage;
@@ -25,22 +28,26 @@ const traceOf = (e, stage, vod) => {
   if (e.data !== undefined) l.data = e.data;
   return l;
 };
-// Older exports only have the mute watch's readable form.
+/** Older exports only have the mute watch's readable form. */
 const watchOf = (m) => ({
   vodId: m.vodId, channel: m.channel, firstSeenAt: utc(m.firstSeen), lastAt: utc(m.lastLook), live: m.live, endedAt: utc(m.endedAt),
   events: (m.events || []).map((e) => ({ at: utc(e.time), prevAt: utc(e.previousLook), live: e.live, mutedSec: e.mutedSec })),
   checks: (m.checks || []).map((c) => ({ at: utc(c.time), mutedSec: c.mutedSec, result: c.result })), results: [],
 });
 
-// files: Map(name -> text), with or without a folder around them.
-export const FORMAT = 2; // (dev-export.js EXPORT_FORMAT)
+/**
+ * files: Map(name -> text), with or without a folder around them.
+ * (dev-export.js EXPORT_FORMAT)
+ */
+export const FORMAT = 2;
+/** An export's files read back as the page's data. */
 export function readExport(files, name) {
   const summaryName = [...files.keys()].find((n) => /(^|\/)summary\.json$/.test(n));
   if (!summaryName) throw new Error('this isn\'t an export of the Dev page (no summary.json in it)');
   const root = summaryName.slice(0, -'summary.json'.length);
   const text = (n) => files.get(root + n);
   const broken = [];
-  // (One file cut short doesn't keep the others from being read.)
+  /** (One file cut short doesn't keep the others from being read.) */
   const json = (n, or) => { const t = text(n); if (t === undefined) return or; try { return JSON.parse(t); } catch (e) { if (n === 'summary.json') throw new Error(`${n} can't be read: ${e.message}`); broken.push({ what: n, why: `can't be read: ${e.message}` }); return or === undefined ? [] : or; } };
   const summary = json('summary.json', {}), missing = (summary.missing || []).slice();
   if (summary.format > FORMAT) missing.unshift({ what: 'A newer format', why: `this export is of format ${summary.format}, this page knows up to ${FORMAT}: some of it may be missing or wrong. Open it with version ${summary.version} or later` });
@@ -76,7 +83,7 @@ export function readExport(files, name) {
   return x;
 }
 
-// A chosen or dropped ZIP, or a dropped folder (an export unzipped).
+/** A chosen or dropped ZIP, or a dropped folder (an export unzipped). */
 export async function filesOf(item) {
   if (!item.isDirectory && !item.isFile) return readZip(new Uint8Array(await item.arrayBuffer()));
   if (item.isFile) return readZip(new Uint8Array(await (await new Promise((ok, no) => item.file(ok, no))).arrayBuffer()));

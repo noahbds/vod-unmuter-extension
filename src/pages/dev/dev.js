@@ -1,16 +1,6 @@
 // The dev version's Dev page (dev.html), opened from the menu's Help tab
 // (only in a temporary or unpacked install). Everything the extension
 // records for debugging, live or from an export:
-//   data/          where it comes from (data.js: a Twitch tab's dev log,
-//                  storage.local, or an opened export), exports (export.js,
-//                  import.js, exportbox.js), notes, the static report
-//   tabs/          one file per tab (overview-tab.js, runs-tab.js / run-tab.js,
-//                  vods-tab.js / vod-more-tab.js, log-and-trace-tab.js, …)
-//   kit/           what the tabs share: dev-ui.js (tables, bars, numbers),
-//                  charts.js, graphs.js, chart-tools.js, palette.js, zip.js
-// This file is the page's frame: the header, tab routing (the address keeps
-// the tab shown), exports opened, the period shown, and the live view.
-// What counts as a problem: src/dev/analysis/findings/rules.js, the same on both.
 import { $, api, askBackground as askMenu } from '../page-parts/background-request.js';
 import { askBackground, devAsk, fromParts, loadLive, readPage, setStats } from './data/data.js';
 import { allTraces } from './data/gather.js';
@@ -54,18 +44,30 @@ import { sliceOf } from '../../dev/analysis/slice.js';
 import { matcher } from '../../dev/analysis/signals.js';
 import { ACTION_DEVLOG_CLEAR } from '../../common/messages.js';
 
+//   data/          where it comes from (data.js: a Twitch tab's dev log,
+//                  storage.local, or an opened export), exports (export.js,
+//                  import.js, exportbox.js), notes, the static report
+//   tabs/          one file per tab (overview-tab.js, runs-tab.js / run-tab.js,
+//                  vods-tab.js / vod-more-tab.js, log-and-trace-tab.js, …)
+//   kit/           what the tabs share: dev-ui.js (tables, bars, numbers),
+//                  charts.js, graphs.js, chart-tools.js, palette.js, zip.js
+// This file is the page's frame: the header, tab routing (the address keeps
+// the tab shown), exports opened, the period shown, and the live view.
+// What counts as a problem: src/dev/analysis/findings/rules.js, the same on both.
+
 const TABS = {
   overview: ['Overview', overviewTab], failures: ['Failures', failuresTab], story: ['Story', storyTab], vods: ['VODs', vodsTab], runs: ['Auto-save runs', runsTab], ssai: ['SSAI', ssaiTab], race: ['Race', raceTab], coverage: ['Coverage', coverageTab], requests: ['Requests', requestsTab], compression: ['Compression', compressTab], speed: ['Speed', speedTab], channels: ['Channels', channelsTab],
   log: ['Log', logTab], trace: ['Trace', traceTab], timeline: ['Timeline', timelineTab], storage: ['Storage', storageTab], sound: ['Sound', soundTab], state: ['State', stateTab], rules: ['Rules', rulesTab], notes: ['Notes', notesTab], exports: ['Exports', exportsTab], tools: ['Tools', toolsTab], compare: ['Compare', compareTab],
 };
-const sources = []; // [0]: this browser; then the opened exports
+/** [0]: this browser; then the opened exports */
+const sources = [];
 let shown = { tab: 'overview', view: null };
 
 const app = {
   d: null, vods: [], vodByKey: new Map(), archive: [],
   sources: () => sources.filter(Boolean),
+  /** - (findings' filters name the VOD's folder `vod`, like the Trace tab does.) */
   go(tab, filter, words) {
-    // (findings' filters name the VOD's folder `vod`, like the Trace tab does.)
     show(tab, filter === undefined ? null : filter, words);
     scrollTo(0, 0);
   },
@@ -85,8 +87,9 @@ const app = {
   banner: faultBanner,
 };
 
-// The whole log behind what is shown, when only a period of it is.
+/** The whole log behind what is shown, when only a period of it is. */
 const whole = () => (app.d && app.d.base) || app.d;
+/** Makes `d` the data shown: its VODs, archive and the rest are read from it. */
 function use(d) {
   app.d = d;
   d.vodByKey = app.vodByKey = new Map();
@@ -95,8 +98,10 @@ function use(d) {
   app.archive = archiveOf(d, app.vods);
 }
 
-// ---- tabs. The address keeps the one shown (and the VOD or run), for a reload.
-const PAGES = { vod: ['vods', vodPage], run: ['runs', runPage], rundiff: ['runs', runDiffPage], channel: ['channels', channelPage], moment: ['timeline', momentPage] }; // pages of one thing: the tab they belong to
+// Tabs. The address keeps the one shown (and the VOD or run), for a reload.
+// Pages of one thing: the tab they belong to
+const PAGES = { vod: ['vods', vodPage], run: ['runs', runPage], rundiff: ['runs', runDiffPage], channel: ['channels', channelPage], moment: ['timeline', momentPage] };
+/** Opens a tab (with `arg`: a VOD, a run…). */
 function show(tab, arg = null, extra) {
   if (!PAGES[tab] && !TABS[tab]) tab = 'overview';
   if (tab === 'compare' && sources.length < 2) tab = 'overview';
@@ -109,25 +114,29 @@ function show(tab, arg = null, extra) {
   tabs();
   covered();
 }
+/** The tab bar. */
 function tabs() {
   const on = PAGES[shown.tab] ? PAGES[shown.tab][0] : shown.tab;
   $('tabs').replaceChildren(...Object.entries(TABS).filter(([k]) => k !== 'compare' || sources.length > 1).map(([k, [title]]) => el('button', { type: 'button', 'data-tab': k, class: k === on ? 'on' : '', 'aria-current': k === on ? 'page' : null, onclick: () => app.go(k) }, title)));
 }
-// What time the page is about, on every tab.
+/** What time the page is about, on every tab. */
 function covered() {
   const { d } = app, c = d.cut, first = Math.min(...d.stats.map((s) => s.first).filter(Boolean), ...d.bg.slice(0, 1).map((l) => l.t)), to = c ? c.to === Infinity ? d.now : c.to : d.live ? Date.now() : d.now, from = c && c.from ? c.from : first;
   fill($('covered'), Number.isFinite(from) ? `${when(from)} to ${d.live && !c ? 'now' : when(to)}, ${span(Math.max(0, to - from))}` : 'Nothing recorded');
 }
+/**
+ * Opens what the address says: a tab, or a search (a search has an address of
+ * its own). Anything else isn't one of ours.
+ */
 function fromHash() {
   const h = decodeURIComponent(location.hash.slice(1));
-  // (A search has an address of its own.)
-  if (/^trace=\{/.test(h)) { try { show('trace', JSON.parse(h.slice(6))); return; } catch (e) { /* not one of ours */ } }
+  if (/^trace=\{/.test(h)) { try { show('trace', JSON.parse(h.slice(6))); return; } catch (e) {} }
   const [page, ...rest] = h.split('='), arg = rest.join('=');
   if (!PAGES[page]) show(h || 'overview'); else if (page === 'vod' && !app.vodByKey.has(arg)) show('vods'); else show(page, arg);
 }
 addEventListener('popstate', () => { if (app.d) fromHash(); });
 
-// ---- header
+/** Header. */
 function header() {
   const { d } = app;
   $('notDev').hidden = d.dev;
@@ -147,6 +156,7 @@ function header() {
   faultBanner();
 }
 let faultTimer = null;
+/** Shows or hides the banner of the faults being simulated. */
 function faultBanner() {
   const f = sources[0] && sources[0].faults;
   const on = f && f.until > Date.now() ? Object.keys(FAULTS).filter((k) => f[k]) : [];
@@ -157,6 +167,7 @@ function faultBanner() {
   faultTimer = setTimeout(() => { faultBanner(); if (shown.tab === 'tools') show('tools'); }, f.until - Date.now() + 500);
 }
 
+/** - (clears the toolbar icon's mark) */
 async function load(redraw = true) {
   $('refresh').disabled = true;
   $('refresh').textContent = 'Loading…';
@@ -166,10 +177,10 @@ async function load(redraw = true) {
   if (app.d && app.d.base === was) { await setPeriod({ from: app.d.cut.from, to: app.d.cut.to === Infinity ? 0 : app.d.cut.to }, d); } else if (!app.d || app.d === was) { use(d); header(); if (redraw) { if (shown.view) show(shown.tab, shown.arg); else fromHash(); } }
   $('refresh').disabled = false;
   $('refresh').textContent = 'Refresh';
-  api.storage.local.set({ devAlertsSeen: Date.now() }); // (clears the toolbar icon's mark)
+  api.storage.local.set({ devAlertsSeen: Date.now() });
 }
 
-// ---- exports
+/** Exports. */
 async function openExport(name, files) {
   const d = fromParts(readExport(files, name));
   sources.push(d);
@@ -178,6 +189,10 @@ async function openExport(name, files) {
   header();
   show('overview');
 }
+/**
+ * Opens exports (zips or folders). Each is kept, so it is still there after a
+ * reload; with no room, it is only open now.
+ */
 async function openExports(items) {
   for (const item of items) {
     const name = (item.name || 'export').replace(/\.zip$/, '');
@@ -186,8 +201,7 @@ async function openExports(items) {
     try {
       const files = await filesOf(item);
       await openExport(name, files);
-      // Kept, so it is still there after a reload.
-      try { await keep({ name, zip: item.arrayBuffer ? new Uint8Array(await item.arrayBuffer()) : await makeZip([...files].map(([n, data]) => ({ name: n, data }))), kind: 'opened', open: true }); } catch (e) { /* no room: only open now */ }
+      try { await keep({ name, zip: item.arrayBuffer ? new Uint8Array(await item.arrayBuffer()) : await makeZip([...files].map(([n, data]) => ({ name: n, data }))), kind: 'opened', open: true }); } catch (e) {}
     } catch (e) {
       $('pageError').hidden = false;
       $('pageError').textContent = `${name} can't be opened: ${e.message}`;
@@ -196,11 +210,12 @@ async function openExports(items) {
     $('open').textContent = 'Open an export…';
   }
 }
-// Those open when the page was closed.
+/** Those open when the page was closed. */
 async function reopen() {
   for (const x of await listKept().catch(() => [])) if (x.open && !sources.some((d) => d && d.name === x.name)) try { sources.push(fromParts(readExport(await readZip(await zipOf(x.id)), x.name))); } catch (e) { setOpen(x.id, false).catch(() => {}); }
   if (sources.length > 1) { header(); tabs(); }
 }
+/** Closes the export opened, back to the live data. */
 function closeExport() {
   const d = whole();
   sources.splice(sources.indexOf(d), 1);
@@ -219,9 +234,10 @@ addEventListener('drop', (e) => {
 });
 $('source').addEventListener('change', () => { use(sources[Number($('source').value)]); header(); show('overview'); });
 
-// ---- only a period, or the log as it was at some time: cut from the whole
+// Only a period, or the log as it was at some time: cut from the whole.
 // (src/dev/analysis/slice.js), so every tab works on it.
 let cutTurn = 0;
+/** Shows only a period of the data. */
 async function setPeriod(p, base = whole()) {
   const mine = ++cutTurn;
   if (!p || !(p.from || p.to)) { use(base); header(); show(shown.tab, shown.arg); return; }
@@ -239,13 +255,14 @@ async function setPeriod(p, base = whole()) {
   } catch (e) { $('periodSay').textContent = `This time can't be shown: ${e.message}`; }
 }
 let periodOpen = false;
+/** The bar to pick the period shown. */
 function periodBar() {
   const c = app.d.cut, on = !!c, base = whole(), end = base.live ? Date.now() : base.now;
   $('period').hidden = !on && !periodOpen;
   $('time').setAttribute('aria-pressed', String(on));
   if ($('period').hidden) return;
   const from = timeInput('From', on ? c.from : end - 36e5), to = timeInput('To', on && c.to !== Infinity ? c.to : end), go = () => setPeriod({ from: timeOf(from), to: timeOf(to) + 59999 }), quick = (h) => link(h < 24 ? plural(h, 'hour') : plural(h / 24, 'day'), () => setPeriod({ from: end - h * 36e5 }));
-  // As it was: everything up to a moment, moved with a slider.
+  /** As it was: everything up to a moment, moved with a slider. */
   const first = Math.min(...base.stats.map((s) => s.first).filter(Boolean), end - 6e4), back = el('input', { type: 'range', min: '0', max: '1000', value: String(on && !c.from && c.to !== Infinity ? Math.round((1000 * (c.to - first)) / (end - first)) : 1000), 'aria-label': 'The log as it was at' }), at = el('output'), timeAt = () => first + (Number(back.value) / 1000) * (end - first);
   const tell = () => { at.textContent = when(timeAt()); };
   back.addEventListener('input', tell);
@@ -258,7 +275,7 @@ $('time').addEventListener('click', () => { if (app.d.cut) setPeriod(null); else
 dragToZoom((what, p) => { if (what === 'period') setPeriod(p); else if (what === 'lines') app.go('trace', { since: p.from, until: p.to }); else app.exportOnly(Object.assign({ title: 'The time picked' }, p)); });
 pictureButton();
 
-// ---- the export box, and recording: from the button to its second click
+/** The export box, and recording: from the button to its second click. */
 const exported = async (x) => {
   const d = sources[0];
   if (!x.whole || !whole().live) return;
@@ -266,11 +283,14 @@ const exported = async (x) => {
   await api.storage.local.set({ devLastExport: d.lastExport });
   show(shown.tab, shown.arg);
 };
+// Export: the live data is loaded again first (the newest log, runs and
+// saved VODs).
 $('export').addEventListener('click', async () => {
-  if (whole().live) { $('export').disabled = true; await load(false); $('export').disabled = false; } // the newest log, runs and saved VODs
+  if (whole().live) { $('export').disabled = true; await load(false); $('export').disabled = false; }
   app.exportOnly(app.d.cut ? { from: app.d.cut.from, to: app.d.cut.to === Infinity ? undefined : app.d.cut.to, title: 'The period shown' } : {});
 });
 let recording = 0, recordTimer = null;
+/** Draws the Record button, with how long it has been recording. */
 function recordButton() {
   clearInterval(recordTimer);
   const draw = () => { $('record').textContent = recording ? `Stop recording (${span(Date.now() - recording)})` : 'Record'; };
@@ -278,6 +298,8 @@ function recordButton() {
   draw();
   if (recording) recordTimer = setInterval(draw, 1000);
 }
+// Record: a second click exports what happened since the first, after 1.5 s
+// (the last lines are on their way).
 $('record').addEventListener('click', async () => {
   if (!recording) { recording = Date.now(); await api.storage.local.set({ devRecord: recording }); recordButton(); return; }
   const from = recording;
@@ -285,7 +307,7 @@ $('record').addEventListener('click', async () => {
   await api.storage.local.set({ devRecord: 0 });
   recordButton();
   $('record').disabled = true;
-  await new Promise((ok) => setTimeout(ok, 1500)); // (the last lines are on their way)
+  await new Promise((ok) => setTimeout(ok, 1500));
   await load(false);
   $('record').disabled = false;
   app.exportOnly({ from, to: Date.now(), title: `What was recorded, ${span(Date.now() - from)}` });
@@ -329,11 +351,14 @@ $('clearAll').addEventListener('click', async () => {
   $('pageError').textContent = `Not everything was emptied. Still there: ${failed.join(', ')}.`;
 });
 
-// ---- live view: new lines every 2 s, only while this page is in front. It
+// Live view: new lines every 2 s, only while this page is in front. It.
 // never opens a Twitch tab, and doesn't keep the extension's own one open.
 let lastId = 0, liveTimer = null, polling = false;
-const LIVE_MS = 2000, LIVE_RETRY_MS = 15000; // (after a failure: less often)
+/** (after a failure: less often) */
+const LIVE_MS = 2000, LIVE_RETRY_MS = 15000;
+/** Whether the page follows the live data now. */
 const liveOn = () => $('live').checked && !document.hidden && app.d && app.d.live;
+/** The bar of the live data: its state and newest problem. */
 function liveBar(tabsNow, problem) {
   const jobs = new Map();
   let checks = 0, saves = 0, held = 0;
@@ -348,6 +373,10 @@ function liveBar(tabsNow, problem) {
     ...tabsNow.filter((t) => t.compress).slice(0, 1).map(({ compress: c }) => el('span', { class: 'job' }, link(`${(app.vodByKey.get(c.vod) || {}).channel || 'VOD'} (auto-save)`, () => app.openVod(c.vod)), ` ${squeezed(c)}`)),
     ...active.map((j) => el('span', { class: 'job' }, link(`${j.channel || (app.vodByKey.get(j.vod) || {}).channel || 'VOD'}${j.auto ? ' (auto-save)' : ''}`, () => app.openVod(j.vod)), ` ${doing(j)}`)));
 }
+/**
+ * Asks for the new lines. The runs' progress isn't in any line: the page is
+ * drawn again while one goes on, and once after.
+ */
 async function poll() {
   clearTimeout(liveTimer);
   if (!liveOn() || polling) return;
@@ -358,7 +387,6 @@ async function poll() {
     const first = !lastId;
     if (r.lines.length) lastId = r.lines[r.lines.length - 1].id;
     liveBar(r.tabs);
-    // (The runs' progress isn't in any line: drawn again while one goes on, and once after.)
     const busy = r.tabs.some((t) => t.compress || t.jobs.some((j) => j.auto && !j.finished || j.saving));
     const moving = busy || (app.live && app.live.busy);
     app.live = { at: Date.now(), tabs: r.tabs, steps: r.steps, busy };
@@ -368,6 +396,7 @@ async function poll() {
   polling = false;
   if (liveOn()) liveTimer = setTimeout(poll, wait);
 }
+/** Adds new log lines to the data shown. */
 function addLines(lines, stats) {
   const d = sources[0];
   d.now = Date.now();
@@ -379,9 +408,11 @@ function addLines(lines, stats) {
 $('live').addEventListener('change', () => { lastId = 0; $('livebar').hidden = !$('live').checked; if ($('live').checked) load().then(poll); else clearTimeout(liveTimer); });
 document.addEventListener('visibilitychange', poll);
 
-// The background's lines and runs show as they come.
+/** The background's lines and runs show as they come. */
 const FIELDS = { devBgLog: ['bg', []], devAnswers: ['answers', []], devRuns: ['runs', []], devMuteWatch: ['muteWatch', {}], devSelections: ['selections', []], autoState: ['autoState', {}], devFaults: ['faults', null], devLife: ['life', {}], watchedVods: ['watched', {}], devArchive: ['archive', {}], devSpace: ['space', []], devAwake: ['awake', []], devSnapshots: ['snapshots', []], devNotes: ['notes', {}], devKnown: ['known', {}] };
 let drawTimer = null;
+// The background's state changed: drawn again (auto-save's records and the
+// mute watch change the VOD list).
 api.storage.onChanged.addListener((changes, area) => {
   const d = sources[0];
   if (area !== 'local' || !d) return;
@@ -392,7 +423,7 @@ api.storage.onChanged.addListener((changes, area) => {
   for (const k of names) d[FIELDS[k][0]] = changes[k].newValue ?? FIELDS[k][1];
   if (changes.devFaults) faultBanner();
   if (app.d !== d) return;
-  if (changes.autoState || changes.devMuteWatch) use(d); // (the VOD list has them)
+  if (changes.autoState || changes.devMuteWatch) use(d);
   if (changes.devBgLog && shown.view && shown.view.add) { const from = old.length ? old[old.length - 1].t : 0; shown.view.add(d.bg.filter((l) => l.t > from), matcher); } else if (shown.view && shown.view.live && (changes.devRuns || changes.devBgLog)) { clearTimeout(drawTimer); drawTimer = setTimeout(() => { if (shown.view.live) shown.view.refresh(); }, 400); }
 });
 

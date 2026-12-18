@@ -12,15 +12,16 @@ let minutes = '360', zoom = null;
 const KINDS = { check: 'Checking', save: 'Saving', compress: 'Compressing', other: 'Something else', bad: 'A crash or an error' };
 const NAMES = Object.fromEntries(LANES);
 
+/** The Timeline tab. */
 export function timelineTab(app) {
   const out = el('div', { id: 'contexts' }), { d } = app, pick = select({ 'aria-label': 'Time shown' }, Object.entries(SPANS), minutes);
   const end = () => (d.live ? Date.now() : d.now);
+  /** - (Nothing in the first half: the axis starts where something does.) */
   const draw = () => {
     minutes = pick.value;
     const to = zoom ? zoom.to : end(), asked = zoom ? zoom.from : to - Number(minutes) * 6e4;
     later(out, d.query({ since: asked, until: to + 1, limit: MOST }), (r) => {
       const lines = r.lines.concat(d.lines.concat(d.bg.filter((l) => l.level !== 'trace')).filter((l) => l.t >= asked && l.t <= to));
-      // (Nothing in the first half: the axis starts where something does.)
       const first = lines.reduce((n, l) => Math.min(n, l.t), to), from = !zoom && first - asked > (to - asked) / 2 ? Math.max(asked, first - Math.max(5000, (to - first) * 0.03)) : asked, x = contextLanes(lines, from, to);
       const part = (b) => () => { zoom = { from: b.from - Math.max(2000, (b.to - b.from) * 0.2), to: b.to + Math.max(2000, (b.to - b.from) * 0.2) }; draw(); };
       const marks = markersOf(d, from, to), sleeps = marks.filter((m) => m.kind === 'asleep');
@@ -40,16 +41,16 @@ export function timelineTab(app) {
   return { el: el('div', null, el('div', { class: 'filters' }, pick), out), refresh: draw };
 }
 
-// Many looks as at most `n`, the highest of each step: a short peak must not go.
+/** Many looks as at most `n`, the highest of each step: a short peak must not go. */
 function thin(list, from, to, n = 300) {
   const step = Math.max(1, (to - from) / n), by = new Map();
   for (const x of list) { const k = Math.floor((x.t - from) / step), y = by.get(k); if (!y) by.set(k, Object.assign({}, x)); else for (const f of ['checks', 'checksWaiting', 'saves', 'savesWaiting', 'mb', 'room']) y[f] = Math.max(y[f], x[f]); }
   return [...by.values()].flatMap((x, i, all) => (all[i + 1] && all[i + 1].t - x.t > Math.max(15000, step * 2) ? [x, { t: x.t + 1000, checks: 0, checksWaiting: 0, saves: 0, savesWaiting: 0, mb: 0, room: 0 }, { t: all[i + 1].t - 1, checks: 0, checksWaiting: 0, saves: 0, savesWaiting: 0, mb: 0, room: 0 }] : [x]));
 }
+/** - Before this was recorded: what ran, from the requests themselves. */
 function queues(lines, from, to, marks) {
   const looks = thin(queueLooks(lines), from, to), axis = timeAxis(from, to), head = el('h2', null, 'Queues');
   if (!looks.length) {
-    // Before this was recorded: what ran, from the requests themselves.
     const bars = requestBars(lines).filter((b) => b.kind !== 'play');
     if (!bars.length) return [head, muted('Nothing was running.')];
     const n = 300, by = atOnce(bars, from, to, n), kinds = Object.keys(by.by), sum = (want) => Array.from({ length: n }, (_, i) => kinds.filter(want).reduce((a, k) => a + by.by[k][i], 0)), line = (cls, name, v) => ({ cls, name, step: true, dots: false, points: v.map((y, i) => ({ x: from + i * by.step, y, tip: y ? `${when(from + i * by.step)}: ${y} ${name.toLowerCase()}` : '' })) });
@@ -62,6 +63,7 @@ function queues(lines, from, to, marks) {
   const heap = heaps.length > 1 ? el('section', { id: 'heap' }, el('h2', null, 'The page\'s memory, in MB'), tabs.length > 1 ? legend(tabs.map((t, i) => [HEAP[i], `Tab ${t}`])) : '', lineChart(tabs.map((t, i) => ({ cls: HEAP[i], name: `tab ${t}`, points: heaps.filter((l) => l.tab === t).map((l) => ({ x: l.t, y: l.data.heapMb, tip: `${when(l.t)}: ${l.data.heapMb} MB, tab ${t}` })) })), { x: axis, y: { most: Math.max(50, ...heaps.map((l) => l.data.heapMb)) }, marks, label: 'Memory of the Twitch page' }), muted('Twitch and the extension together: Chrome doesn\'t tell them apart. A line that only climbs is a leak.')) : '';
   return [chart('Checks', [line('check', 'running', 'checks'), line('other', 'waiting', 'checksWaiting')], 4), chart('Downloads to save', [line('save', 'running', 'saves'), line('other', 'waiting', 'savesWaiting')], 4), chart('Memory held, in MB', [line('save', 'MB held', 'mb')], 48, { at: 45, text: 'The limit: 45 MB' }), heap];
 }
+/** The Web Locks held or waited for in these lines, as lanes from `from` to `to`. */
 function locks(app, lines, from, to) {
   const list = lockHistory(lines), head = el('h2', null, 'Locks');
   if (!list.length) return [head, muted('Nobody held or waited for a lock for over half a second, or this log doesn\'t say.')];

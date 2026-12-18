@@ -5,12 +5,16 @@ import { loadRecord } from '../../../store-worker/saved-db.js';
 import { framesOf } from '../../../store-worker/compress-db.js';
 import * as devDb from './dev-db.js';
 
-// ---- storage
-// Sizes, and whether the saved sound is whole. Only looks.
+/**
+ * Storage sizes (usage and quota, and whether it is persisted, when the
+ * browser says), and whether the saved sound is whole. Only looks. Saving and
+ * compressing go on meanwhile: what looks wrong is looked at again, the sound
+ * and its entry read at the same moment.
+ */
 export async function devHealth(deep, onProgress) {
   const out = { at: Date.now(), problems: [] };
-  try { const e = await navigator.storage.estimate(); Object.assign(out, { usage: e.usage, quota: e.quota }); } catch (e) { /* not given */ }
-  try { out.persisted = await navigator.storage.persisted(); } catch (e) { /* not given */ }
+  try { const e = await navigator.storage.estimate(); Object.assign(out, { usage: e.usage, quota: e.quota }); } catch (e) {}
+  try { out.persisted = await navigator.storage.persisted(); } catch (e) {}
   const got = await idb(['audio', 'parts', 'vods', 'gone'], 'readonly', (audio, parts, vods, gone, res) => {
     const r = { audio: audio.getAllKeys(), partKeys: parts.getAllKeys(), parts: parts.getAll(), vods: vods.getAll(), gone: gone.getAll() };
     r.gone.onsuccess = () => { res.value = Object.fromEntries(Object.entries(r).map(([k, q]) => [k, q.result])); };
@@ -45,8 +49,6 @@ export async function devHealth(deep, onProgress) {
       if (onProgress && (i % 20 === 19 || i === keys.length - 1)) onProgress(i + 1, keys.length);
     }
     out.read = keys.length;
-    // Saving and compressing go on meanwhile: what looks wrong is looked at
-    // again, the sound and its entry read at the same moment.
     const still = async (list, wrong) => {
       const left = [];
       for (const k of list) {
@@ -60,7 +62,7 @@ export async function devHealth(deep, onProgress) {
   }
   return out;
 }
-// How each part of a VOD is stored: [{ num, bytes, fmt, kbps }].
+/** How each part of a VOD is stored: [{ num, bytes, fmt, kbps }]. */
 export const devParts = (vod) => idb('parts', 'readonly', (parts, out) => {
   const k = parts.getAllKeys(audioRange(vod)), v = parts.getAll(audioRange(vod));
   v.onsuccess = () => { out.value = k.result.map((key, i) => Object.assign({ num: Number(String(key).split('|')[1]) }, v.result[i])).sort((a, b) => a.num - b.num); };

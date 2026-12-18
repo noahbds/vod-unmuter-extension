@@ -12,12 +12,14 @@ const CRC_TABLE = (() => {
   }
   return t;
 })();
+/** The CRC-32 of `bytes`, as zip files want it. */
 export function crc32(bytes) {
   let c = 0xffffffff;
   for (let i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
   return (c ^ 0xffffffff) >>> 0;
 }
 
+/** `bytes` compressed (raw deflate). */
 async function deflateRaw(bytes) {
   if (typeof CompressionStream === 'undefined') return null;
   try {
@@ -26,7 +28,7 @@ async function deflateRaw(bytes) {
   } catch (e) { return null; }
 }
 
-// MS-DOS time and date (local time), as ZIP stores them.
+/** MS-DOS time and date (local time), as ZIP stores them. */
 function dosTime(d) {
   return {
     time: (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1),
@@ -34,8 +36,10 @@ function dosTime(d) {
   };
 }
 
-// Reads a ZIP (this page's exports, or the same folder zipped again by the
-// computer): Map(name -> text). Throws when it isn't one.
+/**
+ * Reads a ZIP (this page's exports, or the same folder zipped again by the
+ * computer): Map(name -> text). Throws when it isn't one.
+ */
 export async function readZip(bytes) {
   const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let end = bytes.length - 22;
@@ -59,8 +63,10 @@ export async function readZip(bytes) {
   return out;
 }
 
-// files: [{ name: 'folder/file.json', data: string or Uint8Array }].
-// Returns the ZIP's bytes.
+/**
+ * files: [{ name: 'folder/file.json', data: string or Uint8Array }].
+ * Returns the ZIP's bytes (version 2.0, names marked UTF-8).
+ */
 export async function makeZip(files, when = new Date()) {
   const enc = new TextEncoder();
   const { time, date } = dosTime(when);
@@ -76,8 +82,8 @@ export async function makeZip(files, when = new Date()) {
     const body = deflated ? packed : raw;
     const head = new DataView(new ArrayBuffer(30));
     head.setUint32(0, 0x04034b50, true);
-    head.setUint16(4, 20, true);              // version needed
-    head.setUint16(6, 0x0800, true);          // names are UTF-8
+    head.setUint16(4, 20, true);
+    head.setUint16(6, 0x0800, true);
     head.setUint16(8, deflated ? 8 : 0, true);
     head.setUint16(10, time, true);
     head.setUint16(12, date, true);
@@ -89,7 +95,7 @@ export async function makeZip(files, when = new Date()) {
     parts.push(new Uint8Array(head.buffer), name, body);
     const cd = new DataView(new ArrayBuffer(46));
     cd.setUint32(0, 0x02014b50, true);
-    cd.setUint16(4, 20, true);                // made by
+    cd.setUint16(4, 20, true);
     cd.setUint16(6, 20, true);
     cd.setUint16(8, 0x0800, true);
     cd.setUint16(10, deflated ? 8 : 0, true);

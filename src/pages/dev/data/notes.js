@@ -4,8 +4,11 @@ import { api } from '../../page-parts/background-request.js';
 import { el, fill, link, muted, table, when } from '../kit/dev-ui.js';
 
 const KINDS = { line: 'Line', vod: 'VOD', run: 'Run', time: 'Moment' };
+/** Opens what a note is about: a VOD, a run or a moment. */
 const open = (app, n) => (n.kind === 'vod' ? app.openVod(n.vod) : n.kind === 'run' ? app.openRun(n.run) : app.go('trace', { since: n.t - 10000, until: n.t + 10000 }));
+/** Whether two notes are about the same thing. */
 const sameAs = (a, b) => a.kind === b.kind && (a.kind === 'vod' ? a.vod === b.vod : a.kind === 'run' ? a.run === b.run : a.t === b.t && a.title === b.title);
+/** Changes the notes and keeps them. */
 async function write(app, change) {
   const { devNotes } = await api.storage.local.get({ devNotes: {} });
   change(devNotes);
@@ -13,8 +16,10 @@ async function write(app, change) {
   app.noted(devNotes);
 }
 
-// "Note" next to something: { kind, t, vod, run, title }. Its text is asked
-// for in place; empty: a bookmark.
+/**
+ * "Note" next to something: { kind, t, vod, run, title }. Its text is asked
+ * for in place; empty: a bookmark.
+ */
 export function noteOn(app, about) {
   const box = el('span', { class: 'noteon' }), notes = () => app.d.notes || {};
   const draw = () => {
@@ -32,6 +37,7 @@ export function noteOn(app, about) {
   draw();
   return box;
 }
+/** The Notes tab. */
 export function notesTab(app) {
   const list = Object.values(app.d.notes || {}).sort((a, b) => (b.t || b.at) - (a.t || a.at));
   const now = Date.now(), here = app.d.live ? el('div', { class: 'filters' }, 'This moment:', noteOn(app, { kind: 'time', t: now, title: `At ${when(now)}` })) : '';

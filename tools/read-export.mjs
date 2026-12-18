@@ -55,6 +55,7 @@ Filters:
 `;
 const FLAGS = new Set(['overview', 'problems', 'story', 'vods', 'channels', 'runs', 'requests', 'coverage', 'storage', 'joins', 'lost', 'failures', 'summary', 'live', 'traces', 'json', 'only-problems', 'help']);
 const VALUES = new Set(['rule', 'since', 'vod', 'part', 'stage', 'words', 'status', 'min-ms', 'run', 'from', 'to', 'limit']);
+/** Prints the error and stops. */
 const fail = (text) => { console.error(text); process.exit(1); };
 
 const opt = {}, names = [];
@@ -70,6 +71,7 @@ for (let i = 2, a = process.argv; i < a.length; i++) {
 if (opt.help || !names.length) { console.log(HELP); process.exit(opt.help ? 0 : 1); }
 if (names.length > 1) fail(`One export at a time: also got ${names.slice(1).join(', ')}. (--since compares two.)`);
 
+/** Reads an export: a folder or a zip. */
 async function open(path) {
   let files;
   try {
@@ -83,13 +85,17 @@ async function open(path) {
 }
 const d = await open(names[0]);
 
-// ---- how things are written
+/** How things are written. */
 const two = (n) => String(n).padStart(2, '0');
+/** A time as "2026-12-14 18:00". */
 const when = (t) => { if (!t) return ''; const x = new Date(t); return `${x.getFullYear()}-${two(x.getMonth() + 1)}-${two(x.getDate())} ${two(x.getHours())}:${two(x.getMinutes())}:${two(x.getSeconds())}`; };
+/** A count, a size in MB or GB, and a percentage. */
 const num = (n) => Number(n || 0).toLocaleString('en'), size = (b) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${((b || 0) / 1e6).toFixed(1)} MB`), pct = (x) => `${(100 * x).toFixed(x && x < 0.1 ? 1 : 0)}%`;
+/** A VOD's channel and id, from its key. */
 const nameOf = (key) => { const v = d.vodByKey.get(key); return v ? [v.channel, v.vodId].filter(Boolean).join(' ') : key || ''; };
-// Anyone's text (titles, errors) must not drive the terminal.
+/** Anyone's text (titles, errors) must not drive the terminal. */
 const plain = (s) => String(s ?? '').replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, '?');
+/** Rows as text columns. */
 function table(cols, rows) {
   if (!rows.length) return '  none';
   const cells = rows.map((r) => cols.map(([, f]) => plain(f(r)).replace(/\n/g, ' '))), w = cols.map(([t], i) => Math.min(60, Math.max(t.length, ...cells.slice(0, 5000).map((c) => c[i].length))));
@@ -97,23 +103,27 @@ function table(cols, rows) {
   return [line(cols.map(([t]) => t)), ...cells.map(line)].join('\n');
 }
 const out = {};
+/** Prints one section (or keeps it for --json). */
 const say = (key, title, data, text) => { if (opt.json) out[key] = data; else console.log(`${title}\n${text()}\n`); };
 
-// ---- filters
+/** The filters. */
 const time = (k) => { if (!opt[k]) return undefined; const t = Date.parse(opt[k]); if (Number.isNaN(t)) fail(`--${k}: "${opt[k]}" isn't a date like "2026-12-14 18:00".`); return t; };
+/** A number option, or undefined. */
 const number = (k) => { if (opt[k] === undefined) return undefined; const n = Number(opt[k]); if (!Number.isFinite(n)) fail(`--${k} must be a number.`); return n; };
 const limit = number('limit') || 200;
 const wanted = opt.vod && d.vodList.filter((v) => [v.vodId, v.key].includes(opt.vod) || String(v.channel).toLowerCase() === opt.vod.toLowerCase());
 if (opt.vod && !wanted.length && !d.vodList.some((v) => String(v.key).includes(opt.vod))) fail(`No VOD, channel or folder is called "${opt.vod}" in this export.`);
+/** Whether a VOD matches --vod. */
 const mine = (v) => !opt.vod || wanted.includes(v) || (!wanted.length && String(v.key).includes(opt.vod));
 const ownKeys = new Set(d.vodList.filter(mine).map((v) => v.key).filter(Boolean));
 const filter = { stages: opt.stage ? opt.stage.split(',') : undefined, seg: number('part'), words: opt.words, status: opt.status, minMs: number('min-ms'), run: opt.run, problems: opt['only-problems'], since: time('from'), until: time('to') };
+/** The export's log lines, filtered. */
 const lines = async () => (await d.query(Object.assign({}, filter, { limit: Infinity }))).lines.filter((l) => !opt.vod || ownKeys.has(l.vod));
 const level = { 3: 'SERIOUS', 2: 'LOOK', 1: 'note' };
 const problem = [['', (f) => level[f.level]], ['When', (f) => when(f.at)], ['VOD', (f) => nameOf(f.vod)], ['What', (f) => `${f.title}: ${f.text}`]];
 const given = ['problems', 'story', 'vods', 'channels', 'runs', 'run-diff', 'requests', 'coverage', 'storage', 'joins', 'lost', 'failures', 'summary', 'live', 'traces', 'rule', 'since'].some((k) => opt[k]);
 
-// ---- what was asked
+/** What was asked. */
 const list = findings(d).filter((f) => !opt.vod || ownKeys.has(f.vod)), archive = archiveOf(d, d.vodList), runs = runsOf(d).filter((r) => r.isRun), idOf = (r) => String(r.id || r.at);
 for (const [k, t] of [['note', 'Note'], ['missing', 'Missing from it']]) if (d[k] && d[k].length && !opt.json) console.log(`${t}: ${typeof d[k] === 'string' ? plain(d[k]) : d[k].map((m) => plain(`${m.what} (${m.why})`)).join('; ')}\n`);
 if (opt.lost) {

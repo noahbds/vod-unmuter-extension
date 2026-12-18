@@ -6,19 +6,23 @@ import { lengthsOf } from '../awake.js';
 import { folderInfo, parseRanges } from '../signals.js';
 import { span } from './words.js';
 
-// ---- VODs
+// VODs.
 export const RESULTS = {
   failed: 'Failed', partly: 'Partly saved', removed: 'Saved, then deleted here', notsaved: 'Not saved', saved: 'Saved', gone: 'All deleted', unmuted: 'Nothing muted', live: 'Still live', unchecked: 'Muted, not checked yet', unknown: 'Not known',
 };
-// What auto-save's own record of a VOD says (autoState.vods, kept 61 days;
-// background/run-results.js, twitch-vods.js), also for those whose lines are gone.
+/**
+ * What auto-save's own record of a VOD says (autoState.vods, kept 61 days;
+ * background/run-results.js, twitch-vods.js), also for those whose lines are
+ * gone. Done without a run counts as checked: all of it was saved while you
+ * watched.
+ */
 function recordOf(d, vodId) {
   const r = d.autoState && d.autoState.vods && d.autoState.vods[vodId];
   if (!r) return null;
-  const checked = !!(r.lastRun || (r.done && r.muted)); // (done without a run: all of it was saved while you watched)
+  const checked = !!(r.lastRun || (r.done && r.muted));
   return { vodId: String(vodId), channel: r.channel || '', title: r.title || '', endedAt: r.endedAt || null, createdAt: Date.parse(r.createdAt) || null, live: !!r.live, at: r.lastRun || 0, muted: r.muted || 0, mutedSeconds: r.mutedSeconds || 0, restorable: checked ? r.restorable || 0 : null, saved: r.saved || 0, error: r.error || '', skip: r.skip || '', quiet: !r.muted && (r.mutedSeconds === 0 || !!r.done || (!!r.lastRun && !r.error)) };
 }
-// Of a VOD known only from auto-save's record (or the mute watch's: none).
+/** Of a VOD known only from auto-save's record (or the mute watch's: none). */
 function resultOf(rec, savedHere, watch) {
   const early = (rec && rec.live) || (!rec && watch && watch.live) ? 'live' : (rec && (rec.muted || rec.mutedSeconds)) || (watch && watch.mutedSec) ? 'unchecked' : 'unknown';
   if (!rec) return early;
@@ -28,24 +32,30 @@ function resultOf(rec, savedHere, watch) {
   if (rec.saved) return rec.saved >= rec.restorable ? 'saved' : 'partly';
   return rec.restorable ? 'notsaved' : early === 'unknown' && rec.quiet ? 'unmuted' : early;
 }
-// Muted parts whose original was already deleted when they were first
-// checked: nothing could have saved them. The check history says which, per
-// check; without one, what was never seen there.
+/**
+ * Muted parts whose original was already deleted when they were first
+ * checked: nothing could have saved them. The check history says which, per
+ * check; without one, what was never seen there.
+ */
 function goneFirstOf(v) {
   if (v.checks.length) return v.checks.reduce((n, c) => n + (c.firstDeleted || 0), 0);
   if (v.restorable === null) return 0;
   const seen = ((v.stat && v.stat.checks) || []).map((c) => c.restorable).concat(((v.stat && v.stat.auto) || []).map((a) => a.restorable || 0));
   return Math.max(0, v.muted - Math.max(v.restorable, v.savedParts, v.rec ? v.rec.saved : 0, ...seen));
 }
-// Every VOD traced, saved, watched for muting or known to auto-save, newest
-// activity first. Only those with a folder (`key`) have a page of their own.
+/**
+ * Every VOD traced, saved, watched for muting or known to auto-save, newest
+ * activity first (those auto-save recorded, by Twitch id; the saved VODs when
+ * the page is known). Only those with a folder (`key`) have a page of their
+ * own.
+ */
 export function vodList(d) {
   const by = new Map();
   const at = (key) => { if (!by.has(key)) by.set(key, { key, stat: null, saved: null }); return by.get(key); };
   for (const s of d.stats) if (s.vod) at(s.vod).stat = s;
   for (const v of d.vods) if (v.segments > 0 || (v.dev && v.dev.checks && v.dev.checks.length) || by.has(v.vod)) at(v.vod).saved = v;
   const watches = new Map(Object.values(d.muteWatch || {}).map((w) => [String(w.vodId), w]));
-  const recorded = new Set(); // (by Twitch id)
+  const recorded = new Set();
   const out = [...by.values()].map((v) => {
     const { stat: s, saved: r } = v;
     const f = folderInfo(v.key);
@@ -78,7 +88,7 @@ export function vodList(d) {
     if (v.result === 'unknown') v.result = resultOf(rec, true, v.watch);
     return v;
   });
-  const here = d.page !== false; // the saved VODs are known
+  const here = d.page !== false;
   for (const id of new Set([...watches.keys(), ...Object.keys((d.autoState && d.autoState.vods) || {}).filter((x) => !recorded.has(x))])) {
     const w = watches.get(id) || null, rec = recordOf(d, id);
     const v = { key: '', vodId: id, channel: (rec && rec.channel) || (w && w.channel) || '', title: (rec && rec.title) || '', stat: null, saved: null, watch: w, rec, checks: [], lost: 0, muted: rec ? rec.muted : 0, restorable: rec && rec.muted ? rec.restorable : null, savedParts: !here && rec ? rec.saved : 0,
@@ -88,10 +98,13 @@ export function vodList(d) {
   }
   return out.sort((a, b) => b.last - a.last);
 }
-// What auto-save leaves alone because you don't need it (extension/
-// leave-alone.js), and the VODs you are partway through: [{ vodId, key,
-// channel, title, reason ('deleted', 'watched', ''), at, played, length }].
+/**
+ * What auto-save leaves alone because you don't need it (extension/
+ * leave-alone.js), and the VODs you are partway through: [{ vodId, key,
+ * channel, title, reason ('deleted', 'watched', ''), at, played, length }].
+ */
 export const LEFT_ALONE = { deleted: 'You deleted it', watched: 'You watched it whole', '': 'Not yet' };
+/** The VODs auto-save left alone, and why. */
 export function leftAlone(d, vods = vodList(d)) {
   const state = d.autoState || {}, recs = state.vods || {}, deleted = state.deleted || {}, watched = d.watched || {};
   const byId = new Map(vods.filter((v) => v.vodId).map((v) => [String(v.vodId), v]));
@@ -103,11 +116,14 @@ export function leftAlone(d, vods = vodList(d)) {
     return { vodId: id, key: v.key || '', channel: v.channel || rec.channel || '', title: v.title || rec.title || '', reason, at: deleted[id] || (w && w.at) || 0, played, length, live: !!rec.live, stretches: w ? w.played : [] };
   }).sort((a, b) => !a.reason - !b.reason || b.at - a.at);
 }
-// Each muted part of a VOD, from its traces: [{ num, start, state, from,
-// source, asked, seen, requests }], by number. `allSaved`: the VOD's record
-// says so, but not how each part is stored (older exports). `known`: `stored` is all
-// there is now, so a part saved once and not in it was deleted since.
+/**
+ * Each muted part of a VOD, from its traces: [{ num, start, state, from,
+ * source, asked, seen, requests }], by number. `allSaved`: the VOD's record
+ * says so, but not how each part is stored (older exports). `known`: `stored` is all
+ * there is now, so a part saved once and not in it was deleted since.
+ */
 export const PART_STATES = { saved: 'Saved', compressed: 'Saved, compressed', removed: 'Saved, then deleted here', restorable: 'Restorable, not saved', failed: 'Failed', gone: 'Deleted by Twitch', skipped: 'Not checked' };
+/** A VOD's parts and what happened to each, from its lines and what is stored. */
 export function partMap(lines, stored = [], allSaved = false, known = false) {
   const parts = new Map();
   const at = (n) => { if (!parts.has(n)) parts.set(n, { num: n, state: 'skipped', seen: 0 }); return parts.get(n); };
@@ -128,7 +144,7 @@ export function partMap(lines, stored = [], allSaved = false, known = false) {
   if (allSaved && !stored.length) for (const p of parts.values()) if (p.state === 'restorable') p.state = 'saved';
   return [...parts.values()].sort((a, b) => a.num - b.num);
 }
-// A VOD's story: [{ t, ms, kind, text, bad }], oldest first.
+/** A VOD's story: [{ t, ms, kind, text, bad }], oldest first. */
 export function timeline(v, traces = [], bg = []) {
   const out = [];
   const add = (t, kind, text, more) => { if (t) out.push(Object.assign({ t, kind, text }, more)); };

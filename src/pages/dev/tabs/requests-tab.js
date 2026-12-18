@@ -4,11 +4,14 @@ import { answersByHour, successGrid, wasteOf } from '../../../dev/analysis/waste
 import { clockTicks, grid, markersOf, stacked } from '../kit/graphs.js';
 import { card, el, fill, legend, muted, num, plural, qualityName, select, table, when } from '../kit/dev-ui.js';
 
+/** A share as a percentage: "under 1%" when small. */
 const pct = (x) => (x === 0 ? '0%' : x < 0.01 ? 'under 1%' : `${Math.round(100 * x)}%`);
 const VIEWS = { file: 'Each file name', quality: 'Quality', name: 'Original or "-unmuted"', container: 'MP4 or TS', age: 'Age of the VOD', channel: 'Channel' };
 let state = { by: 'file', channel: '', container: '' };
+/** A file kind's name, with the quality as the player names it. */
 const fileName = (n) => { const [q, ...s] = n.split(' '); return [qualityName(q), ...s].join(' '); };
 
+/** The Requests tab. */
 export function requestsTab(app) {
   const box = el('div', { id: 'requests' });
   const draw = () => {

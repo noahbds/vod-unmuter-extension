@@ -6,6 +6,7 @@ import { lineChart, markersOf, timeAxis } from '../kit/graphs.js';
 import { badge, card, el, legend, link, muted, num, plural, size, table, when } from '../kit/dev-ui.js';
 
 const WHY = { deleteSavedVods: 'By hand', expireSaved: 'Too old', room: 'Storage limit', deleteSavedSegments: 'Watched' };
+/** The storage used over time. */
 export function spaceOverTime(app) {
   const { d } = app, now = d.live ? Date.now() : d.now, samples = d.space || [], f = forecast(samples, d.vods, d.settings, now), box = el('div', { id: 'space' });
   const removed = d.stats.flatMap((s) => (s.removed || []).map((x) => Object.assign({ vod: s.vod }, x))).sort((a, b) => a.t - b.t);
@@ -31,8 +32,9 @@ export function spaceOverTime(app) {
   return box;
 }
 
-// Saves and compressions come from their own traces, one row per pass.
+/** Saves and compressions come from their own traces, one row per pass. */
 let only = false;
+/** What was removed from storage, and why. */
 function changes(app, removed) {
   const { d } = app, out = el('div', { id: 'changes' }), name = (vod) => { const v = app.vodByKey.get(vod); return v ? link(v.channel || 'VOD', () => app.openVod(vod)) : vod || ''; };
   const rows = d.stats.flatMap((s) => s.saves.filter((x) => x.added > 0).map((x) => ({ t: x.t, vod: s.vod, what: 'Saved', kind: 'good', parts: x.added, bytes: null, why: x.run ? `auto-save run ${x.run}` : 'while you watched, or by hand', l: { vod: s.vod, stages: ['save'] } })).concat(s.vod ? s.compress.filter((x) => x.changed > 0).map((x) => ({ t: x.t, vod: s.vod, what: 'Compressed', kind: '', parts: x.changed, bytes: -x.freed, why: x.encoder || '', l: { vod: s.vod, stages: ['compress'] } })) : []))

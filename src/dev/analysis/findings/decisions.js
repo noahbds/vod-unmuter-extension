@@ -1,25 +1,29 @@
-// Dev version. Pure: what auto-save decided about one VOD, run after run.
-
-// ---- auto-save's decisions about one VOD
-// Each look at the channels leaves one trace about every recent VOD ("VOD
-// selection: 0 to save of 203"). On a VOD's page: what was decided about that
-// VOD, the same decision several times in a row as one line.
+/**
+ * Dev version. Pure: what auto-save decided about one VOD, run after run.
+ * Auto-save's decisions about one VOD.
+ * Each look at the channels leaves one trace about every recent VOD ("VOD
+ * selection: 0 to save of 203"). On a VOD's page: what was decided about that
+ * VOD, the same decision several times in a row as one line.
+ */
 export const isSelection = (l) => l.stage === 'auto-save' && /^VOD selection: /.test(l.text);
+/**
+ * - Stored apart for the last runs, a moment after the trace.
+ * - Too long for a trace: the start of its JSON.
+ */
 function decisionIn(l, selections, vodId) {
-  // Stored apart for the last runs, a moment after the trace.
   const near = selections.filter((s) => Math.abs(s.at - l.t) < 5000).sort((a, b) => Math.abs(a.at - l.t) - Math.abs(b.at - l.t))[0];
   const own = near && near.decisions.find((x) => String(x.vodId) === vodId);
   if (own) return Object.assign({ run: near.run }, own);
   const d = l.data || {};
   if (d.decisions) { const x = d.decisions.find((y) => String(y.vodId) === vodId); return x && { why: x.decision, muted: x.mutedSecondsApi, live: x.live, endedAt: x.endedAt }; }
-  // Too long for a trace: the start of its JSON.
   const from = d.truncated ? d.json.indexOf(`"vodId":"${vodId}"`) : -1;
   if (from < 0) return null;
   const m = /"decision":("(?:[^"\\]|\\.)*")/.exec(d.json.slice(from + 1).split('"vodId":')[0]);
   return m && { why: JSON.parse(m[1]) };
 }
-// (Not the hour or "2.1 h ago": they change each time.)
+/** (Not the hour or "2.1 h ago": they change each time.) */
 const sameWhy = (why) => why.replace(/[\d.]+ h ago/g, '').replace(/checked again at .*/, '');
+/** Why auto-save took or left a VOD, run by run, as lines. */
 export function decisionLines(d, vodId) {
   const out = [];
   if (!vodId) return out;

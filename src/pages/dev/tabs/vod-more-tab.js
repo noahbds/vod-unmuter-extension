@@ -9,7 +9,7 @@ import { devAsk } from '../data/data.js';
 import { lineChart, timeAxis } from '../kit/graphs.js';
 import { badge, el, fill, legend, muted, num, plural, qualityName, select, table, when } from '../kit/dev-ui.js';
 
-// ---- what was left at each check, with what was saved by then
+/** What was left at each check, with what was saved by then. */
 export function leftOverTime(app, v) {
   const looks = checksOf(v), saves = ((v.stat && v.stat.saves) || []).filter((x) => x.added > 0);
   if (looks.length < 2 && !saves.length) return null;
@@ -22,10 +22,12 @@ export function leftOverTime(app, v) {
     lineChart([left, saved].filter((s) => s.points.length), { x: timeAxis(from, Math.max(to, from + 6e4)), y: { most: of }, marks: v.endedAt && v.endedAt >= from ? [{ from: v.endedAt, to: v.endedAt, kind: 'start', tip: `The stream ended ${when(v.endedAt)}` }] : [], label: 'Parts still on Twitch at each check' }));
 }
 
-// ---- playlists
+/**
+ * Playlists. An unchanged one isn't kept twice: one entry per text, at its
+ * first date.
+ */
 export function playlists(app, traces) {
   const { d } = app, box = el('div', { id: 'playlistDiff' }), all = traces.filter((l) => l.stage === 'answer' && l.data && l.data.kind === 'quality playlist' && (l.data.answer || l.data.text)).sort((a, b) => a.t - b.t);
-  // (An unchanged one isn't kept twice: one entry per text, at its first date.)
   const kept = [...new Map(all.map((l) => [l.data.answer || l.data.text, l]).reverse()).values()].sort((a, b) => a.t - b.t);
   if (!kept.length) return null;
   const name = (l) => `${when(l.t)}, ${qualityName(l.q) || 'playlist'}`, texts = new Map(), out = el('div');
@@ -57,7 +59,7 @@ export function playlists(app, traces) {
   return box;
 }
 
-// ---- the player's buffer, with what happened to it
+/** The player's buffer, with what happened to it. */
 export function bufferChart(app, lines, traces) {
   const looks = bufferLooks(lines);
   if (!looks.length) return null;
@@ -74,11 +76,13 @@ export function bufferChart(app, lines, traces) {
     groups.length > 1 ? muted(`The last of ${num(groups.length)} times it was watched, since ${when(from)}.`) : '');
 }
 
-// ---- a job at work in a tab: what each part waits for
+// A job at work in a tab: what each part waits for.
 const JOB = { saved: ['saved', 'Saved'], restorable: ['restorable', 'To save'], unchecked: ['skipped', 'Not checked yet'], deleted: ['gone', 'Deleted'], skipped: ['skipped', 'Skipped'], unknown: ['failed', 'No answer'] };
+/** A job's state in the page, for a VOD. */
 export function jobInspector(app, key) {
   const box = el('div', { id: 'job' });
   let timer = null, open = false, seen = false;
+  /** - no tab: nothing is at work */
   const read = async () => {
     clearTimeout(timer);
     const job = app.live && app.live.tabs.flatMap((t) => t.jobs).find((j) => j.vod === key);
@@ -86,7 +90,7 @@ export function jobInspector(app, key) {
       try {
         const { job: j } = await devAsk({ act: 'job', vod: key }, { open: false, quiet: true });
         if (j) { draw(j); seen = true; } else if (seen) fill(box, el('h2', null, 'At work'), muted('No tab works on this VOD any more.'));
-      } catch (e) { /* no tab: nothing is at work */ }
+      } catch (e) {}
     }
     if (box.isConnected) timer = setTimeout(() => (document.hidden ? (timer = setTimeout(read, 2000)) : read()), 2000);
   };

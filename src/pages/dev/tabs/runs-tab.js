@@ -9,13 +9,15 @@ import { lanes } from '../kit/charts.js';
 import { badge, el, fill, legend, link, long, muted, num, plural, select, span, table, when } from '../kit/dev-ui.js';
 
 const H = 36e5, GAP = 50 * 6e4;
+/** A run's key. */
 export const runKey = (r) => String(r.id || r.at);
 export const STARTED_BY = { alarm: 'Every 20 min', asked: 'You (Check now)', 'end-watch': 'New muting seen' };
+/** What started a run, in words. */
 export const startedBy = (r) => STARTED_BY[r.kind] || r.kind;
 const MARKS = { installed: 'Extension installed or reloaded', 'browser started': 'Browser started', 'browser-start': 'Browser started', 'failure switches': 'Failure switches' };
 const C_LEVEL = { timeout: 'bad', failed: 'bad', closed: 'warn', silent: 'warn', done: 'good' };
 
-// A run in numbers: what the list and its own page both say.
+/** A run in numbers: what the list and its own page both say. */
 export function runFacts(r, app) {
   const p = r.phases, live = liveOf(app, r);
   const failed = p.filter((x) => !x.ok), withSound = p.filter((x) => x.ok && x.restorable);
@@ -32,20 +34,25 @@ export function runFacts(r, app) {
     worked: !!(p.length || (r.work && r.work.length)),
   };
 }
+/** A badge for how a run's compression went. */
 export const compressBadge = (c) => (c ? badge(COMPRESS[c.kind], C_LEVEL[c.kind]) : '');
 
-// What the open Twitch tabs say about run `r` now: the VODs it's at, and
-// the compression after it.
+/**
+ * What the open Twitch tabs say about run `r` now: the VODs it's at, and
+ * the compression after it.
+ */
 function liveOf(app, r) {
   const tabs = (app.d.live && app.live && Date.now() - app.live.at < 20000 && app.live.tabs) || [];
   const done = new Set(r.phases.map((p) => p.vod)), jobs = new Map();
   if (!r.finishedAt) for (const t of tabs) for (const j of t.jobs) if (j.auto && j.run === r.id && !done.has(j.vod)) jobs.set(j.vod, j);
   return { jobs: [...jobs.values()], compress: r.finishedAt && !r.compressedAt ? (tabs.find((t) => t.compress) || {}).compress : null };
 }
+/** What a run in progress is doing, in words. */
 export const doing = (j) => (j.room ? `storage nearly full: first compressing ${num(j.room.done)} of ${num(j.room.total)} older parts` : j.compressing ? `compressing ${num(j.compressDone)} of ${num(j.compressTotal)}` : j.checked < j.muted && !j.finished ? `checking ${num(j.checked)} of ${num(j.muted)}` : `saving ${num(j.saved)} of ${num(j.restorable)}`);
+/** How far a compression is, in words. */
 export const squeezed = (c) => `compressing ${num(c.done)} of ${plural(c.total, 'part')}${c.vods > 1 ? `, ${plural(c.vods, 'VOD')}` : ''}${c.silentMs > 6e4 ? `, nothing new for ${span(c.silentMs)}` : ''}`;
 
-// What went wrong in a run, in a few words.
+/** What went wrong in a run, in a few words. */
 export function runProblems(r, f) {
   const out = [];
   if (/^skipped/.test(r.result || '')) out.push(['Skipped, the one before was still going', '']);
@@ -58,8 +65,10 @@ export function runProblems(r, f) {
 }
 
 const SPANS = { 6: 'Last 6 hours', 24: 'Last 24 hours', 72: 'Last 3 days', 168: 'Last 7 days' };
-let view = { hours: '24', show: 'worked' }; // kept between visits
+/** Kept between visits */
+let view = { hours: '24', show: 'worked' };
 
+/** The Runs tab. */
 export function runsTab(app) {
   const box = el('div'), out = el('div'), asked = el('div', { id: 'runAsked' });
   const hours = select({ 'aria-label': 'Time shown' }, Object.entries(SPANS), view.hours);
@@ -89,6 +98,7 @@ export function runsTab(app) {
   return { el: box, refresh: draw, live: true };
 }
 
+/** The runs as a table. */
 function runTable(app, rows) {
   const cols = [
     ['Started', ({ r }) => when(r.at)], ['Started by', ({ r }) => startedBy(r)],
@@ -110,13 +120,14 @@ function runTable(app, rows) {
   return el('div', { class: 'scroll' }, el('table', { id: 'runs' }, el('thead', null, el('tr', null, cols.map(([t, , c]) => el('th', { class: c }, t)))), el('tbody', null, body)));
 }
 
-// ---- run now, and what a run would pick
+/** Run now, and what a run would pick. */
 export const decisionTable = (app, list) => table([
   ['Channel', (x) => x.channel], ['VOD', (x) => { const v = app.vods.find((y) => y.vodId && y.vodId === String(x.vodId)); return v && v.key ? link(x.vodId, () => app.openVod(v.key), v.title) : x.vodId; }],
   ['Ended', (x) => (x.live ? 'live' : when(Date.parse(x.endedAt)))], ['Muted', (x) => (x.muted == null ? '?' : `${num(x.muted)} s`), 'num'], ['Saved', (x) => (x.restorable ? `${num(x.saved)} of ${num(x.restorable)}` : ''), 'num'],
   ['Decision', (x) => (/^to save/.test(x.why) ? el('b', null, x.why) : x.why)],
 ], list.slice().sort((a, b) => /^to save/.test(b.why) - /^to save/.test(a.why)));
 
+/** The Runs tab's buttons. */
 function controls(app, out) {
   const say = (...x) => fill(out, ...x);
   const go = (label, all, title) => el('button', { type: 'button', title, onclick: async (e) => {

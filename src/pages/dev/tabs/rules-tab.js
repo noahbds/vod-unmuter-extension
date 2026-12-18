@@ -11,12 +11,12 @@ const LEVELS = { 3: 'Serious', 2: 'Look', 1: 'Note' }, KIND = { 3: 'bad', 2: 'wa
 const EMPTY = { id: '', title: '', level: 2, filter: {}, atLeast: 1, per: 'log', within: 0 };
 let draft = EMPTY;
 
-// Its problems in one log: only the lines that match are read.
+/** Its problems in one log: only the lines that match are read. */
 export async function tryRule(rule, d) {
   const r = await d.query(Object.assign({}, rule.filter, { limit: MOST }));
   return runRule(rule, r.lines);
 }
-// Kept rules, for the Overview: the answer is remembered for this log.
+/** Kept rules, for the Overview: the answer is remembered for this log. */
 export async function ownFindings(d, rules) {
   const key = JSON.stringify(rules);
   if (d.own && d.own.key === key) return d.own.list;
@@ -24,8 +24,10 @@ export async function ownFindings(d, rules) {
   d.own = { key, list };
   return list;
 }
+/** The rules kept in storage. */
 export const keptRules = async () => (await api.storage.local.get({ devRules: [] })).devRules;
 
+/** The Rules tab. */
 export function rulesTab(app) {
   const box = el('div', { id: 'rules' }), result = el('div'), kept = el('div');
   const input = (type, attrs, value) => { const i = el('input', Object.assign({ type }, attrs)); i.value = value ?? ''; return i; };

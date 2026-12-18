@@ -1,13 +1,17 @@
 // Dev version. Pure: a real VOD as a small test file. Which parts were muted
 // and which files Twitch had, as the checks saw them, for the simulated VODs
 // of the tests to play again. No sound, title, channel or address.
-//
+import { fileOf, isGoneStatus, parseRanges } from './signals.js';
+
 //   { format, container, parts, muted: [numbers], qualities,
 //     files: { number: { "chunked/.ts": true, "chunked/-unmuted.ts": false } } }
 // A file nobody asked about isn't there: unknown, not deleted.
-import { fileOf, isGoneStatus, parseRanges } from './signals.js';
 
 export const TEST_FORMAT = 1;
+/**
+ * - There first, deleted later: the test plays the VOD as the first check found
+ *   it.
+ */
 export function testFileOf(v, traces) {
   const files = {}, muted = new Set(), qualities = new Set();
   let container = (v.stat && v.stat.container) || '', parts = 0;
@@ -25,7 +29,6 @@ export function testFileOf(v, traces) {
     if (!container) container = f.ext;
     qualities.add(f.q);
     const name = `${f.q}/${f.sfx}.ts`, of = files[f.num] || (files[f.num] = {});
-    // There first, deleted later: the test plays the VOD as the first check found it.
     if (of[name] !== true) of[name] = d.status === 200;
   }
   const list = [...muted].sort((a, b) => a - b);

@@ -1,15 +1,15 @@
 // Dev version. Pure: problem rules written on the Dev page, tried on the log
 // before they are kept. A rule is data, not code (an extension may not run
 // code made from text): which lines, and how many of them are a problem.
-//
+import { matcher } from './signals.js';
+
 // { id, title, level (1-3), filter (signals.js matcher), atLeast, per
 //   ('log' | 'vod' | 'part' | 'run'), within (minutes, 0: the whole log) }
-import { matcher } from './signals.js';
 
 export const PER = { log: 'in the whole log', vod: 'for one VOD', part: 'for one part', run: 'in one run' };
 const keyOf = { log: () => '', vod: (l) => l.vod || '', part: (l) => `${l.vod || ''} ${l.seg ?? ''}`, run: (l) => l.run || '' };
 
-// What is wrong with a rule, or ''.
+/** What is wrong with a rule, or ''. */
 export function ruleError(r) {
   const f = (r && r.filter) || {};
   if (!String((r && r.title) || '').trim()) return 'It needs a name.';
@@ -18,7 +18,7 @@ export function ruleError(r) {
   return '';
 }
 
-// Where it finds a problem: [{ level, at, vod, count, text, filter }].
+/** Where it finds a problem: [{ level, at, vod, count, text, filter }]. */
 export function runRule(r, lines) {
   const match = matcher(r.filter), by = new Map(), key = keyOf[r.per] || keyOf.log, within = (Number(r.within) || 0) * 6e4;
   for (const l of lines) { if (!match(l) || (r.per !== 'log' && !key(l).trim())) continue; const k = key(l); if (!by.has(k)) by.set(k, []); by.get(k).push(l); }

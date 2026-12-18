@@ -2,7 +2,7 @@
 // that time for the whole page, and save any of them as a picture.
 import { download, el, link, span, when } from './dev-ui.js';
 
-// ---- drag to pick a time. A plot with data-from and data-to (times) is one.
+/** Drag to pick a time. A plot with data-from and data-to (times) is one. */
 export function dragToZoom(onpick) {
   let at = null, box = null, menu = null;
   const close = () => { if (menu) menu.remove(); if (box) box.remove(); menu = box = at = null; };
@@ -26,7 +26,7 @@ export function dragToZoom(onpick) {
   document.addEventListener('pointerup', (e) => {
     if (!at || !box) { at = null; return; }
     if (menu) return;
-    // (The click that ends a drag opens nothing under it.)
+    /** (The click that ends a drag opens nothing under it.) */
     const swallow = (c) => { c.stopPropagation(); c.preventDefault(); };
     addEventListener('click', swallow, true);
     setTimeout(() => removeEventListener('click', swallow, true), 0);
@@ -42,9 +42,10 @@ export function dragToZoom(onpick) {
   return close;
 }
 
-// ---- a chart as a picture: its HTML and the page's styles in an SVG, drawn
+// A chart as a picture: its HTML and the page's styles in an SVG, drawn.
 // on a canvas. Nothing is fetched.
 let styles = null;
+/** A chart as a PNG picture. */
 export async function pictureOf(chart) {
   if (styles === null) styles = [...document.styleSheets].flatMap((s) => { try { return [...s.cssRules].map((r) => r.cssText); } catch (e) { return []; } }).join('\n');
   const r = chart.getBoundingClientRect(), pad = 14, title = titleOf(chart), head = title ? 26 : 0, W = Math.ceil(r.width + 2 * pad), hgt = Math.ceil(r.height + 2 * pad + head), copyOf = chart.cloneNode(true), legend = chart.previousElementSibling, key = legend && legend.classList.contains('legend') ? legend.cloneNode(true) : null, extra = key ? Math.ceil(legend.getBoundingClientRect().height) + 6 : 0;
@@ -61,11 +62,12 @@ export async function pictureOf(chart) {
   g.drawImage(img, 0, 0);
   return new Promise((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error('this browser can\'t draw it'))), 'image/png'));
 }
+/** A chart's title, for its picture's file name. */
 function titleOf(chart) {
   for (let x = chart; x && x.id !== 'main'; x = x.parentElement) for (let p = x.previousElementSibling; p; p = p.previousElementSibling) if (p.tagName === 'H2') return p.textContent; else { const h = p.querySelector && [...p.querySelectorAll('h2')].pop(); if (h) return h.textContent; }
   return '';
 }
-// A button in the corner of the chart under the pointer (or focused).
+/** A button in the corner of the chart under the pointer (or focused). */
 export function pictureButton() {
   const b = el('button', { type: 'button', class: 'picture-button', hidden: '', title: 'Save this chart as a PNG' }, 'PNG');
   let chart = null;

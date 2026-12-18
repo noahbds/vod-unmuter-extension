@@ -2,16 +2,18 @@
 // long Twitch keeps each one's originals.
 import { vodList } from './vods.js';
 
-// ---- channels
+// Channels.
 export const KEEPS = { none: 'Never seen there', short: 'Goes fast', long: 'Stays for days', '': 'Not known yet' };
-const LATE_HOURS = 36; // src/background/channel-vods.js LATE_AFTER_HOURS
+/** Src/background/channel-vods.js LATE_AFTER_HOURS */
+const LATE_HOURS = 36;
+/** How long a channel's VODs keep their muted parts, from its looks. */
 export function keepsOf(looks) {
   const late = looks.filter((x) => x[0] > LATE_HOURS).pop();
   if (late && late[1]) return 'long';
   if (!looks.some((x) => !x[1])) return '';
   return looks.some((x) => x[1]) ? 'short' : 'none';
 }
-// One row per channel with a VOD or a remembered look, most at risk first.
+/** One row per channel with a VOD or a remembered look, most at risk first. */
 export function channels(d) {
   const by = new Map();
   const at = (login) => { const k = String(login).toLowerCase(); if (!by.has(k)) by.set(k, { login: k, name: k, looks: [], vods: 0, muted: 0, saved: 0, lost: 0, goneFirst: 0, gone: 0, bytes: 0, last: 0 }); return by.get(k); };

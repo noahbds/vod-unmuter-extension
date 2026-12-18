@@ -6,16 +6,18 @@ import { folderInfo } from './signals.js';
 
 const CHANNEL = /^(channel|channels|autoChannels|channel_name|login|displayName|owner|broadcaster)$/i, CODES = new Set(['stage', 'where', 'level', 'kind', 'source', 'result', 'state', 'action', 'act', 'status', 'outcome', 'tool', 'rule', 'q', 'quality', 'version', 'ver', 'userAgent']);
 const NAME = /^[a-z0-9_]{2,30}$/i;
+/** `s` escaped for a regular expression. */
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-// Every name in it, by where names are kept.
+/** Every name in it, by where names are kept. */
 function namesIn(x) {
   const channels = new Set(), titles = new Set(), ids = new Set(), folders = new Set();
   const channel = (v) => { if (typeof v === 'string' && NAME.test(v)) channels.add(v.toLowerCase()); };
   const folder = (v) => { const f = folderInfo(v); if (f.channel) { folders.add(v); channel(f.channel); } };
+  /** Collects the names to replace; a channel name in another alphabet is a title. */
   const walk = (v, key) => {
     if (typeof v === 'string') {
-      if (CHANNEL.test(key)) { channel(v); if (v && !NAME.test(v)) titles.add(v); /* (a name in another alphabet) */ } else if (/title$/i.test(key) && v.length > 3) titles.add(v); else if (/^vod_?ids?$/i.test(key) && /^\d{6,}$/.test(v)) ids.add(v);
+      if (CHANNEL.test(key)) { channel(v); if (v && !NAME.test(v)) titles.add(v); } else if (/title$/i.test(key) && v.length > 3) titles.add(v); else if (/^vod_?ids?$/i.test(key) && /^\d{6,}$/.test(v)) ids.add(v);
       if (v.length > 30 && v.length < 2000) for (const m of v.matchAll(/[0-9a-f]{20}_[a-z0-9_]+_\d+_\d{10}/g)) folder(m[0]);
       return;
     }
@@ -24,7 +26,7 @@ function namesIn(x) {
     if (!v || typeof v !== 'object') return;
     for (const [k, y] of Object.entries(v)) {
       if (folderInfo(k).channel) folder(k); else if (/^\d{9,}$/.test(k)) ids.add(k); else if (/^channels$/i.test(key)) channel(k);
-      if (/^channels$/i.test(key) && y && typeof y.name === 'string' && !NAME.test(y.name)) titles.add(y.name); // (a name in another alphabet)
+      if (/^channels$/i.test(key) && y && typeof y.name === 'string' && !NAME.test(y.name)) titles.add(y.name);
       walk(y, k);
     }
   };
@@ -32,7 +34,7 @@ function namesIn(x) {
   return { channels, titles, ids, folders };
 }
 
-// The same data with the names replaced: { data, map (real -> made up) }.
+/** The same data with the names replaced: { data, map (real -> made up) }. */
 export function anonymize(x) {
   const { channels, titles, ids, folders } = namesIn(x), map = new Map();
   const pad = (n) => String(n).padStart(3, '0');
@@ -43,7 +45,7 @@ export function anonymize(x) {
   let t = 0;
   const longest = (a, b) => b.length - a.length, texts = new Map();
   for (const title of titles) { const fake = `Title ${++t}`; for (const form of [title, title.slice(0, 80), JSON.stringify(title).slice(1, -1), JSON.stringify(title.slice(0, 80)).slice(1, -1)]) if (!texts.has(form)) texts.set(form, fake); }
-  // (Titles first, whole; then folders and ids; names last, as whole words.)
+  /** (Titles first, whole; then folders and ids; names last, as whole words.) */
   const group = (list) => list.map(esc).join('|') || '(?!)';
   const inText = [[new RegExp(group([...folders].sort(longest)), 'g'), (m) => map.get(m)], [new RegExp(`(?<!\\d)(?:${group([...ids])})(?!\\d)`, 'g'), (m) => map.get(m)], [new RegExp(`(?<![a-z0-9_])(?:${group([...channels].sort(longest))})(?![a-z0-9_])`, 'gi'), (m) => map.get(m.toLowerCase())]];
   const titleRe = [...texts.keys()].sort(longest), TITLES = titleRe.length ? new RegExp(group(titleRe), 'g') : null;

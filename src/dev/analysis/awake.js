@@ -3,17 +3,22 @@
 // that was open then reads as an hour long. The sleeps are known apart
 // (sleep.js), often noted after the line they explain: so the summaries keep
 // what took long (dev/analysis/aggregate.js `long`), and the sleep is taken out here,
-// when they are read.
 import { bucketOf, PART_STEPS } from './aggregate.js';
 import { HANG_MS } from './signals.js';
 import { addSleep, asleepMs } from './sleep.js';
 
-const STEPS = Object.keys(PART_STEPS).reverse(); // the last one ended when the line was written
+// when they are read.
+
+/** The last one ended when the line was written */
+const STEPS = Object.keys(PART_STEPS).reverse();
+/** Every sleep the VODs' statistics know of, joined. */
 const allSleeps = (stats) => stats.flatMap((s) => s.sleeps || []).reduce(addSleep, []);
 
-// Auto-save's time on one VOD, per kind of step ([kind, start, ms, name],
-// aggregate.js segsOf). Older logs have only each kind's length: laid out one
-// after the other.
+/**
+ * Auto-save's time on one VOD, per kind of step ([kind, start, ms, name],
+ * aggregate.js segsOf). Older logs have only each kind's length: laid out one
+ * after the other.
+ */
 export function stepsOf(a) {
   if (a.segs && a.segs.length) return a.segs.map(([k, at, ms, name]) => ({ k, from: a.start + at, to: a.start + at + ms, name }));
   const out = [];
@@ -21,22 +26,25 @@ export function stepsOf(a) {
   for (const [k, ms] of [['other', Math.max(0, a.ms - a.check - a.save - a.compress)], ['check', a.check], ['save', a.save], ['compress', a.compress]]) if (ms > 0) { out.push({ k, from: at, to: at + ms, guessed: true }); at += ms; }
   return out;
 }
+/** An auto-save's times without the time the computer slept. */
 function awakeSteps(a, sleeps) {
   const out = { ms: a.ms - asleepMs(sleeps, a.start, a.t), check: a.check, save: a.save, compress: a.compress };
   for (const s of stepsOf(a)) if (out[s.k] !== undefined) out[s.k] = Math.max(0, out[s.k] - asleepMs(sleeps, s.from, s.to));
   return out;
 }
-// Its lengths { ms, check, save, compress } (the positions stay the clock's).
+/** Its lengths { ms, check, save, compress } (the positions stay the clock's). */
 export const lengthsOf = (a) => a.awake || a;
 
-// A saved part's steps (PART_STEPS), one after the other up to `to`.
+/** A saved part's steps (PART_STEPS), one after the other up to `to`. */
 export function awakeParts(steps, to, sleeps) {
   const out = {};
   for (const k of STEPS) { out[k] = steps[k] - asleepMs(sleeps, to - steps[k], to); to -= steps[k]; }
   return out;
 }
 
+/** Takes `n` from o[k], not below 0. */
 const less = (o, k, n) => { if (o && o[k] !== undefined) o[k] = Math.max(0, o[k] - n); };
+/** A VOD's statistics without the time the computer slept. */
 function awakeStat(s, sleeps) {
   const slept = (x, ms = x.ms) => (ms > 0 ? asleepMs(sleeps, x.t - ms, x.t) : 0);
   const shorter = (x) => { const n = slept(x); return n ? Object.assign({}, x, { ms: x.ms - n, asleep: n }) : x; };
@@ -70,15 +78,20 @@ function awakeStat(s, sleeps) {
   return out;
 }
 
-// Every summary with the sleep taken out of its times. `sleeps`: those of all
-// the summaries, when these aren't all.
+/**
+ * Every summary with the sleep taken out of its times. `sleeps`: those of all
+ * the summaries, when these aren't all.
+ */
 export function withoutSleep(stats, sleeps = allSleeps(stats)) {
   return sleeps.length ? stats.map((s) => (s.awake ? s : awakeStat(s, sleeps))) : stats;
 }
 
-// Trace lines that took some time while the computer slept, with how much of
-// it that was (`asleep`, ms). The others as they are.
+/** How long a trace line took (ms), if it says. */
 export const tookMs = (d) => d.ms ?? d.answeredMs ?? d.bodyMs;
+/**
+ * Trace lines that took some time while the computer slept, with how much of
+ * it that was (`asleep`, ms). The others as they are.
+ */
 export function markSleep(lines, sleeps) {
   if (!sleeps.length) return lines;
   return lines.map((l) => {

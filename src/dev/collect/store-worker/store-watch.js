@@ -8,14 +8,19 @@ import { compressAt } from '../../../store-worker/compress-db.js';
 import { STALL_MS } from '../../analysis/stall.js';
 import { plural } from '../../../common/format.js';
 
+/** A size in MB. */
 const mb = (b) => `${(b / 1e6).toFixed(1)} MB`;
+/** on(): whether watching is on; add(line): adds it to the dev log. Both set by startStoreWatch. */
 let on = () => false, add = () => {};
+/** Starts watching the storage worker: `how` gives on() and add(). */
 export function startStoreWatch(how) { ({ on, add } = how); }
+/** Traces a storage step. */
 const say = (stage, text, data, more) => add(Object.assign({ level: 'trace', stage, text, data }, more));
 
-// ---- deletions
+// Deletions.
 // Why, from what was asked. (Saving makes room by itself: told by its answer.)
 const WHY = { deleteSavedVods: 'deleted by hand', expireSaved: 'older than "keep saved sound for"', room: 'storage limit: the oldest saves go first', deleteSavedSegments: 'watched, or behind the furthest position ("Parts ahead of me")' };
+/** Traces VODs removed from storage, and why. */
 const gone = (why, vods) => {
   const parts = vods.reduce((n, v) => n + (v.segments || 0), 0), bytes = vods.reduce((n, v) => n + (v.bytes || 0), 0);
   say('storage', `${plural(vods.length, 'VOD')} removed (${plural(parts, 'part')}, ${mb(bytes)}): ${WHY[why]}`, { removed: true, why, reason: WHY[why], parts, bytes, vods: vods.slice(0, 50).map((v) => ({ vod: v.vod, vodId: v.vodId, channel: v.channel, title: v.title, parts: v.segments, bytes: v.bytes, savedAt: v.savedAt })) }, vods.length === 1 ? { vod: vods[0].vod } : null);
@@ -56,10 +61,11 @@ Object.assign(storeApi, {
   },
 });
 
-// ---- locks
+// Locks.
 // Saving takes its lock for each part: only those that waited or took long
 // are said one by one, the others as a count.
-const WORTH_MS = 500, locks = new Map(); // of this worker, now: id -> { name, who, at, heldAt }
+// Of this worker, now: id -> { name, who, at, heldAt }
+const WORTH_MS = 500, locks = new Map();
 let nextLock = 1, quiet = 0;
 const request = typeof navigator !== 'undefined' && navigator.locks && navigator.locks.request;
 if (request) navigator.locks.request = function (name, ...rest) {
@@ -81,10 +87,12 @@ if (request) navigator.locks.request = function (name, ...rest) {
   });
 };
 
-// ---- storage calls and locks that stay stuck (compression: stall.js)
-const calls = new Map(); // id -> { fn, at }
+// Storage calls and locks that stay stuck (compression: stall.js)
+// Id -> { fn, at }
+const calls = new Map();
 const LONG = /^(compress|export|import|dev)/;
 let nextCall = 1;
+/** Wraps each storage call to note how long it takes. */
 export function watchCalls() {
   for (const [fn, run] of Object.entries(storeApi)) {
     if (LONG.test(fn) || typeof run !== 'function') continue;
@@ -98,7 +106,11 @@ export function watchCalls() {
   }
 }
 const told = new WeakMap();
-// `slept`: the computer was asleep that long, which isn't being stuck.
+/**
+ * Traces what seems stuck: a call, a lock (not "compress": compressing a VOD
+ * takes minutes) or a compression lane. `slept`: the computer was asleep that
+ * long, which isn't being stuck.
+ */
 export function watchStuck(slept) {
   const now = Date.now();
   const look = (x, since, what, text) => {
@@ -110,29 +122,34 @@ export function watchStuck(slept) {
   for (const x of calls.values()) { if (slept) x.at += slept; look(x, x.at, 'storage', `storage call "${x.fn}" not finished`); }
   for (const x of locks.values()) {
     if (slept) { x.at += slept; if (x.heldAt) x.heldAt += slept; }
-    if (x.heldAt && x.name !== 'compress') look(x, x.heldAt, 'lock', `lock "${x.name}" held`); // (compressing a VOD takes minutes)
+    if (x.heldAt && x.name !== 'compress') look(x, x.heldAt, 'lock', `lock "${x.name}" held`);
   }
 }
+/** The storage calls and locks in progress, and for how long. */
 export const storeNow = () => ({ calls: [...calls.values()].map((x) => ({ fn: x.fn, ms: Date.now() - x.at })), locks: [...locks.values()].map((x) => ({ name: x.name, waiting: !x.heldAt, ms: Date.now() - (x.heldAt || x.at) })) });
 
-// ---- time per compressed part
+// Time per compressed part.
 // compressAt says the step each encoder is at: a part lasts from its first
 // step to the next part's.
-const times = new Map(), laneNow = new Map(); // vod -> [[part, ms, encoder]]; lane -> { vod, num, at }
+// Vod -> [[part, ms, encoder]]; lane -> { vod, num, at }
+const times = new Map(), laneNow = new Map();
 const setPlace = compressAt.set, dropPlace = compressAt.delete;
+/** Ends a compression lane's current part: its time is kept. */
 const close = (lane) => {
   const x = laneNow.get(lane);
   laneNow.delete(lane);
   if (x && x.worked) { if (!times.has(x.vod)) times.set(x.vod, []); times.get(x.vod).push([x.num, Date.now() - x.at, Number(lane) || 0]); }
 };
+/** Notes where a compression lane is. */
 compressAt.set = function (lane, place) {
   const x = laneNow.get(lane);
   if (!x || x.num !== place.num || x.vod !== place.vod) { close(lane); if (typeof place.num === 'number') laneNow.set(lane, { vod: place.vod, num: place.num, at: Date.now() }); }
   if (place.step === 'encoding' && laneNow.get(lane)) laneNow.get(lane).worked = true;
   return setPlace.call(compressAt, lane, place);
 };
+/** A compression lane is done. */
 compressAt.delete = function (lane) { close(lane); return dropPlace.call(compressAt, lane); };
-// [[vod, [[part, ms, encoder]] in the order they ended]] of the VODs no encoder is at.
+/** [[vod, [[part, ms, encoder]] in the order they ended]] of the VODs no encoder is at. */
 export function takeTimes() {
   const busy = new Set([...laneNow.values()].map((x) => x.vod)), done = [...times].filter(([vod]) => !busy.has(vod));
   for (const [vod] of done) times.delete(vod);

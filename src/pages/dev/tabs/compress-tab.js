@@ -10,11 +10,13 @@ import { later, lineChart, markersOf, timeAxis } from '../kit/graphs.js';
 import { badge, card, el, fill, legend, link, long, muted, num, plural, select, size, span, table, when } from '../kit/dev-ui.js';
 
 const TROUBLE = { restart: ['Started again', 'warn'], failed: ['Part left lossless', 'bad'], gaveUp: ['Given up until the next run', 'bad'] };
+/** How long each step of a part's compression took. */
 export const stepTable = (app, steps) => table([
   ['VOD', (x) => link((app.vodByKey.get(x.vod) || {}).channel || x.vod, () => app.openVod(x.vod))], ['Part', (x) => (typeof x.num === 'number' ? x.num : ''), 'num'], ['Step', (x) => x.step],
   ['For', (x) => span(x.ms), 'num'], ['', (x) => (!/^wait/.test(x.lane) && x.ms >= STALL_MS[0] ? badge('Stands still', 'bad') : '')],
 ], steps);
 
+/** The Compression tab. */
 export function compressTab(app) {
   const { d } = app;
   const now = el('div', { id: 'compressNow' }), past = el('div'), say = el('span', { class: 'muted' });
@@ -75,10 +77,13 @@ export function compressTab(app) {
   return { el: el('div', { id: 'compression' }, now, past), refresh: () => { drawNow(); drawPast(); }, tick: drawNow, live: true };
 }
 
-// Time per part, in the order they were done: an encoder that gets slower
-// and slower, or a jump after it started again, shows at once.
+/**
+ * Time per part, in the order they were done: an encoder that gets slower
+ * and slower, or a jump after it started again, shows at once.
+ */
 const ENCODERS = ['check', 'save', 'compress', 'other'], SESSION_GAP = 30 * 6e4;
 let session = null;
+/** Parts compressed over time. */
 function paceChart(app, lines) {
   const points = compressPace(lines), head = el('h2', null, 'Time per part, in order');
   if (!points.length) return [head, muted('No compression in this log says how long each part took.')];

@@ -6,6 +6,7 @@ import { playable } from './vods-tab.js';
 import { badge, card, el, fill, link, muted, num, plural, table, vodName, when } from '../kit/dev-ui.js';
 
 let kind = '', at = 0;
+/** The Sound tab. */
 export function soundTab(app) {
   const { d } = app, box = el('div', { id: 'joins' }), all = suspiciousJoins(d), tests = d.stats.flatMap((s) => (s.sounds || []).map((x) => Object.assign({ vod: s.vod }, x))).sort((a, b) => b.t - a.t);
   const name = (vod) => { const v = app.vodByKey.get(vod); return v ? vodName(v) : vod; };

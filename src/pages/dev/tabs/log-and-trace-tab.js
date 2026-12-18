@@ -32,11 +32,14 @@ export const STAGES = {
 };
 const KINDS = ['check', 'probe', 'save', 'lead', 'trail', 'play'];
 const LEVELS = { debug: 0, log: 1, info: 1, warn: 2, error: 3 };
+/** Lines as text, one per line, for copying. */
 export const asText = (lines) => lines.map((l) => `${new Date(l.t).toISOString().replace('T', ' ').slice(0, 23)} ${l.level === 'trace' ? l.stage : l.level} ${l.where}: ${l.text}`).join('\n');
 
-// A row's text, with what it says picked out: HTTP answers and verdicts.
+/** A row's text, with what it says picked out: HTTP answers and verdicts. */
 const WORDS = /(?<=\b(?:GET|HTTP) )\d{3}\b|\(\d{3}\)|\brestorable from\b|\bdeleted everywhere\b|\bfailed\b|\bnot saved\b/g;
+/** The colour of an HTTP status word. */
 const toneOf = (w) => { const n = Number(w.replace(/\D/g, '')); return n ? (n < 300 ? 'ok' : [403, 404, 410].includes(n) ? 'del' : 'err') : /restorable/.test(w) ? 'ok' : /deleted/.test(w) ? 'del' : 'err'; };
+/** A line's text with its statuses coloured. */
 function colored(text) {
   const out = [];
   let at = 0;
@@ -44,24 +47,28 @@ function colored(text) {
   out.push(text.slice(at));
   return out.filter((x) => x !== '');
 }
+/** A stage's name, coloured. */
 const stageName = (k) => el('span', { class: `s st-${k}` }, k);
 
-// Where in the source a line is written: the build lists every text there is
-// ([file, line, pattern], build.mjs codeMap). The one that says the most wins.
+/**
+ * Where in the source a line is written: the build lists every text there is
+ * ([file, line, pattern], build.mjs codeMap). The one that says the most wins.
+ */
 const CODE = typeof __VU_CODE_MAP__ === 'undefined' ? [] : __VU_CODE_MAP__; // eslint-disable-line no-undef
 let patterns = null;
+/** - (A text put together from two strings: where it begins.) */
 export function codeOf(text) {
   if (!patterns) patterns = CODE.map(([file, line, p]) => ({ file, line, re: new RegExp(`^${p}$`, 's'), start: new RegExp(`^${p}`, 's'), says: p.replace(/\.\*/g, '').length }));
   const first = String(text).split('\n')[0], best = (want) => patterns.filter(want).sort((x, y) => y.says - x.says)[0];
-  // (A text put together from two strings: where it begins.)
   return best((c) => c.re.test(first)) || best((c) => c.says >= 8 && c.start.test(first)) || null;
 }
+/** A link to the code that wrote a line (the build's code map). */
 function codeLink(l) {
   const hit = codeOf(l.text);
   return hit ? el('button', { type: 'button', class: 'link mono', title: 'Where this line is written. Click to copy', onclick: (e) => copy(e.target, `${hit.file}:${hit.line}`) }, `${hit.file}:${hit.line}`) : null;
 }
 
-// The text of an answer (dev/analysis/answers.js), read when its line is opened.
+/** The text of an answer (dev/analysis/answers.js), read when its line is opened. */
 function answerBox(app, l) {
   const { data: d = {} } = l, box = el('div', { class: 'answer' }, 'Reading…');
   const show = (text) => {
@@ -74,9 +81,10 @@ function answerBox(app, l) {
   else app.d.answerTexts([d.answer]).then((r) => show(r[d.answer]), (e) => { box.textContent = `Its text couldn't be read: ${e.message}`; });
   return box;
 }
+/** A line's data without a kept answer's text. */
 const withoutText = (l) => (l.stage === 'answer' && l.data ? Object.assign({}, l.data, { text: undefined }) : l.data);
 
-// Traces, one per row; the row clicked shows its data.
+/** Traces, one per row; the row clicked shows its data. */
 export function traceList(app, label) {
   return longList({
     label,
@@ -96,8 +104,9 @@ export function traceList(app, label) {
   });
 }
 
-// ---- Log
+// Log.
 let logState = { words: '', level: 'debug', off: [] };
+/** The Log tab. */
 export function logTab(app) {
   const list = longList({
     label: 'Log lines',
@@ -131,10 +140,10 @@ export function logTab(app) {
   return { el: box, refresh: draw, add: (lines) => { const n = lines.filter((l) => l.level !== 'trace' && match(l)).reverse(); shown = n.concat(shown); count.textContent = `${num(shown.length)} line(s), newest first`; list.prepend(n); } };
 }
 
-// ---- Trace
+// Trace.
 const EMPTY = { vod: '', seg: '', words: '', status: '', kind: '', q: '', minMs: '', run: '', problems: false, stages: null, limit: 5000, since: 0, until: 0 };
 let traceState = Object.assign({}, EMPTY);
-// Searches kept by name (storage.local devFilters); the address has them too.
+/** Searches kept by name (storage.local devFilters); the address has them too. */
 function savedSearches(app, read) {
   const box = el('div', { class: 'filters', id: 'savedSearches' });
   const write = async (change) => { const { devFilters } = await api.storage.local.get({ devFilters: {} }); change(devFilters); await api.storage.local.set({ devFilters }); app.filters = devFilters; draw(); };
@@ -148,6 +157,7 @@ function savedSearches(app, read) {
   return box;
 }
 
+/** The Trace tab, with filters (`asked`: set by another tab). */
 export function traceTab(app, asked) {
   if (asked) traceState = Object.assign({}, EMPTY, asked);
   const s = traceState;
@@ -175,11 +185,12 @@ export function traceTab(app, asked) {
     const t = traceState;
     return { [!t.vod || app.vodByKey.has(t.vod) ? 'vodExact' : 'vod']: t.vod, since: t.since, until: t.until, seg: t.seg === '' ? null : Number(t.seg), words: t.words, status: t.status, kind: t.kind, q: t.q, minMs: Number(t.minMs) || 0, run: t.run, problems: t.problems, stages: t.stages || undefined, limit: t.limit };
   };
+  /** - an older search can come back later */
   const load = async () => {
     const mine = ++turn, f = filter(), t0 = performance.now();
     count.textContent = 'Searching…';
     const r = traceState.stages && !traceState.stages.length ? { lines: [] } : await app.d.query(f);
-    if (mine !== turn) return; // an older search can come back later
+    if (mine !== turn) return;
     rows = r.lines;
     count.textContent = `${num(rows.length)} row(s), newest first, ${Math.round(performance.now() - t0)} ms` + (r.more ? ' (there are older ones: narrow the filters)' : '') + (r.error ? ` · ${r.error}` : '');
     list.set(rows);

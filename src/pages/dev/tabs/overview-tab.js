@@ -18,16 +18,17 @@ import { RATES, byDay, byVersion, daysOf } from '../../../dev/analysis/perf.js';
 import { addDays } from '../../../dev/analysis/aggregate.js';
 import { CAUSES, isKnown, lossCauses, missedVods, offTime } from '../../../dev/analysis/causes.js';
 
+/** a / b as a percentage, or ''. */
 const pct = (a, b) => (b ? `${Math.round((100 * a) / b)}%` : '');
-// One tab per open page shows the tool's progress, others its result.
+/** One tab per open page shows the tool's progress, others its result. */
 const progress = (t) => (t.total ? `${t.done} of ${t.total}…` : `${span(Date.now() - t.at)}…`);
 
-// ---- Overview
+/** Overview. */
 export function overviewTab(app) {
   const { d } = app;
   const box = el('div');
   let rules = [], own = [];
-  // Your own rules read the whole log: once, then each minute while Live goes on.
+  /** Your own rules read the whole log: once, then each minute while Live goes on. */
   const lookOwn = async () => { const had = own; try { own = rules.length ? await ownFindings(d, rules) : []; } catch (e) { own = []; } if (own !== had && (own.length || had.length)) draw(); };
   const draw = () => {
     const list = findings(d).concat(own).sort((a, b) => b.level - a.level), t = totals(d);
@@ -72,7 +73,7 @@ export function overviewTab(app) {
   keptRules().then((r) => { rules = r; return lookOwn(); }).catch(() => {});
   return { el: box, refresh: draw, live: true };
 }
-// What changed since the export before: new, worse, no longer there.
+/** What changed since the export before: new, worse, no longer there. */
 function sinceLast(app, list) {
   const { d } = app, was = d.lastExport;
   if (!was || !Array.isArray(was.problems)) return '';
@@ -83,15 +84,16 @@ function sinceLast(app, list) {
     rows.length ? table([['', (r) => badge(r[0], r[1])], ['Problem', (r) => r[2].title], ['VOD', (r) => name(r[2].vod)], ['', (r) => r[3]]], rows) : muted('Nothing changed.'), x.forgotten.length ? muted(`${plural(x.forgotten.length, 'problem')} from before this log begins: not known.`) : '');
 }
 
-// Why sound was lost, and the VODs nothing ever looked at.
+/** Why sound was lost, and the VODs nothing ever looked at. */
 const unfolded = new Set();
-// Where every muted part went: each bar is a part of the one above it.
+/** Where every muted part went: each bar is a part of the one above it. */
 function flow(app) {
   const f = partFlow(app.vods), small = app.d.stats.reduce((n, s) => n + s.compress.reduce((a, c) => a + (c.changed || 0), 0), 0);
   if (!f.muted) return '';
   const row = (label, value, about) => ({ label, value, text: `${num(value)}${value && f.muted ? `, ${Math.round((100 * value) / f.muted)}%` : ''}${about ? `: ${about}` : ''}` });
   return el('div', { id: 'flow' }, el('h2', null, 'Where the muted parts went'), bars([row('Muted by Twitch', f.muted), row('Still there when checked', f.restorable, [f.gone && `${num(f.gone)} already deleted`, f.unchecked && `${num(f.unchecked)} not checked`].filter(Boolean).join(', ')), row('Saved here now', f.saved, f.left ? `${num(f.left)} not saved, or deleted here since` : '')]), small ? muted(`${num(small)} parts were compressed in this log.`) : '');
 }
+/** The VODs that lost parts. */
 function lossList(app) {
   const { d } = app, now = d.live ? Date.now() : d.now, off = offTime(d), causes = lossCauses(app.archive, off);
   const missed = missedVods(d, app.vods, now, (id) => { const l = decisionLines(d, id); return l.length ? l[l.length - 1].text : ''; });
@@ -101,7 +103,7 @@ function lossList(app) {
   missed.length ? fold(unfolded, 'missed', `${plural(missed.length, 'VOD')} of the last week never checked`, table([['Ended', (x) => when(x.v.endedAt)], ['Channel', (x) => x.v.channel || '?'], ['Title', (x) => x.v.title || x.v.vodId, 'title'], ['Why', (x) => x.why]], missed)) : '');
 }
 
-// ---- Channels
+/** Channels. */
 export function channelsTab(app) {
   const list = channels(app.d);
   const sorts = { risk: ['Most at risk', (a, b) => b.risk - a.risk || b.last - a.last], bytes: ['Most downloaded', (a, b) => b.bytes - a.bytes], lost: ['Most lost', (a, b) => b.lost + b.goneFirst - a.lost - a.goneFirst], name: ['Name', (a, b) => a.name.localeCompare(b.name)] };
@@ -120,14 +122,17 @@ export function channelsTab(app) {
   return { el: box, refresh: () => app.show('channels') };
 }
 
-// ---- Storage
-// What these dev tools cost: their lines, and the time to write them.
+/**
+ * Storage.
+ * What these dev tools cost: their lines, and the time to write them.
+ */
 function ownCost(app) {
   const { d } = app, t = totals(d), c = d.stats.reduce((a, s) => { const x = s.devCost || { lines: 0, ms: 0, writes: 0 }; return { lines: a.lines + x.lines, ms: a.ms + x.ms, writes: a.writes + x.writes }; }, { lines: 0, ms: 0, writes: 0 });
   const first = Math.min(...d.stats.map((s) => s.first).filter(Boolean)), hours = Math.max(1, ((d.live ? Date.now() : d.now) - first) / 36e5), top = Object.entries(t.stages).sort((a, b) => b[1] - a[1]).slice(0, 8);
   if (!t.lines) return '';
   return el('div', { id: 'ownCost' }, el('h2', null, 'What the dev log itself costs'), el('p', null, `${num(t.lines)} lines, ${num(Math.round(t.lines / hours))} an hour. ${c.lines ? `Writing them took ${(c.ms / c.lines).toFixed(2)} ms a line, ${num(Math.round(c.lines / Math.max(1, c.writes)))} at a time: ${span(c.ms)} for ${num(c.lines)} lines.` : 'The time to write them is measured from this version on.'}`), bars(top.map(([k, n]) => ({ label: k, value: n, text: num(n) }))));
 }
+/** The Storage tab. */
 export function storageTab(app) {
   const { d } = app;
   const box = el('div'), out = el('div', { id: 'storage' }), state = el('span', { class: 'muted' });
@@ -154,9 +159,10 @@ export function storageTab(app) {
   return { el: box };
 }
 
-// ---- Tools
+// Tools.
 export const FAULTS = { busy: ['Twitch is busy', 'Half of the extension\'s downloads answer 503. No request is sent for those.'], slow: ['Twitch is slow', 'Every download waits 3 s first.'], silent: ['Connections hang', 'One in eight never answers (dropped after 30 s).'], full: ['Storage is full', 'Saving a part answers "no room left".'], hang: ['Compression stops answering', 'The next VOD to compress waits until this is off. The Compression tab says so after a minute.'] };
 const FAULT_MINUTES = 10;
+/** The Tools tab. */
 export function toolsTab(app) {
   const { d } = app;
   const box = el('div'), bench = el('div', { id: 'bench' }), state = el('span', { class: 'muted' });
@@ -202,8 +208,10 @@ export function toolsTab(app) {
   return { el: box };
 }
 
-// ---- Compare
-// More than two: rates only, oldest first, with the change since the one before.
+/**
+ * Compare.
+ * More than two: rates only, oldest first, with the change since the one before.
+ */
 function compareMany(app) {
   const list = app.sources().map((d) => ({ d, t: totals(d), days: Object.values(byVersion(daysOf(d))).reduce((a, x) => addDays(a, { all: x }), {}).all || {} })).sort((a, b) => (a.d.live ? Infinity : a.d.now) - (b.d.live ? Infinity : b.d.now));
   const parts = (x) => Object.values(x.t.savedFrom).reduce((a, b) => a + b, 0), share = (n, of) => (of ? n / of : null), pct = (n) => `${(100 * n).toFixed(n < 0.1 ? 1 : 0)}%`;
@@ -214,6 +222,7 @@ function compareMany(app) {
   const cell = (r, i) => { const v = r[1](list[i]); if (!r[2]) return v; if (v === null) return '–'; const was = i ? r[1](list[i - 1]) : null, by = was ? v / was : 1; return [r[2](v), was && Math.abs(by - 1) > 0.1 ? el('span', { class: 'muted' }, ` ${by > 1 ? '+' : '−'}${Math.abs(Math.round(100 * (by - 1)))}%`) : '']; };
   return el('div', { id: 'compare' }, muted('Oldest first; the change is since the one before it. They cover different times and VODs, so mostly rates.'), table([['', (r) => r[0]], ...list.map((x, i) => [x.d.name, (r) => el('span', null, cell(r, i)), 'num'])], rows));
 }
+/** The Compare tab: this export against an earlier one. */
 export function compareTab(app) {
   const [a, b] = app.compared();
   const A = totals(a), B = totals(b);

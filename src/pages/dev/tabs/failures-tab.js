@@ -9,8 +9,10 @@ import { el, fill, link, muted, num, plural, qualityName, select, table, when } 
 const DAY = 864e5, MOST = 100000;
 let kind = 'parts';
 
-// When each rule found something: every time it did, as far as the summaries
-// keep them, not only the last.
+/**
+ * When each rule found something: every time it did, as far as the summaries
+ * keep them, not only the last.
+ */
 function timesOf(d) {
   const out = new Map(), add = (id, t, text, vod) => { if (!t) return; if (!out.has(id)) out.set(id, []); out.get(id).push({ t, text, vod }); };
   const EACH = { hang: (s) => s.slow.map((x) => [x.t, `a request took ${Math.round(x.ms / 1000)} s`]), 'player-error': (s) => (s.playerErrors || []).map((x) => [x.t, x.message]), 'encoder-restart': (s) => (s.restarts || []).map((x) => [x.t, x.why || x.kind]), 'auto-failed': (s) => s.auto.filter((a) => !a.ok).map((a) => [a.t, a.error]), crash: (s) => s.crashes.map((c) => [c.t, c.text]), unanswered: (s) => (s.messages || []).map((m) => [m.t, `${m.what}: ${m.outcome}`]) };
@@ -19,6 +21,7 @@ function timesOf(d) {
   for (const f of findings(d)) if (!EACH[f.rule] && out.get(f.rule) && !out.get(f.rule).some((x) => x.t === f.at && x.vod === f.vod)) add(f.rule, f.at, f.text, f.vod);
   return out;
 }
+/** Failures over time. */
 export function overTime(app) {
   const { d } = app, by = timesOf(d), all = [...by.values()].flat();
   if (!all.length) return muted('No problem in this log.');
@@ -27,6 +30,7 @@ export function overTime(app) {
   return [lanes(rows, { from: from - wide / 100, to: now, clock: true, marks: markersOf(d, from, now).filter((m) => m.kind === 'version').map((m) => ({ at: m.from, tip: m.tip })) }), muted('Each mark is one time, and opens what happened then. A line across: the first time a new version was seen.')];
 }
 
+/** The Failures tab. */
 export function failuresTab(app) {
   const { d } = app, errors = el('div', { id: 'errorGroups' }), shared = el('div', { id: 'shared' });
   const events = [...markersOf(d, 0, Infinity).map((m) => ({ t: m.kind === 'asleep' ? m.to : m.from, text: m.kind === 'asleep' ? 'the computer woke up' : m.tip.replace(/^First seen: /, '').replace(/ started .*/, ' started') }))];

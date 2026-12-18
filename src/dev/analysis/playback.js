@@ -1,21 +1,27 @@
-// Dev version (Dev page, tests). Pure: no state.
-//
-// What the player was given and what it did with it, from a VOD's 'play'
-// traces: each part (hook/player/segments.js for the muted ones,
-// dev/collect/hook/hook-tools.js for the others), the jumps, waits and errors. One entry
-// per sitting: a Twitch tab, without a long break.
+/**
+ * Dev version (Dev page, tests). Pure: no state.
+ *
+ * What the player was given and what it did with it, from a VOD's 'play'
+ * traces: each part (hook/player/segments.js for the muted ones,
+ * dev/collect/hook/hook-tools.js for the others), the jumps, waits and errors. One entry
+ * per sitting: a Twitch tab, without a long break.
+ */
 const BREAK_MS = 30 * 60e3;
-export const NUDGE_SEC = 1; // the player moves itself a little to get over a hole
+/** The player moves itself a little to get over a hole */
+export const NUDGE_SEC = 1;
 
-// How a part was given.
+/** How a part was given. */
 export const GIVEN = {
   untouched: 'Not muted: Twitch\'s own file', original: 'Muted, its original still there', other: 'Sound of another quality put in',
   saved: 'Saved sound put in', muted: 'Played muted',
 };
-export const CHANGED = new Set(['other', 'saved']); // the extension made this file
+/** The extension made this file */
+export const CHANGED = new Set(['other', 'saved']);
 
-const took = (ms, l) => (ms === undefined ? ms : Math.max(0, ms - (l.asleep || 0))); // without the sleep (awake.js markSleep)
+/** Without the sleep (awake.js markSleep) */
+const took = (ms, l) => (ms === undefined ? ms : Math.max(0, ms - (l.asleep || 0)));
 
+/** What a playback line says about a part. */
 function partOf(l) {
   const d = l.data || {};
   if (typeof l.seg !== 'number') return null;
@@ -29,8 +35,10 @@ function partOf(l) {
   return null;
 }
 
-// [{ tab, from, to, parts, events, rows }], the newest first. `rows`: in
-// order, parts of the same kind and quality that follow each other as one.
+/**
+ * [{ tab, from, to, parts, events, rows }], the newest first. `rows`: in
+ * order, parts of the same kind and quality that follow each other as one.
+ */
 export function sittings(traces) {
   const by = new Map(), out = [];
   for (const l of traces.filter((x) => x.stage === 'play').sort((a, b) => a.t - b.t || (a.id || 0) - (b.id || 0))) {
@@ -53,9 +61,10 @@ export function sittings(traces) {
   }
   return out.reverse();
 }
+/** Whether a part's answer was an error. */
 const bad = (p) => !p.stopped && p.status !== undefined && !(p.status >= 200 && p.status < 400);
 
-// For the chart: the parts given, as stretches of the VOD, per quality.
+/** For the chart: the parts given, as stretches of the VOD, per quality. */
 export function stretches(s) {
   const out = new Map();
   for (const p of s.parts) {
@@ -67,7 +76,7 @@ export function stretches(s) {
   return out;
 }
 
-// In words, for one sitting.
+/** In words, for one sitting. */
 export function countsOf(s) {
   const n = { jumps: 0, nudges: 0, waits: 0, waitMs: 0, longest: 0, errors: 0, qualities: s.rows.filter((r) => r.kind === 'quality').length, changed: s.parts.filter((p) => CHANGED.has(p.kind)).length, muted: s.parts.filter((p) => p.kind === 'muted').length, parts: s.parts.filter((p) => !p.stopped).length };
   for (const e of s.events) {

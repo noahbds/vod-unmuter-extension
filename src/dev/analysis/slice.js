@@ -6,8 +6,10 @@ import { statKey } from './aggregate.js';
 
 const SAVED = /^part \d+ saved/;
 
-// Auto-save's record of a VOD, as it was at `to`: what a later run found is
-// taken away, for it can't be known what the run before had.
+/**
+ * Auto-save's record of a VOD, as it was at `to`: what a later run found is
+ * taken away, for it can't be known what the run before had.
+ */
 function recordAt(r, to, look) {
   if (!r || Date.parse(r.createdAt) > to) return null;
   const out = Object.assign({}, r);
@@ -19,13 +21,16 @@ function recordAt(r, to, look) {
   return out;
 }
 
-// d: the log (dev-data.js); lines: all its lines, traces included. cut: {
-// from, to (ms; missing: no limit), vods (folders; missing: all), name }.
+/**
+ * d: the log (dev-data.js); lines: all its lines, traces included. cut: {
+ * from, to (ms; missing: no limit), vods (folders; missing: all), name }. The
+ * sleeps that began before it are kept: they still explain what was slow.
+ * What was saved after the end isn't there yet.
+ */
 export function sliceOf(d, lines, { from = 0, to = Infinity, vods = null, name } = {}) {
   const inside = (t) => t >= from && t <= to, whole = !vods, want = vods && new Set(vods), end = Math.min(to, d.now);
   const ids = want && new Set(d.vods.filter((v) => want.has(v.vod)).map((v) => String(v.vodId || '')).concat(lines.filter((l) => want.has(l.vod) && l.data && l.data.vodId).map((l) => String(l.data.vodId))).filter(Boolean));
   const mine = (l) => whole || want.has(statKey(l)) || l.stage === 'sleep' || (l.data && ids.has(String(l.data.vodId || '')));
-  // (The sleeps before it still explain what was slow.)
   const all = lines.filter((l) => (inside(l.t) || (l.stage === 'sleep' && l.t <= to && l.data && l.data.to >= from)) && mine(l));
   const about = (id) => whole || ids.has(String(id));
   const archive = Object.fromEntries(Object.entries(d.archive || {}).filter(([id, r]) => about(id) && (r.s || r.e || 0) <= to).map(([id, r]) => {
@@ -34,7 +39,6 @@ export function sliceOf(d, lines, { from = 0, to = Infinity, vods = null, name }
     if (!n.length) Object.assign(x, { g: undefined, l: undefined, m: undefined, sv: undefined, k: undefined }); else if (n.length < (r.n || []).length) Object.assign(x, { l: undefined, sv: r.k <= to ? r.sv : undefined, k: r.k <= to ? r.k : undefined });
     return [id, x];
   }));
-  // What was saved after the end isn't there yet.
   const later = new Map();
   if (to < d.now) for (const l of lines) if (l.t > to && l.stage === 'save' && typeof l.seg === 'number' && SAVED.test(l.text)) (later.get(l.vod) || later.set(l.vod, new Set()).get(l.vod)).add(l.seg);
   const saved = d.vods.filter((v) => whole || want.has(v.vod)).map((v) => {
