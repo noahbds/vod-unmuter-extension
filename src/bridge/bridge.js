@@ -115,29 +115,71 @@ function askPage(request, timeoutMs) {
 let autoBusy = false;
 /** Runs whose parts are being made smaller. */
 let compressing = 0;
+
+/** How long the page gets to answer a STORAGE request. */
+const storageTimeout = (action) =>
+  action === ACTION_DIAG ? 4000 : action === ACTION_COMPRESS ? 5 * 60 * 1000 : action === ACTION_FOLLOWS ? 60000 : 15000;
+
+/**
+ * Saves the VODs of an AUTOSAVE message, reporting each VOD and the end as
+ * separate messages (saving can take minutes). Two VODs at a time in the
+ * extension's own tab; one in a Twitch tab the viewer uses, so a stream they
+ * watch keeps most of the connection (hook/page-only/auto-save-runner.js also
+ * asks for fewer parts at once there).
+ * Once everything is saved, the next run may start, while this one's parts
+ * are made smaller (that has no deadline, saving does). Our own tab stays
+ * open until it's done (background/work-tab.js). `compressing` goes up before
+ * the message, so an earlier run's end doesn't close the tab; a run that
+ * started meanwhile ends the same way, so this one says nothing.
+ */
+async function runAutoSave(msg) {
+  const AUTOSAVE_AT_ONCE = location.pathname === '/robots.txt' ? 2 : 1;
+  consoleLine('info', 'bridge', [`auto-save asked by the extension: ${(msg.vodIds || []).length} VOD(s) to save in this tab, ${AUTOSAVE_AT_ONCE} at a time (${(msg.vodIds || []).join(', ')})`]);
+  const ids = msg.vodIds || [];
+  let next = 0;
+  /**
+   * A VOD spends much of its time waiting on Twitch (token, playlists,
+   * checking which parts are still there): two at a time overlap that.
+   * Writing to storage stays one part at a time (hook/recovery/save-parts.js).
+   * `index` / `total` are shown by our own tab's page
+   * (ui/full-pages/work-page.js). A result the background can't take (it
+   * is asleep) is dropped.
+   */
+  const worker = async () => {
+    while (next < ids.length) {
+      const i = next++;
+      const vodId = ids[i];
+      const title = (msg.titles && msg.titles[vodId]) || '';
+      const meta = (msg.meta && msg.meta[vodId]) || { title };
+      const result = await askPage({ action: ACTION_AUTOSAVE, vodId, title, meta, index: i, total: ids.length }, 30 * 60 * 1000);
+      try { await api.runtime.sendMessage({ vu: VU_AUTOSAVE_DONE, result: Object.assign({ vodId }, result) }); } catch (e) {}
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(AUTOSAVE_AT_ONCE, ids.length) }, worker));
+  autoBusy = false;
+  compressing++;
+  try { await api.runtime.sendMessage({ vu: VU_AUTOSAVE_FINISHED, compressing: true }); } catch (e) {}
+  await askPage({ action: ACTION_AUTOCOMPRESS }, 30 * 60 * 1000);
+  compressing--;
+  if (autoBusy || compressing) return;
+  postToPage(window, { work: { type: 'finished' } });
+  try { await api.runtime.sendMessage({ vu: VU_AUTOSAVE_COMPRESSED }); } catch (e) {}
+}
+
 /**
  * The extension's messages (background.js, menu-requests.js).
  * - STORAGE (the popup, through the background: list, delete, pin, compress,
  *   diagnostic report; and the background's "channels I follow" read): passed
  *   to the page, answered asynchronously.
- * - AUTOSAVE (the background: save these VODs): answered at once, then each
- *   VOD and the end are reported as separate messages (saving can take
- *   minutes). Two VODs at a time in the extension's own tab; one in a Twitch
- *   tab the viewer uses, so a stream they watch keeps most of the connection
- *   (hook/page-only/auto-save-runner.js also asks for fewer parts at once
- *   there).
- * - Once everything is saved, the next run may start, while this one's parts
- *   are made smaller (that has no deadline, saving does). Our own tab stays
- *   open until it's done (background/work-tab.js). `compressing` goes up
- *   before the message, so an earlier run's end doesn't close the tab; a run
- *   that started meanwhile ends the same way, so this one says nothing.
+ * - AUTO_PING: is an auto-save running here?
+ * - AUTOSAVE (the background: save these VODs): answered at once, then saved
+ *   (runAutoSave), unless one is already running here.
  */
 function onExtensionMessage(msg, sender, sendResponse) {
   if (!msg) return undefined;
 
   if (msg.vu === VU_STORAGE) {
-    askPage({ action: msg.action, vodKeys: msg.vodKeys, pinned: msg.pinned, quality: msg.quality },
-      msg.action === ACTION_DIAG ? 4000 : msg.action === ACTION_COMPRESS ? 5 * 60 * 1000 : msg.action === ACTION_FOLLOWS ? 60000 : 15000)
+    askPage({ action: msg.action, vodKeys: msg.vodKeys, pinned: msg.pinned, quality: msg.quality }, storageTimeout(msg.action))
       .then((reply) => { cacheSavedList(reply); sendResponse(reply); });
     return true;
   }
@@ -151,39 +193,7 @@ function onExtensionMessage(msg, sender, sendResponse) {
     if (autoBusy) { sendResponse({ accepted: false, busy: true }); return undefined; }
     autoBusy = true;
     sendResponse({ accepted: true });
-    const AUTOSAVE_AT_ONCE = location.pathname === '/robots.txt' ? 2 : 1;
-    consoleLine('info', 'bridge', [`auto-save asked by the extension: ${(msg.vodIds || []).length} VOD(s) to save in this tab, ${AUTOSAVE_AT_ONCE} at a time (${(msg.vodIds || []).join(', ')})`]);
-    (async () => {
-      const ids = msg.vodIds || [];
-      let next = 0;
-      /**
-       * A VOD spends much of its time waiting on Twitch (token, playlists,
-       * checking which parts are still there): two at a time overlap that.
-       * Writing to storage stays one part at a time (hook/recovery/save-parts.js).
-       * `index` / `total` are shown by our own tab's page
-       * (ui/full-pages/work-page.js). A result the background can't take (it
-       * is asleep) is dropped.
-       */
-      const worker = async () => {
-        while (next < ids.length) {
-          const i = next++;
-          const vodId = ids[i];
-          const title = (msg.titles && msg.titles[vodId]) || '';
-          const meta = (msg.meta && msg.meta[vodId]) || { title };
-          const result = await askPage({ action: ACTION_AUTOSAVE, vodId, title, meta, index: i, total: ids.length }, 30 * 60 * 1000);
-          try { await api.runtime.sendMessage({ vu: VU_AUTOSAVE_DONE, result: Object.assign({ vodId }, result) }); } catch (e) {}
-        }
-      };
-      await Promise.all(Array.from({ length: Math.min(AUTOSAVE_AT_ONCE, ids.length) }, worker));
-      autoBusy = false;
-      compressing++;
-      try { await api.runtime.sendMessage({ vu: VU_AUTOSAVE_FINISHED, compressing: true }); } catch (e) {}
-      await askPage({ action: ACTION_AUTOCOMPRESS }, 30 * 60 * 1000);
-      compressing--;
-      if (autoBusy || compressing) return;
-      postToPage(window, { work: { type: 'finished' } });
-      try { await api.runtime.sendMessage({ vu: VU_AUTOSAVE_COMPRESSED }); } catch (e) {}
-    })();
+    runAutoSave(msg);
     return undefined;
   }
   return undefined;
