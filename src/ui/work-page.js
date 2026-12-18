@@ -8,8 +8,8 @@
 // which VOD is being saved, how far along, what was saved, and that the tab
 // closes by itself.
 //
-// Progress comes from the hook in this page (page/page-bridge.js and
-// page/auto-save.js) as "vod-unmuter-work" window events.
+// Progress comes from the hook in this page (hook/page-only/page-bridge.js and
+// hook/page-only/auto-save-runner.js) as "vod-unmuter-work" window events.
 
 import { h, isOwnPage, mb } from './dom.js';
 // Inlined by the build (a data: URL): the page can't load the extension's files.

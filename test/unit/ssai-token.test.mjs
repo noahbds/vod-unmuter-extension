@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { setupHookEnv } from './helpers/env.mjs';
 
 setupHookEnv({ page: false });
-const { bestToken, cookieAuth } = await import('../../src/player/ssai-token.js');
+const { bestToken, cookieAuth } = await import('../../src/hook/player/ssai-token.js');
 
 const tok = (ssai, res) => ({ value: JSON.stringify({ vod_ssai_options: { enabled: ssai }, maximum_resolution: res }), signature: 's' });
 

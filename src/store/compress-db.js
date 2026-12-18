@@ -3,13 +3,13 @@
 // competing with the video player; here it has a worker of its own.
 // No network: the end of the part before a muted stretch, needed for a
 // seamless join, was saved with its first part (`lead`, see
-// recovery/save-jobs.js).
+// hook/recovery/save-parts.js).
 //
 // Each part is re-encoded with the end of the part before it in front and
 // the start of the part after it behind, then cut exactly at its own start
 // and end (see media/aac-encode.js reencode). Around a muted stretch, the
 // parts before and after aren't saved: their frames were saved with it
-// (`lead` with its first part, `trail` with its last: recovery/save-jobs.js).
+// (`lead` with its first part, `trail` with its last: hook/recovery/save-parts.js).
 import { log } from './log.js';
 import { audioRange, idb, withCompressLock } from './db.js';
 import { listSaved, loadRecord, putRecord, savedChanged, vodTotals } from './saved-db.js';

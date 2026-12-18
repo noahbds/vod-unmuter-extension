@@ -1,0 +1,31 @@
+// The hook's core: runs in the page AND in Twitch's player worker.
+//
+// Importing this file installs the hook in `scope` (see hook/base/global-scope.js):
+// the modules below hook `fetch`, open the BroadcastChannel and so on when
+// they load. build.mjs wraps each bundle in a guard, so a page or worker that
+// already has the hook (`__vodUnmuterHooked`) doesn't run it a second time.
+//
+// Each module is loaded after the ones it imports.
+import { scope } from './base/global-scope.js';
+import './base/constants.js';
+import { renditions } from './base/hook-state.js';
+import './base/hook-log.js';
+import { extractAudio, scanTs, spliceAudio } from '../media/transport-stream.js';
+import { muxAdts, packetsToAdts, splitAdts } from '../media/adts-muxer.js';
+import './base/aac-support.js';
+import { adtsToMp4Audio, extractMp4Audio, mp4AudioToAdts, readMp4Init, spliceMp4Audio } from '../media/fragmented-mp4.js';
+import './saved-audio/store-client.js';
+import './saved-audio/deleted-files.js';
+import { listSaved, loadRecord, recordToAudio, recordToFrames } from './saved-audio/saved-parts.js';
+import './recovery/sound-sources.js';
+import { jobs } from './recovery/recovery-state.js';
+import './recovery/ui-updates.js';
+import './recovery/check-order.js';
+import './recovery/part-packing.js';
+import './recovery/save-parts.js';
+import './recovery/compress-requests.js';
+import './player/playlists.js';
+import './player/worker-messages.js';
+import './player/segments.js';
+
+scope.__vodUnmuterDebug = { jobs, renditions, scanTs, extractAudio, spliceAudio, readMp4Init, extractMp4Audio, spliceMp4Audio, mp4AudioToAdts, adtsToMp4Audio, recordToFrames, listSaved, loadRecord, recordToAudio, muxAdts, splitAdts, packetsToAdts };

@@ -1,7 +1,7 @@
 // Popup: the Saved audio tab. Saved audio lives in twitch.tv's own storage,
 // which only a Twitch page can read. So the list shown first is the
 // extension's copy of it ("savedCache", details only: kept up to date by
-// every www.twitch.tv page, see page/store-relay.js and bridge.js), then a
+// every www.twitch.tv page, see hook/page-only/store-relay.js and bridge.js), then a
 // fresher one from an already open Twitch tab, if any. Viewing never opens a
 // tab; deleting, pinning and compressing do when none is open (shared.js ask).
 import { gql } from '../src/common/twitch.js';

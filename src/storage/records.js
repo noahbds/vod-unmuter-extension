@@ -6,8 +6,8 @@
 //                                                (ADTS frames), smaller
 //   { fmt: 'deflate', type, pts, data, packed }  MPEG-TS audio packets, lossless:
 //                                                only audio that isn't AAC (never
-//                                                seen on Twitch, see recovery/packing.js)
-import { parseVodKey } from '../shared/constants.js';
+//                                                seen on Twitch, see hook/recovery/part-packing.js)
+import { parseVodKey } from '../hook/base/constants.js';
 
 export const FORMATS = new Set(['adts', 'aac', 'deflate']);
 export const recBytes = (rec) => rec.data.byteLength;

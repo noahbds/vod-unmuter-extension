@@ -14,9 +14,9 @@
 // gets its add-on settings (id, minimum version).
 //
 // esbuild bundles the page scripts from their ES modules, unminified:
-//   src/hook.js   from src/hook/page-entry.js. It carries, as strings, the
-//                 player worker's copy of the hook (src/hook/worker-entry.js,
-//                 which must not contain anything from src/page/ or src/ui/:
+//   src/hook.js   from src/hook/hook-page.js. It carries, as strings, the
+//                 player worker's copy of the hook (src/hook/hook-worker.js,
+//                 which must not contain anything from src/hook/page-only/ or src/ui/:
 //                 checked from esbuild's metafile), and the storage worker
 //                 (src/store/worker-entry.js), which the page starts.
 //   src/ui.js     from src/ui/entry.js.
@@ -202,16 +202,16 @@ async function bundle(entry, define = {}) {
 
 // Bundles the page scripts in memory. Returns the files to write in dist/.
 export async function buildBundles() {
-  const worker = await bundle('src/hook/worker-entry.js');
-  const leaks = worker.inputs.filter((f) => f.startsWith('src/page/') || f.startsWith('src/ui/'));
+  const worker = await bundle('src/hook/hook-worker.js');
+  const leaks = worker.inputs.filter((f) => f.startsWith('src/hook/page-only/') || f.startsWith('src/ui/'));
   if (leaks.length) throw new Error(`the player worker's hook must not import page-only code: ${leaks.join(', ')}`);
   const workerCode = guard('__vodUnmuterHooked', worker.code);
   // The storage worker, started by the page on its own origin (twitch.tv).
   const store = await bundle('src/store/worker-entry.js');
-  const page = await bundle('src/hook/page-entry.js', { __VU_WORKER_HOOK__: JSON.stringify(workerCode), __VU_STORE_WORKER__: JSON.stringify(store.code) });
+  const page = await bundle('src/hook/hook-page.js', { __VU_WORKER_HOOK__: JSON.stringify(workerCode), __VU_STORE_WORKER__: JSON.stringify(store.code) });
   // Saved audio is only ever touched by the storage worker (its own bundle).
   const dbInPage = page.inputs.filter((f) => f.startsWith('src/store/'));
-  if (dbInPage.length) throw new Error(`the page's hook must reach saved audio through storage/client.js, not import ${dbInPage.join(', ')}`);
+  if (dbInPage.length) throw new Error(`the page's hook must reach saved audio through hook/saved-audio/store-client.js, not import ${dbInPage.join(', ')}`);
   // The page's flag, and the core's own flag so a worker-less player isn't hooked twice.
   const hookCode = guard('__vodUnmuterLoaded', `  globalThis.__vodUnmuterHooked = true;\n${page.code}`);
   const ui = await bundle('src/ui/entry.js');

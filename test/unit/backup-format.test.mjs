@@ -1,16 +1,16 @@
-// src/storage/*.js: saved-audio accounting and the .vodunmuter backup format,
+// src/hook/saved-audio/*.js: saved-audio accounting and the .vodunmuter backup format,
 // against an in-memory IndexedDB.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { setupHookEnv, posted, src } from './helpers/env.mjs';
 
 const { indexedDB } = setupHookEnv({ page: true });
-const saved = await import(src('storage/saved-audio.js'));
-await import(src('page/backup.js')); // the page's __vodUnmuterStore
+const saved = await import(src('hook/saved-audio/saved-parts.js'));
+await import(src('hook/page-only/backup-relay.js')); // the page's __vodUnmuterStore
 // Backup files are made and read by the storage host (the backup page calls it directly).
 const backup = await import(src('store/backup-db.js'));
 const { recBytes, vodInfo } = await import(src('storage/records.js'));
-const state = await import(src('shared/state.js'));
+const state = await import(src('hook/base/hook-state.js'));
 
 const VOD_A = 'a1b2c3d4e5_some_channel_42424242_1700000000';
 const VOD_B = 'f6e5d4c3b2_other_99999999_1700100000';
@@ -238,7 +238,7 @@ test('a full storage while writing a VOD\'s info (its position, every second) is
 });
 
 test('a VOD first saved after its check gets its totals, so the menu can say "N / M parts"', async () => {
-  const jobs = await import(src('recovery/save-jobs.js'));
+  const jobs = await import(src('hook/recovery/save-parts.js'));
   await reset();
   const segs = [1, 2, 3].map((num, i) => ({ num, start: i * 10, duration: 10, source: i < 2 ? '.ts' : null }));
   const job = { vodKey: VOD_A, segs, saved: new Set(), finished: true };
@@ -257,7 +257,7 @@ test('packLossless strips MPEG-TS framing into fmt "adts" (smaller, bit-exact AD
   const { extractAudio } = await import(src('media/transport-stream.js'));
   const { packetsToAdts, splitAdts } = await import(src('media/adts-muxer.js'));
   const { deflate } = await import(src('media/deflate.js'));
-  const jobs = await import(src('recovery/packing.js'));
+  const jobs = await import(src('hook/recovery/part-packing.js'));
 
   const seg = segment({ frames: 12, pts: 900000 });
   const audio = extractAudio(seg.bytes);
@@ -275,7 +275,7 @@ test('packLossless strips MPEG-TS framing into fmt "adts" (smaller, bit-exact AD
 });
 
 test('export and import preserve VOD id, title and totals, and stop cleanly if storage fills up', async () => {
-  const scan = await import(src('recovery/scan-scheduler.js'));
+  const scan = await import(src('hook/recovery/check-order.js'));
   await reset();
   await saved.putRecord(VOD_A, 1, records.deflate, false);
   await saved.putRecord(VOD_B, 2, records.deflate, false);

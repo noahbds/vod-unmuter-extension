@@ -1,4 +1,4 @@
-// src/shared/timed-fetch.js and its users: a connection that stops
+// src/hook/base/timed-fetch.js and its users: a connection that stops
 // answering is given up on, a slow one isn't.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -7,8 +7,8 @@ import { setupHookEnv, src } from './helpers/env.mjs';
 let answer; // (url, init) => Response or promise
 const asked = [];
 setupHookEnv({ page: true, fetch: (url, init) => { asked.push(url); return answer(url, init); } });
-const { readBody, stall, timedFetch } = await import(src('shared/timed-fetch.js'));
-const probe = await import(src('recovery/probe-resolver.js'));
+const { readBody, stall, timedFetch } = await import(src('hook/base/timed-fetch.js'));
+const probe = await import(src('hook/recovery/sound-sources.js'));
 stall.ms = 60;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 // A body sent in chunks, `gap` ms apart; `stuckAt`: never continues from there.

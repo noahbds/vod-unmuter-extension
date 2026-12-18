@@ -128,7 +128,7 @@ function onExtensionMessage(msg, sender, sendResponse) {
     sendResponse({ accepted: true });
     // Two VODs at a time in the extension's own tab; one in a Twitch tab
     // the viewer uses, so a stream they watch keeps most of the connection
-    // (page/auto-save.js also asks for fewer parts at once there).
+    // (hook/page-only/auto-save-runner.js also asks for fewer parts at once there).
     const AUTOSAVE_AT_ONCE = location.pathname === '/robots.txt' ? 2 : 1;
     consoleLine('info', 'bridge', [`auto-save asked by the extension: ${(msg.vodIds || []).length} VOD(s) to save in this tab, ${AUTOSAVE_AT_ONCE} at a time (${(msg.vodIds || []).join(', ')})`]);
     (async () => {
@@ -136,7 +136,7 @@ function onExtensionMessage(msg, sender, sendResponse) {
       let next = 0;
       // A VOD spends much of its time waiting on Twitch (token, playlists,
       // checking which parts are still there): two at a time overlap that.
-      // Writing to storage stays one part at a time (recovery/save-jobs.js).
+      // Writing to storage stays one part at a time (hook/recovery/save-parts.js).
       const worker = async () => {
         while (next < ids.length) {
           const i = next++;

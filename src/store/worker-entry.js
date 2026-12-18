@@ -1,6 +1,6 @@
 // Bundle entry: the storage worker. build.mjs bundles it into a string that
 // the page's hook carries (__VU_STORE_WORKER__) and starts as a Worker of
-// the page (page/store-relay.js).
+// the page (hook/page-only/store-relay.js).
 //
 // It runs on the page's own origin (www.twitch.tv), so saved audio lives in
 // twitch.tv's storage: it stays when the extension is removed or

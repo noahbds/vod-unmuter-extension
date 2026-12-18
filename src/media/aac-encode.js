@@ -1,7 +1,7 @@
 // Used by the storage worker (src/store/compress-db.js), which compresses
 // saved audio. No state but a cache of measured encoder delays.
 
-import { scope } from '../shared/scope.js';
+import { scope } from '../hook/base/global-scope.js';
 import { pickAacConfig } from './aac-config.js';
 export { KBPS } from './aac-config.js';
 import { concat, wrapAdts } from './adts-muxer.js';

@@ -1,4 +1,4 @@
-// src/recovery/*.js and src/shared/*.js: what the UI is told, where sound is
+// src/hook/recovery/*.js and src/hook/base/*.js: what the UI is told, where sound is
 // looked for, in which order, and the small helpers.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,13 +10,13 @@ setupHookEnv({
   page: false, // the player worker
   fetch: async (url) => { requests.push(url); return new Response('', { status: answers.get(url) || 404 }); },
 });
-const rs = { ...await import(src('recovery/recovery-state.js')), ...await import(src('recovery/ui-report.js')) };
-const probe = await import(src('recovery/probe-resolver.js'));
-const gone = await import(src('storage/gone-cache.js'));
-const { shortUrl, describeArg, logLines, log, logGroup } = await import(src('shared/logger.js'));
-const { jobName, prettyQuality, isBehind, notAhead, fmtTime, partName, fileLabel, stretches } = await import(src('shared/constants.js'));
-const scan = await import(src('recovery/scan-scheduler.js'));
-const state = await import(src('shared/state.js'));
+const rs = { ...await import(src('hook/recovery/recovery-state.js')), ...await import(src('hook/recovery/ui-updates.js')) };
+const probe = await import(src('hook/recovery/sound-sources.js'));
+const gone = await import(src('hook/saved-audio/deleted-files.js'));
+const { shortUrl, describeArg, logLines, log, logGroup } = await import(src('hook/base/hook-log.js'));
+const { jobName, prettyQuality, isBehind, notAhead, fmtTime, partName, fileLabel, stretches } = await import(src('hook/base/constants.js'));
+const scan = await import(src('hook/recovery/check-order.js'));
+const state = await import(src('hook/base/hook-state.js'));
 
 const VOD = 'https://d1m7jfoe9zdc1j.cloudfront.net/abc123_chan_name_555_1700000000/';
 function makeJob(dir = 'chunked', extra = {}) {
@@ -494,7 +494,7 @@ test('logGroup: a collapsed group in the console, title then lines in the report
 });
 
 test('canSaveFetched: saves in whole mode, and in ahead mode once position is known and segment is ahead', async () => {
-  const { canSaveFetched } = await import(src('player/segment-handler.js'));
+  const { canSaveFetched } = await import(src('hook/player/segments.js'));
   const job = makeJob('chunked');
   const s = seg(job, 10, { start: 100, duration: 10 });
   state.updateSettings({ saveAudio: true, saveMode: 'whole' });
@@ -513,7 +513,7 @@ test('canSaveFetched: saves in whole mode, and in ahead mode once position is kn
 });
 
 test('readMaster remembers the Twitch VOD id from the usher URL and rewritePlaylist attaches it', async () => {
-  const { readMaster, rewritePlaylist } = await import(src('player/playlist-handler.js'));
+  const { readMaster, rewritePlaylist } = await import(src('hook/player/playlists.js'));
   const masterUrl = 'https://usher.ttvnw.net/vod/2937494566.m3u8?sig=abc&token=def';
   const masterText = `#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\n${VOD}chunked/index-dvr.m3u8\n`;
   readMaster(masterText, masterUrl);

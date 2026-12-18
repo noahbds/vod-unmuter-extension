@@ -7,7 +7,7 @@ import vm from 'node:vm';
 // What the page exposes, used by ui.js, bridge.js (through the page).
 const STORE_API = ['list', 'remove', 'removeMany', 'expire', 'exportSaved', 'importSaved', 'readBackupHeader', 'clearGone', 'compressSaved', 'pin'];
 const DEBUG_API = ['jobs', 'renditions', 'scanTs', 'extractAudio', 'spliceAudio', 'listSaved', 'loadRecord', 'recordToAudio', 'muxAdts', 'splitAdts', 'packetsToAdts'];
-// Functions that only exist in the page's modules (src/page/): the player
+// Functions that only exist in the page's modules (src/hook/page-only/): the player
 // worker's copy must not contain them.
 const PAGE_ONLY_NAMES = ['autoSave', 'readFollows', 'hookPlayerWorkers', 'startPageBridge', 'startStoreRelay'];
 

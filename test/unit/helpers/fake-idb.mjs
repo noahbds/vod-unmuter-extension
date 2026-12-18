@@ -1,4 +1,4 @@
-// A small in-memory IndexedDB: only what src/storage/*.js uses. Requests
+// A small in-memory IndexedDB: only what src/hook/saved-audio/*.js uses. Requests
 // succeed asynchronously, a transaction completes once no request is left,
 // and values are structured-cloned like the real thing.
 // `quotaBytes`: a put that would go over it fails with QuotaExceededError.
