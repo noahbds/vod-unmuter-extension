@@ -1,18 +1,15 @@
 // The dev version's Dev page (dev.html), opened from the menu's Help tab
 // (only in a temporary or unpacked install). Everything the extension
 // records for debugging, live or from an export:
-//   dev-data.js    where it comes from (a Twitch tab's dev log, storage.local,
-//                  or an opened export)
-//   dev-runs.js / dev-run.js   Auto-save runs, and one run
-//   dev-race.js / dev-speed.js / dev-compress.js / dev-state.js   those tabs
-//   dev-charts.js  the charts they share
-//   dev-tabs.js    Overview, Channels, Storage, Tools, Compare
-//   dev-vods.js    the VODs, and one VOD's whole story
-//   dev-lines.js   Log and Trace
-//   dev-graphs.js  lines, dots, grids, stacked columns
-//   dev-story.js, dev-timeline.js, dev-coverage.js, dev-requests.js, dev-sound.js, dev-rules.js   those tabs
-//   dev-channel.js / dev-rundiff.js / dev-vod-more.js / dev-space.js   one channel, two runs, the rest of a VOD's page and of Storage
-//   dev-export.js / dev-import.js   everything as a ZIP, and back
+//   data/          where it comes from (data.js: a Twitch tab's dev log,
+//                  storage.local, or an opened export), exports (export.js,
+//                  import.js, exportbox.js), notes, the static report
+//   tabs/          one file per tab (overview-tab.js, runs-tab.js / run-tab.js,
+//                  vods-tab.js / vod-more-tab.js, log-and-trace-tab.js, …)
+//   kit/           what the tabs share: dev-ui.js (tables, bars, numbers),
+//                  charts.js, graphs.js, chart-tools.js, palette.js, zip.js
+// This file is the page's frame: the header, tab routing (the address keeps
+// the tab shown), exports opened, the period shown, and the live view.
 // What counts as a problem: src/dev/analysis/findings/rules.js, the same on both.
 import { $, api, askBackground as askMenu } from '../page-parts/background-request.js';
 import { askBackground, devAsk, fromParts, loadLive, readPage, setStats } from './data/data.js';

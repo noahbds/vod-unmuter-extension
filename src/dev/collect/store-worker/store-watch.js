@@ -6,8 +6,8 @@ import { storeApi } from '../../../store-worker/store-requests.js';
 import { listSaved } from '../../../store-worker/saved-db.js';
 import { compressAt } from '../../../store-worker/compress-db.js';
 import { STALL_MS } from '../../analysis/stall.js';
+import { plural } from '../../../common/format.js';
 
-const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
 const mb = (b) => `${(b / 1e6).toFixed(1)} MB`;
 let on = () => false, add = () => {};
 export function startStoreWatch(how) { ({ on, add } = how); }
