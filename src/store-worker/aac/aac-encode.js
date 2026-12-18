@@ -1,5 +1,7 @@
-// Used by the storage worker (src/store-worker/compress-db.js), which compresses
-// saved audio. No state but a cache of measured encoder delays.
+// Storage worker (compress-db.js): re-encoding saved audio to AAC (saving step
+// 2, "High" / "Small" quality). WebCodecs, or where it can't encode AAC
+// (Firefox), FFmpeg's encoder built to WebAssembly (aac-wasm.js); decoding is
+// WebCodecs' in both. No state but a cache of measured encoder delays.
 
 import { scope } from '../../common/global-scope.js';
 import { pickAacConfig } from '../../common/aac-config.js';
@@ -8,29 +10,13 @@ import { concat, wrapAdts } from '../../media/adts-muxer.js';
 import { wasmAvailable, wasmEncodePcm } from './aac-wasm.js';
 import { unlessStuck } from './codec-watchdog.js';
 
-
-// Re-encoding (saving step 2, "High" / "Small" quality)
-
-
-// Uses WebCodecs, or where it can't encode AAC (Firefox), FFmpeg's encoder
-
-
-// built to WebAssembly (aac-wasm.js); decoding is WebCodecs' in both. Each segment is encoded with the end of the previous
-
-
-// segment in front of it and then cut exactly at its own start: AAC
-
-
-// encoders add ~44 ms of silence at the start of every encode, which
-
-
-// would otherwise leave a gap every 10 seconds.
-
-
-// "rate|channels|kbps" -> encoder delay in samples, or null
-
-
-//
+/**
+ * Measured encoder delays: "rate|channels|kbps" -> delay in samples, or null.
+ * Each segment is encoded with the end of the previous segment in front of
+ * it and then cut exactly at its own start: AAC encoders add ~44 ms of
+ * silence at the start of every encode, which would otherwise leave a gap
+ * every 10 seconds.
+ */
 const delays = new Map();
 
 /** Which encoder makes AAC here, for the logs. */
