@@ -5,7 +5,7 @@ stays on `dev-debugging`. What shared files record costs nothing in a release.
 
 **Goal.** Say what really happened, not what was guessed. Two runs of 2026-12-13
 were drawn as 30 minutes of "Compressing". They were a compression that never
-answered, cut by the 30-minute limit in `src/extension/bridge.js`, whose result
+answered, cut by the 30-minute limit in `src/bridge/bridge.js`, whose result
 was thrown away.
 
 ## 1. Record what is missing

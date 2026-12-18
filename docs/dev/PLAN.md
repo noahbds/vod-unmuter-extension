@@ -63,7 +63,7 @@ page reads it twice: once for the log lines, once to count requests.
 
 **Change.**
 
-- `src/store/dev-db.js`: version 2 of the dev database, with indexes on VOD and
+- `src/dev/collect/store-worker/dev-db.js`: version 2 of the dev database, with indexes on VOD and
   level. Existing lines are kept.
 - Count requests per VOD as lines are written, instead of re-reading them all.
 - Draw only the rows on screen: 5,000 rows are drawn at once today.
@@ -86,7 +86,7 @@ delay aside. Word searches over everything will still read everything.
   name it looks for): they use Twitch's VOD id.
 - The Trace tab opens on the oldest of the 5,000 newest rows.
 - Compression is always described as "WebCodecs AudioEncoder", even in Firefox,
-  which uses the WebAssembly encoder (`src/recovery/compress-jobs.js`).
+  which uses the WebAssembly encoder (`src/hook/recovery/compress-requests.js`).
 
 **Change.**
 
@@ -120,7 +120,7 @@ time and a link to the rows. First rules, with what they find in this log:
 Below it, the totals: data downloaded by quality (about 54 GB here, 50 GB of it
 Source), time per request (median and slowest 5%), and storage used.
 
-The rules go in one file of plain functions (`src/dev/findings.js`), so they
+The rules go in one file of plain functions (now `src/dev/analysis/findings/`, one file per group), so they
 work on the live log and on an opened export, and can be unit-tested.
 
 ## 4. One page per VOD
@@ -317,7 +317,7 @@ nothing checks it.
 ## 17. Make a test from a VOD
 
 **Problem.** When a VOD goes wrong, the cause has to be rebuilt by hand in
-`test/unit/simulation.test.mjs`. Its three made-up VODs know 720p60 and Source,
+`test/simulation/simulation.test.mjs`. Its three made-up VODs know 720p60 and Source,
 but no "-unmuted" backup, though real VODs often have one.
 
 **Change.** A button on a VOD's page that writes a small file: which parts were

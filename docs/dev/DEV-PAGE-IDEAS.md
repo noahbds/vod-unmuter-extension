@@ -118,7 +118,7 @@ and one day: rare failures can't be judged from it.
 | 67 | **Lock history** (built) | Who held each lock, for how long, and who waited | M | | 38 |
 | 68 | **Graph: queue depth** (built) | Running and waiting checks, downloads and held MB, with the 45 MB limit | M | | 62 |
 | 69 | **Graph: player buffer** (built) | Seconds buffered, with stalls, jumps and spliced parts | M | | 65 |
-| 70 | **Command-line reader** (built) | `node scripts/read-export.mjs file.zip --problems`, reusing the import code | S | | 92 |
+| 70 | **Command-line reader** (built) | `node tools/read-export.mjs file.zip --problems`, reusing the import code | S | | 92 |
 | 71 | **What's new since the last export?** (built) | New, fixed and worse problems | M | | 88 |
 | 72 | **Join explorer** (built) | Every suspicious join in a list, playable in order. For the short silences in Chrome | M | | 19 |
 | 73 | **Automatic sound check** (built) | Tests a few random saved parts after each run | M | | 18 |
