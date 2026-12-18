@@ -35,7 +35,15 @@ export function hookPlayerWorkers(hookSource) {
     const type = String((options && options.type) || '').toLowerCase();
     if (type && !/javascript|ecmascript/.test(type)) return false;
     let bytes = 0;
-    for (const p of list) bytes += typeof p === 'string' ? p.length : p && p.byteLength !== undefined ? p.byteLength : p && p.size !== undefined ? p.size : 0;
+    for (const p of list)
+      bytes +=
+        typeof p === 'string'
+          ? p.length
+          : p && p.byteLength !== undefined
+            ? p.byteLength
+            : p && p.size !== undefined
+              ? p.size
+              : 0;
     return bytes <= MAX_CODE_BYTES;
   };
 
@@ -49,9 +57,14 @@ export function hookPlayerWorkers(hookSource) {
         const decoded = list.length && mayBeCode(list, options) ? list.map(partToText) : [];
         if (decoded.length && decoded.every((s) => s !== null)) {
           text = decoded.join('');
-          if (isPlayerWorkerCode(text) && !text.includes(MARK)) { parts = [hookSource].concat(list); text = hookSource + text; }
+          if (isPlayerWorkerCode(text) && !text.includes(MARK)) {
+            parts = [hookSource].concat(list);
+            text = hookSource + text;
+          }
         }
-      } catch (e) { text = null; }
+      } catch (e) {
+        text = null;
+      }
       super(parts, options);
       if (text !== null) blobText.set(this, text);
     }
@@ -61,7 +74,9 @@ export function hookPlayerWorkers(hookSource) {
   const originalRevokeURL = URL.revokeObjectURL;
   URL.createObjectURL = function (obj) {
     const url = originalCreateURL.call(URL, obj);
-    try { if (obj && blobText.has(obj)) urlText.set(url, blobText.get(obj)); } catch (e) {}
+    try {
+      if (obj && blobText.has(obj)) urlText.set(url, blobText.get(obj));
+    } catch (e) {}
     return url;
   };
   URL.revokeObjectURL = function (url) {

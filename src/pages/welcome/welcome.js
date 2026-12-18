@@ -27,7 +27,9 @@ bindChannelForm({
   $('firefoxNote').hidden = await canEncodeAac();
 })();
 showChannels();
-hasTwitchAccess(api).then((ok) => { $('accessBanner').hidden = ok; });
+hasTwitchAccess(api).then((ok) => {
+  $('accessBanner').hidden = ok;
+});
 $('allowAccess').addEventListener('click', async () => {
   if (await askTwitchAccess(api)) $('accessBanner').hidden = true;
 });

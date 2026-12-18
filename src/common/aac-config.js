@@ -17,7 +17,10 @@ const codecsAvailable = () => typeof scope.AudioEncoder === 'function' && typeof
 export async function pickAacConfig(sampleRate, channels, kbps) {
   if (!codecsAvailable()) return null;
   const base = { codec: 'mp4a.40.2', sampleRate, numberOfChannels: channels, bitrate: kbps * 1000 };
-  for (const [cfg, raw] of [[Object.assign({}, base, { aac: { format: 'adts' } }), false], [base, true]]) {
+  for (const [cfg, raw] of [
+    [Object.assign({}, base, { aac: { format: 'adts' } }), false],
+    [base, true],
+  ]) {
     try {
       if ((await scope.AudioEncoder.isConfigSupported(cfg)).supported) return { cfg, raw };
     } catch (e) {}
@@ -33,6 +36,10 @@ export async function canEncodeAac() {
   if (await pickAacConfig(48000, 2, 96)) return true;
   if (typeof WebAssembly !== 'object' || typeof scope.AudioDecoder !== 'function') return false;
   try {
-    return !!(await scope.AudioDecoder.isConfigSupported({ codec: 'mp4a.40.2', sampleRate: 48000, numberOfChannels: 2 })).supported;
-  } catch (e) { return false; }
+    return !!(
+      await scope.AudioDecoder.isConfigSupported({ codec: 'mp4a.40.2', sampleRate: 48000, numberOfChannels: 2 })
+    ).supported;
+  } catch (e) {
+    return false;
+  }
 }

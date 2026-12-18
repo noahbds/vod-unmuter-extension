@@ -12,13 +12,22 @@ let cachedTotalBytes = null;
 /** When cachedTotalBytes was counted. */
 let cachedTotalAt = 0;
 /** Forgets the cached total: it is counted again when next needed. */
-export function invalidateSavedTotal() { cachedTotalBytes = null; cachedTotalAt = 0; }
+export function invalidateSavedTotal() {
+  cachedTotalBytes = null;
+  cachedTotalAt = 0;
+}
 
 /**
  * Every open Twitch tab has its own storage worker on the same database:
  * when this one changes what is saved, the others forget their cached total.
  */
-const totalChannel = (() => { try { return new BroadcastChannel('vod-unmuter-saved-total'); } catch (e) { return null; } })();
+const totalChannel = (() => {
+  try {
+    return new BroadcastChannel('vod-unmuter-saved-total');
+  } catch (e) {
+    return null;
+  }
+})();
 if (totalChannel) {
   totalChannel.onmessage = () => invalidateSavedTotal();
   // Node: don't keep the process alive
@@ -26,7 +35,9 @@ if (totalChannel) {
 }
 /** Tells the other tabs' storage workers that what is saved changed. */
 export function savedChanged() {
-  try { if (totalChannel) totalChannel.postMessage(1); } catch (e) {}
+  try {
+    if (totalChannel) totalChannel.postMessage(1);
+  } catch (e) {}
 }
 
 /** Whether an error is the browser's storage being full. */
@@ -42,7 +53,10 @@ const sum = (parts) => parts.reduce((n, p) => n + ((p && p.bytes) || 0), 0);
  */
 function newVod(vod, m = {}) {
   const info = vodInfo(vod);
-  return mergeInfo({ vod, channel: m.channel || info.channel, streamedAt: m.streamedAt || info.streamedAt, savedAt: Date.now() }, m);
+  return mergeInfo(
+    { vod, channel: m.channel || info.channel, streamedAt: m.streamedAt || info.streamedAt, savedAt: Date.now() },
+    m,
+  );
 }
 
 /** What a VOD's record keeps from another copy of it (a backup). */
@@ -50,7 +64,10 @@ function mergeInfo(info, m) {
   if (m.vodId && !info.vodId) info.vodId = m.vodId;
   if (m.title && !info.title) info.title = m.title;
   if (m.pinned) info.pinned = true;
-  if (m.muted && !info.muted) { info.muted = m.muted; info.restorable = m.restorable || 0; }
+  if (m.muted && !info.muted) {
+    info.muted = m.muted;
+    info.restorable = m.restorable || 0;
+  }
   if (typeof m.behind === 'number' && !(info.behind >= m.behind)) info.behind = m.behind;
   return info;
 }
@@ -60,10 +77,14 @@ export async function loadSavedNums(vod) {
   try {
     const keys = await idb('parts', 'readonly', (parts, out) => {
       const r = parts.getAllKeys(audioRange(vod));
-      r.onsuccess = () => { out.value = r.result; };
+      r.onsuccess = () => {
+        out.value = r.result;
+      };
     });
     return new Set((keys || []).map((k) => Number(String(k).split('|')[1])));
-  } catch (e) { return new Set(); }
+  } catch (e) {
+    return new Set();
+  }
 }
 
 /** A saved part's record, or null. */
@@ -71,9 +92,13 @@ export async function loadRecord(vod, num) {
   try {
     return await idb('audio', 'readonly', (audio, out) => {
       const r = audio.get(vod + '|' + num);
-      r.onsuccess = () => { out.value = r.result; };
+      r.onsuccess = () => {
+        out.value = r.result;
+      };
     });
-  } catch (e) { return null; }
+  } catch (e) {
+    return null;
+  }
 }
 
 /**
@@ -101,9 +126,14 @@ export async function putRecord(vod, num, rec, replace, notify = true, totals = 
         v.onsuccess = () => {
           const info = v.result || newVod(vod);
           if (!v.result) vods.put(info);
-          if (!totals) { out.value = Object.assign({}, info); return; }
+          if (!totals) {
+            out.value = Object.assign({}, info);
+            return;
+          }
           const all = parts.getAll(audioRange(vod));
-          all.onsuccess = () => { out.value = Object.assign({}, info, { segments: all.result.length, bytes: sum(all.result) }); };
+          all.onsuccess = () => {
+            out.value = Object.assign({}, info, { segments: all.result.length, bytes: sum(all.result) });
+          };
         };
       };
     });
@@ -127,7 +157,9 @@ export function vodTotals(vod) {
     v.onsuccess = () => {
       if (!v.result) return;
       const all = parts.getAll(audioRange(vod));
-      all.onsuccess = () => { out.value = Object.assign({}, v.result, { segments: all.result.length, bytes: sum(all.result) }); };
+      all.onsuccess = () => {
+        out.value = Object.assign({}, v.result, { segments: all.result.length, bytes: sum(all.result) });
+      };
     };
   }).catch(() => null);
 }
@@ -154,7 +186,9 @@ export async function deleteSavedSegments(vod, nums) {
     });
     if (cachedTotalBytes !== null) cachedTotalBytes = Math.max(0, cachedTotalBytes - removed);
     if (removed) savedChanged();
-  } catch (e) { log('warn', `could not remove saved copies (${nums.length} part(s)) of VOD ${vod}`, e); }
+  } catch (e) {
+    log('warn', `could not remove saved copies (${nums.length} part(s)) of VOD ${vod}`, e);
+  }
 }
 
 /** - After the write: another tab re-counting now sees the deletion. */
@@ -181,7 +215,10 @@ export async function updateVodInfo(vod, fields) {
     return await idb('vods', 'readwrite', (vods, out) => {
       const r = vods.get(vod);
       r.onsuccess = () => {
-        if (!r.result) { out.value = false; return; }
+        if (!r.result) {
+          out.value = false;
+          return;
+        }
         vods.put(Object.assign(r.result, fields));
         out.value = true;
       };
@@ -200,24 +237,29 @@ export async function updateVodInfo(vod, fields) {
  * so they can be deleted.
  */
 export async function listSaved(all) {
-  const list = (await idb(['vods', 'parts'], 'readonly', (vods, parts, out) => {
-    const v = vods.getAll();
-    const k = parts.getAllKeys();
-    const p = parts.getAll();
-    p.onsuccess = () => {
-      const totals = new Map();
-      k.result.forEach((key, i) => {
-        const vod = vodOf(key);
-        const t = totals.get(vod) || { segments: 0, bytes: 0 };
-        t.segments++;
-        t.bytes += p.result[i].bytes;
-        totals.set(vod, t);
-      });
-      const known = new Set(v.result.map((x) => x.vod));
-      const orphans = [...totals.keys()].filter((vod) => !known.has(vod)).map((vod) => Object.assign(vodInfo(vod), { vod, savedAt: 0 }));
-      out.value = v.result.concat(orphans).map((x) => Object.assign(x, totals.get(x.vod) || { segments: 0, bytes: 0 }));
-    };
-  })) || [];
+  const list =
+    (await idb(['vods', 'parts'], 'readonly', (vods, parts, out) => {
+      const v = vods.getAll();
+      const k = parts.getAllKeys();
+      const p = parts.getAll();
+      p.onsuccess = () => {
+        const totals = new Map();
+        k.result.forEach((key, i) => {
+          const vod = vodOf(key);
+          const t = totals.get(vod) || { segments: 0, bytes: 0 };
+          t.segments++;
+          t.bytes += p.result[i].bytes;
+          totals.set(vod, t);
+        });
+        const known = new Set(v.result.map((x) => x.vod));
+        const orphans = [...totals.keys()]
+          .filter((vod) => !known.has(vod))
+          .map((vod) => Object.assign(vodInfo(vod), { vod, savedAt: 0 }));
+        out.value = v.result
+          .concat(orphans)
+          .map((x) => Object.assign(x, totals.get(x.vod) || { segments: 0, bytes: 0 }));
+      };
+    })) || [];
   return all ? list : list.filter((v) => v.segments > 0);
 }
 
@@ -239,7 +281,8 @@ export async function makeRoom(vod, incoming, maxMB) {
   const deleted = [];
   if (!maxMB) return { ok: true, deleted };
   const limit = maxMB * 1e6;
-  if (cachedTotalBytes !== null && Date.now() - cachedTotalAt < 30000 && cachedTotalBytes + incoming <= limit) return { ok: true, deleted };
+  if (cachedTotalBytes !== null && Date.now() - cachedTotalAt < 30000 && cachedTotalBytes + incoming <= limit)
+    return { ok: true, deleted };
   const all = await listSaved();
   const baseTotal = all.reduce((n, v) => n + v.bytes, 0);
   cachedTotalBytes = baseTotal;
@@ -288,7 +331,8 @@ export async function addRecords(batch, vodMeta) {
       const finish = () => {
         for (const vod of touched) {
           const r = vods.get(vod);
-          r.onsuccess = () => vods.put(r.result ? mergeInfo(r.result, meta.get(vod) || {}) : newVod(vod, meta.get(vod)));
+          r.onsuccess = () =>
+            vods.put(r.result ? mergeInfo(r.result, meta.get(vod) || {}) : newVod(vod, meta.get(vod)));
         }
       };
       for (const item of batch) {

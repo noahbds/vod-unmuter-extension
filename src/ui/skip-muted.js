@@ -32,7 +32,10 @@ export function findMutedRangeToSkip(ranges, currentTime, lastSkippedStart) {
 export function dismissSkipToast() {
   clearTimeout(ui.toastTimer);
   ui.toastTimer = 0;
-  if (ui.toast) { ui.toast.remove(); ui.toast = null; }
+  if (ui.toast) {
+    ui.toast.remove();
+    ui.toast = null;
+  }
 }
 
 /** Shows "Skipped … (still muted)" for 5 s, with Undo (back to `fromTime`). */
@@ -41,15 +44,23 @@ function showSkipToast(hit, fromTime) {
   const player = findPlayer();
   if (!player) return;
   dismissSkipToast();
-  ui.toast = h('div', { class: 'vu-toast', role: 'status', 'aria-live': 'polite' },
+  ui.toast = h(
+    'div',
+    { class: 'vu-toast', role: 'status', 'aria-live': 'polite' },
     h('span', null, `Skipped ${clock(hit.start)} – ${clock(hit.end)} (still muted)`),
-    h('button', {
-      class: 'vu-link', onclick: (e) => {
-        e.stopPropagation();
-        dismissSkipToast();
-        seekToTime(fromTime);
+    h(
+      'button',
+      {
+        class: 'vu-link',
+        onclick: (e) => {
+          e.stopPropagation();
+          dismissSkipToast();
+          seekToTime(fromTime);
+        },
       },
-    }, 'Undo'));
+      'Undo',
+    ),
+  );
   player.append(ui.toast);
   ui.toastTimer = setTimeout(dismissSkipToast, 5000);
 }
@@ -57,7 +68,8 @@ function showSkipToast(hit, fromTime) {
 /** Jumps past a part that stays muted, if the setting is on and one is being played. True if it did. */
 export function maybeSkipMuted(video) {
   if (!settings.skipMuted || !video || video.paused) return false;
-  if (!ui.state || (ui.state.type !== 'result' && ui.state.type !== 'checking') || !Array.isArray(ui.state.ranges)) return false;
+  if (!ui.state || (ui.state.type !== 'result' && ui.state.type !== 'checking') || !Array.isArray(ui.state.ranges))
+    return false;
   if (Date.now() < ui.manualSeekUntil) return false;
   const t = video.currentTime;
   if (ui.lastSkippedStart >= 0) {

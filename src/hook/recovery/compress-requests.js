@@ -33,7 +33,8 @@ const targetKbps = () => (aacSupported === false ? 0 : KBPS[settings.saveQuality
  * cores to spare; one in a tab the viewer uses (maybe watching a stream).
  * (The storage worker keeps to one where the browser encodes AAC itself.)
  */
-const encoders = () => (IS_PAGE && scope.location.pathname === '/robots.txt' && navigator.hardwareConcurrency >= 4 ? 2 : 1);
+const encoders = () =>
+  IS_PAGE && scope.location.pathname === '/robots.txt' && navigator.hardwareConcurrency >= 4 ? 2 : 1;
 
 /**
  * One compression run at a time per VOD. A run is only worth it when parts
@@ -55,7 +56,10 @@ export function compressJob(job) {
   if (same(job.compressedFor)) return Promise.resolve();
   job.compressAgain = false;
   job.compressFor = want;
-  job.compressPromise = runCompress(job, want.kbps).finally(() => { job.compressPromise = null; job.compressedFor = want; });
+  job.compressPromise = runCompress(job, want.kbps).finally(() => {
+    job.compressPromise = null;
+    job.compressedFor = want;
+  });
   return job.compressPromise.then(() => (job.compressAgain ? compressJob(job) : undefined));
 }
 
@@ -76,21 +80,29 @@ async function runCompress(job, kbps) {
       job.compressTotal = total;
       if (done % 10 === 0) scheduleResult(job);
     });
-  } catch (e) { log('warn', `${jobName(job)}: compressing the saved audio failed, it stays as it was`, e); } finally {
+  } catch (e) {
+    log('warn', `${jobName(job)}: compressing the saved audio failed, it stays as it was`, e);
+  } finally {
     job.compressing = false;
     scheduleResult(job);
   }
   if (!res) return;
   if (res.info) noteSaved(job, res.info);
-  if (res.quotaExceeded) { noteStorageFull(); storageFullFor(job.vodKey); }
+  if (res.quotaExceeded) {
+    noteStorageFull();
+    storageFullFor(job.vodKey);
+  }
   const { count } = res;
   if (res.changed || count.failed) {
-    log('info', `${jobName(job)}: compressed ${res.changed} saved part(s) in ${((Date.now() - started) / 1000).toFixed(1)} s, ${(res.freed / 1e6).toFixed(1)} MB freed` +
-      ` (re-encoded to AAC ${kbps} kbps)` +
-      ` · ${((job.savedBytes || 0) / 1e6).toFixed(1)} MB saved for this VOD now` +
-      (count.already ? ` · ${count.already} were already AAC` : '') +
-      (count.kept ? ` · ${count.kept} kept as they were (no AAC encoder, or not smaller)` : '') +
-      (count.failed ? ` · ${count.failed} failed, kept lossless` : ''));
+    log(
+      'info',
+      `${jobName(job)}: compressed ${res.changed} saved part(s) in ${((Date.now() - started) / 1000).toFixed(1)} s, ${(res.freed / 1e6).toFixed(1)} MB freed` +
+        ` (re-encoded to AAC ${kbps} kbps)` +
+        ` · ${((job.savedBytes || 0) / 1e6).toFixed(1)} MB saved for this VOD now` +
+        (count.already ? ` · ${count.already} were already AAC` : '') +
+        (count.kept ? ` · ${count.kept} kept as they were (no AAC encoder, or not smaller)` : '') +
+        (count.failed ? ` · ${count.failed} failed, kept lossless` : ''),
+    );
   }
   if (job.limitReached && res.freed > 0) {
     job.limitReached = false;
@@ -123,7 +135,9 @@ export async function storageTight(bytes) {
   try {
     const { usage, quota } = await navigator.storage.estimate();
     return quota > 0 && usage + bytes + TIGHT_FREE > quota;
-  } catch (e) { return false; }
+  } catch (e) {
+    return false;
+  }
 }
 
 /** The last compressPending: the next one waits for it. */
@@ -151,24 +165,35 @@ async function runPending(also, onProgress) {
   if (!list.length) return 0;
   const started = Date.now();
   const total = list.reduce((n, v) => n + v.segments, 0);
-  let before = 0, freed = 0, changed = 0;
-  const tell = (done) => { if (onProgress) onProgress({ done, total, vods: list.length }); };
+  let before = 0,
+    freed = 0,
+    changed = 0;
+  const tell = (done) => {
+    if (onProgress) onProgress({ done, total, vods: list.length });
+  };
   tell(0);
   for (const v of list) {
     let res = null;
-    try { res = await callStore('compressVod', [v.vod, kbps, encoders()], (done) => tell(before + done)); } catch (e) { log('warn', `compressing saved VOD ${v.vod} failed, it stays lossless`, e); }
+    try {
+      res = await callStore('compressVod', [v.vod, kbps, encoders()], (done) => tell(before + done));
+    } catch (e) {
+      log('warn', `compressing saved VOD ${v.vod} failed, it stays lossless`, e);
+    }
     before += v.segments;
     if (!res) continue;
     freed += res.freed;
     changed += res.changed;
     if (res.info) for (const j of jobs) if (j.vodKey === v.vod) noteSaved(j, res.info);
-    if (res.quotaExceeded) { noteStorageFull(); break; }
+    if (res.quotaExceeded) {
+      noteStorageFull();
+      break;
+    }
     if (res.stuck) break;
     const now = (await listSaved()).find((x) => x.vod === v.vod);
     if (now && now.toCompress && now.toCompress === v.toCompress) {
       if (res.count && res.count.failed > 0) {
         const m = /#r(\d+)$/.exec(String(v.toCompress));
-        const retries = res.changed > 0 ? 0 : (m ? Number(m[1]) + 1 : 1);
+        const retries = res.changed > 0 ? 0 : m ? Number(m[1]) + 1 : 1;
         const base = String(v.toCompress).replace(/#r\d+$/, '');
         await updateVodInfo(v.vod, { toCompress: retries <= 2 ? `${base}#r${retries}` : null });
       } else {
@@ -176,7 +201,11 @@ async function runPending(also, onProgress) {
       }
     }
   }
-  log('info', '@auto-save', `compressed ${changed} part(s) of ${list.length} saved VOD(s) in ${((Date.now() - started) / 1000).toFixed(1)} s, ${(freed / 1e6).toFixed(1)} MB freed (AAC ${kbps} kbps)`);
+  log(
+    'info',
+    '@auto-save',
+    `compressed ${changed} part(s) of ${list.length} saved VOD(s) in ${((Date.now() - started) / 1000).toFixed(1)} s, ${(freed / 1e6).toFixed(1)} MB freed (AAC ${kbps} kbps)`,
+  );
   return freed;
 }
 
@@ -189,7 +218,11 @@ export async function compressSaved(vodKeys, quality, onProgress) {
   const res = kbps ? await callStore('compressVods', [vodKeys || null, kbps, encoders()], onProgress) : null;
   if (!res) return { vods: 0, changed: 0, freed: 0 };
   for (const info of res.infos || []) {
-    for (const j of jobs) if (j.vodKey === info.vod) { j.savedBytes = info.bytes; if (j.finished) scheduleResult(j); }
+    for (const j of jobs)
+      if (j.vodKey === info.vod) {
+        j.savedBytes = info.bytes;
+        if (j.finished) scheduleResult(j);
+      }
   }
   return { vods: res.vods, changed: res.changed, freed: res.freed };
 }

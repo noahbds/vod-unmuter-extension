@@ -16,7 +16,9 @@ const MODE_HELP = {
 };
 
 let settingsReady;
-const settingsLoaded = new Promise((resolve) => { settingsReady = resolve; });
+const settingsLoaded = new Promise((resolve) => {
+  settingsReady = resolve;
+});
 /**
  * Shows the saved settings and saves each change. A changed number reloads
  * the saved list (old saves may be removed).
@@ -28,13 +30,13 @@ export async function loadSettings() {
     if (el.type === 'checkbox') el.checked = !!settings[key];
     else el.value = String(settings[key]);
     el.addEventListener('change', async () => {
-      const value = el.type === 'checkbox' ? el.checked
-        : NUMBERS.includes(key) ? Number(el.value) : el.value;
+      const value = el.type === 'checkbox' ? el.checked : NUMBERS.includes(key) ? Number(el.value) : el.value;
       await api.storage.sync.set({ [key]: value });
       if (el.hasAttribute('data-reload')) $('note').hidden = false;
       refreshDependents();
       if (NUMBERS.includes(key)) setTimeout(reloadSaved, 300);
-      if (key === 'saveQuality' && value !== 'original') askBackground('compress', { quality: value }).then(reloadSaved);
+      if (key === 'saveQuality' && value !== 'original')
+        askBackground('compress', { quality: value }).then(reloadSaved);
     });
   }
   refreshDependents();
@@ -69,11 +71,15 @@ function refreshDependents() {
   const on = $('saveAudio').checked;
   document.querySelectorAll('[data-needs="saveAudio"]').forEach((row) => {
     row.classList.toggle('off', !on);
-    row.querySelectorAll('select, input, button').forEach((s) => { s.disabled = !on; });
+    row.querySelectorAll('select, input, button').forEach((s) => {
+      s.disabled = !on;
+    });
   });
-  document.querySelectorAll('[data-off="saveAudio"]').forEach((x) => { x.hidden = on; });
+  document.querySelectorAll('[data-off="saveAudio"]').forEach((x) => {
+    x.hidden = on;
+  });
   $('saveModeHelp').textContent = MODE_HELP[$('saveMode').value];
   $('saveQualityHelp').textContent = !aac
-    ? 'Lossless (this browser can\'t compress), 1.1–2.4 MB per muted minute'
+    ? "Lossless (this browser can't compress), 1.1–2.4 MB per muted minute"
     : QUALITY_HELP[$('saveQuality').value];
 }

@@ -66,25 +66,45 @@ const vodAbout = (v) => [v.title && v.channel, when(v.streamedAt)].filter(Boolea
  */
 function activeText(p) {
   if (!p) return 'starting…';
-  if (p.compressing) return p.compressing.total ? `making room first, ${p.compressing.done} / ${p.compressing.total} parts` : 'making room first…';
+  if (p.compressing)
+    return p.compressing.total
+      ? `making room first, ${p.compressing.done} / ${p.compressing.total} parts`
+      : 'making room first…';
   return p.restorable ? `${p.saved} / ${p.restorable} parts` : 'checking parts…';
 }
 
 /** What happened to a VOD. `quiet`: nothing to do there, and nothing wrong. */
 export function outcome(r) {
-  if (!r.ok) return /subscriber-only/i.test(r.error || '') ? { what: 'subscriber-only', cls: '', quiet: true } : { what: 'couldn\'t save', cls: 'bad', why: r.error };
+  if (!r.ok)
+    return /subscriber-only/i.test(r.error || '')
+      ? { what: 'subscriber-only', cls: '', quiet: true }
+      : { what: "couldn't save", cls: 'bad', why: r.error };
   if (!r.muted) return { what: 'nothing muted', cls: '', quiet: true };
   if (!r.restorable) return { what: 'already deleted by Twitch', cls: '', quiet: true };
   const saved = r.saved || 0;
-  if (saved < r.restorable) return { what: `${saved} of ${r.restorable} parts saved`, cls: 'part', why: r.limitReached ? 'storage limit reached' : '' };
+  if (saved < r.restorable)
+    return {
+      what: `${saved} of ${r.restorable} parts saved`,
+      cls: 'part',
+      why: r.limitReached ? 'storage limit reached' : '',
+    };
   const gone = r.muted - r.restorable;
-  return { what: `${saved} part${saved === 1 ? '' : 's'} saved · ${mb(r.bytes || 0)}`, cls: 'ok', why: gone > 0 ? `${gone} already deleted by Twitch` : '' };
+  return {
+    what: `${saved} part${saved === 1 ? '' : 's'} saved · ${mb(r.bytes || 0)}`,
+    cls: 'ok',
+    why: gone > 0 ? `${gone} already deleted by Twitch` : '',
+  };
 }
 
 /** Parts, bytes and VODs saved by the finished VODs. */
 export function savedTotals(finished) {
   const t = { parts: 0, bytes: 0, vods: 0 };
-  for (const { result: r } of finished) if (r.ok && r.saved) { t.parts += r.saved; t.bytes += r.bytes || 0; t.vods++; }
+  for (const { result: r } of finished)
+    if (r.ok && r.saved) {
+      t.parts += r.saved;
+      t.bytes += r.bytes || 0;
+      t.vods++;
+    }
   return t;
 }
 
@@ -93,17 +113,37 @@ export function savedTotals(finished) {
  * then the VODs with nothing to do, one row per channel and reason.
  */
 export function resultRows(finished) {
-  const rows = [], groups = new Map();
+  const rows = [],
+    groups = new Map();
   for (const { vod, result } of [...finished].reverse()) {
     const o = outcome(result);
-    if (!o.quiet) { rows.push({ name: vodName(vod), about: [vodAbout(vod), o.why].filter(Boolean).join(' · '), what: o.what, cls: o.cls }); continue; }
+    if (!o.quiet) {
+      rows.push({
+        name: vodName(vod),
+        about: [vodAbout(vod), o.why].filter(Boolean).join(' · '),
+        what: o.what,
+        cls: o.cls,
+      });
+      continue;
+    }
     const key = (vod.channel || vod.vodId) + '|' + o.what;
     if (!groups.has(key)) groups.set(key, { vods: [], o });
     groups.get(key).vods.push(vod);
   }
   for (const { vods, o } of groups.values()) {
-    rows.push(vods.length === 1 ? { name: vodName(vods[0]), about: vodAbout(vods[0]), what: o.what, cls: o.cls }
-      : { name: `${vods[0].channel} · ${vods.length} VODs`, about: vods.map((v) => when(v.streamedAt)).filter(Boolean).join(' · '), what: o.what, cls: o.cls });
+    rows.push(
+      vods.length === 1
+        ? { name: vodName(vods[0]), about: vodAbout(vods[0]), what: o.what, cls: o.cls }
+        : {
+            name: `${vods[0].channel} · ${vods.length} VODs`,
+            about: vods
+              .map((v) => when(v.streamedAt))
+              .filter(Boolean)
+              .join(' · '),
+            what: o.what,
+            cls: o.cls,
+          },
+    );
   }
   return rows;
 }
@@ -118,45 +158,91 @@ export function resultRows(finished) {
  */
 export function renderWorkPage() {
   document.documentElement.replaceChildren(
-    h('head', null,
+    h(
+      'head',
+      null,
       h('meta', { charset: 'utf-8' }),
       h('meta', { name: 'viewport', content: 'width=device-width, initial-scale=1' }),
       h('link', { rel: 'icon', href: LOGO }),
-      h('style', null, CSS)),
-    h('body'));
+      h('style', null, CSS),
+    ),
+    h('body'),
+  );
   document.title = 'VOD Unmuter is working…';
 
   const logo = h('img', { class: 'logo', src: LOGO, alt: '' });
   const title = h('h1', null, 'Getting ready…');
-  const lead = h('p', { class: 'lead' }, 'VOD Unmuter opened this tab in the background. It closes by itself when it\'s done: you can ignore it.');
-  const hero = h('section', { class: 'hero' },
-    h('div', { class: 'eq', 'aria-hidden': 'true' }, h('i'), h('i'), h('i'), h('i'), h('i')), title, lead);
+  const lead = h(
+    'p',
+    { class: 'lead' },
+    "VOD Unmuter opened this tab in the background. It closes by itself when it's done: you can ignore it.",
+  );
+  const hero = h(
+    'section',
+    { class: 'hero' },
+    h('div', { class: 'eq', 'aria-hidden': 'true' }, h('i'), h('i'), h('i'), h('i'), h('i')),
+    title,
+    lead,
+  );
 
   const nowList = h('ul');
   const fill = h('span');
   const left = h('b');
   const right = h('span');
-  const bar = h('div', { class: 'bar total', role: 'progressbar', 'aria-label': 'All VODs', 'aria-valuemin': 0, 'aria-valuemax': 100 }, fill);
+  const bar = h(
+    'div',
+    { class: 'bar total', role: 'progressbar', 'aria-label': 'All VODs', 'aria-valuemin': 0, 'aria-valuemax': 100 },
+    fill,
+  );
   const next = h('p', { class: 'next', hidden: '' });
-  const now = h('section', { class: 'card', hidden: '' }, h('div', { class: 'card-head' }, left, right), bar, nowList, next);
+  const now = h(
+    'section',
+    { class: 'card', hidden: '' },
+    h('div', { class: 'card-head' }, left, right),
+    bar,
+    nowList,
+    next,
+  );
 
   const list = h('ul');
   const savedText = h('span');
-  const results = h('section', { class: 'card', hidden: '' }, h('div', { class: 'card-head' }, h('b', null, 'Finished'), savedText), list);
+  const results = h(
+    'section',
+    { class: 'card', hidden: '' },
+    h('div', { class: 'card-head' }, h('b', null, 'Finished'), savedText),
+    list,
+  );
 
-  const why = h('details', null,
+  const why = h(
+    'details',
+    null,
     h('summary', null, 'Why is this tab open?'),
-    h('p', null, 'Twitch deletes the original sound of muted parts, from minutes to several weeks after a stream, depending on the channel. ' +
-      'VOD Unmuter saves it on this computer before that, for the channels you chose, so those VODs stay unmuted.'),
-    h('p', null, 'The saved sound is kept in twitch.tv\'s storage in this browser, so the extension needs a twitch.tv page to reach it. ' +
-      'This one is the smallest page Twitch has. Nothing here is sent anywhere.'),
-    h('p', null, 'Prefer it never opens? Turn off "Open a Twitch tab if needed" in the extension\'s menu: ' +
-      'it will then only use Twitch tabs you already have open.'));
+    h(
+      'p',
+      null,
+      'Twitch deletes the original sound of muted parts, from minutes to several weeks after a stream, depending on the channel. ' +
+        'VOD Unmuter saves it on this computer before that, for the channels you chose, so those VODs stay unmuted.',
+    ),
+    h(
+      'p',
+      null,
+      "The saved sound is kept in twitch.tv's storage in this browser, so the extension needs a twitch.tv page to reach it. " +
+        'This one is the smallest page Twitch has. Nothing here is sent anywhere.',
+    ),
+    h(
+      'p',
+      null,
+      'Prefer it never opens? Turn off "Open a Twitch tab if needed" in the extension\'s menu: ' +
+        'it will then only use Twitch tabs you already have open.',
+    ),
+  );
 
   const main = h('main', null, h('div', { class: 'brand' }, logo, 'VOD Unmuter'), hero, now, results, why);
   document.body.append(main);
 
-  let total = 0, over = false, shownPct = 0;
+  let total = 0,
+    over = false,
+    shownPct = 0;
   const active = new Map();
   let finished = [];
 
@@ -182,18 +268,33 @@ export function renderWorkPage() {
 
   function addActive(d) {
     const els = { what: h('span', { class: 'what' }), fill: h('span') };
-    const row = h('li', null,
+    const row = h(
+      'li',
+      null,
       h('div', { class: 'row' }, h('span', { class: 'name', title: d.title || null }, vodName(d)), els.what),
       h('div', { class: 'sub' }, vodAbout(d)),
-      h('div', { class: 'bar' }, els.fill));
+      h('div', { class: 'bar' }, els.fill),
+    );
     active.set(String(d.vodId), { vod: d, parts: null, els, row });
     nowList.append(row);
   }
 
   function drawResults() {
-    list.replaceChildren(...resultRows(finished).map((r) => h('li', null,
-      h('div', { class: 'row' }, h('span', { class: 'name', title: r.name }, r.name), h('span', { class: 'what ' + r.cls }, r.what)),
-      r.about && h('div', { class: 'sub' }, r.about))));
+    list.replaceChildren(
+      ...resultRows(finished).map((r) =>
+        h(
+          'li',
+          null,
+          h(
+            'div',
+            { class: 'row' },
+            h('span', { class: 'name', title: r.name }, r.name),
+            h('span', { class: 'what ' + r.cls }, r.what),
+          ),
+          r.about && h('div', { class: 'sub' }, r.about),
+        ),
+      ),
+    );
     const t = savedTotals(finished);
     savedText.textContent = t.parts ? `${t.parts} part${t.parts === 1 ? '' : 's'} saved · ${mb(t.bytes)}` : '';
     results.hidden = !finished.length;
@@ -214,7 +315,7 @@ export function renderWorkPage() {
       total = d.total || 1;
       addActive(d);
       title.textContent = 'Saving muted audio';
-      lead.textContent = 'You can keep using your other tabs. This one closes by itself when it\'s done.';
+      lead.textContent = "You can keep using your other tabs. This one closes by itself when it's done.";
       now.hidden = false;
       drawProgress();
     } else if (d.type === 'parts') {
@@ -239,7 +340,7 @@ export function renderWorkPage() {
     } else if (d.type === 'menu') {
       if (!total) {
         title.textContent = 'Reading your saved audio';
-        lead.textContent = 'For the extension\'s menu. This tab closes by itself a minute after you\'re done.';
+        lead.textContent = "For the extension's menu. This tab closes by itself a minute after you're done.";
       }
     } else if (d.type === 'finished') {
       over = true;
@@ -247,8 +348,10 @@ export function renderWorkPage() {
       now.hidden = true;
       title.textContent = 'All done';
       const t = savedTotals(finished);
-      lead.textContent = (t.parts ? `${t.parts} muted part${t.parts === 1 ? '' : 's'} saved from ${t.vods} VOD${t.vods === 1 ? '' : 's'} (${mb(t.bytes)}). ` : 'Nothing new to save this time. ') +
-        'This tab closes in a moment.';
+      lead.textContent =
+        (t.parts
+          ? `${t.parts} muted part${t.parts === 1 ? '' : 's'} saved from ${t.vods} VOD${t.vods === 1 ? '' : 's'} (${mb(t.bytes)}). `
+          : 'Nothing new to save this time. ') + 'This tab closes in a moment.';
       document.title = 'Done · VOD Unmuter';
     }
   });

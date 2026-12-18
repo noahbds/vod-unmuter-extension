@@ -26,9 +26,13 @@ const NEVER_LEFT = /^160p/;
  */
 const NOT_AFTER_SOURCE = /^480p/;
 /** The other qualities a part's sound can be borrowed from (see NOT_AFTER_SOURCE). */
-export const donorDirs = (job) => saveDirs(job).filter((d) => d !== job.dir && !(job.dir === 'chunked' && NOT_AFTER_SOURCE.test(d)));
+export const donorDirs = (job) =>
+  saveDirs(job).filter((d) => d !== job.dir && !(job.dir === 'chunked' && NOT_AFTER_SOURCE.test(d)));
 /** The qualities a check asks, as the panel lists them. */
-export const checkedDirs = (job) => { const others = donorDirs(job); return allDirs(job).filter((d) => d === job.dir || others.includes(d)); };
+export const checkedDirs = (job) => {
+  const others = donorDirs(job);
+  return allDirs(job).filter((d) => d === job.dir || others.includes(d));
+};
 
 /**
  * Which quality to download for saving: the smallest file that still has
@@ -66,20 +70,26 @@ export const smallerOdds = new Map();
 /** The key of a quality (a bare one is its ".ts") in smallerOdds. */
 const oddsKey = (source) => (source.includes('/') ? source : source + '/.ts');
 /** A quality's tries on this VOD: { started, answered, found }. */
-const oddsOf = (job, source) => perVod(smallerOdds, job, oddsKey(source), () => ({ started: 0, answered: 0, found: 0 }));
+const oddsOf = (job, source) =>
+  perVod(smallerOdds, job, oddsKey(source), () => ({ started: 0, answered: 0, found: 0 }));
 /**
  * Worth asking a smaller quality's file before a bigger one?
  * `proven`: only once its answers show it (not merely untried yet).
  */
 export function smallerPromising(job, dir, proven = false) {
   const o = oddsOf(job, dir);
-  if (o.answered >= SMALLER_TRIES || proven) return o.answered >= (proven ? SMALLER_TRIES : 1) && o.found / o.answered >= SMALLER_HIT_RATE;
+  if (o.answered >= SMALLER_TRIES || proven)
+    return o.answered >= (proven ? SMALLER_TRIES : 1) && o.found / o.answered >= SMALLER_HIT_RATE;
   return o.started < SMALLER_TRIES;
 }
 /** A smaller quality's file is being asked. */
-export const noteSmallerStart = (job, dir) => { oddsOf(job, dir).started++; };
+export const noteSmallerStart = (job, dir) => {
+  oddsOf(job, dir).started++;
+};
 /** That ask was dropped before its answer. */
-export const noteSmallerSkip = (job, dir) => { oddsOf(job, dir).started--; };
+export const noteSmallerSkip = (job, dir) => {
+  oddsOf(job, dir).started--;
+};
 /** A smaller quality's file answered: found or not. */
 export function noteSmallerAnswer(job, dir, found) {
   const o = oddsOf(job, dir);
@@ -97,11 +107,15 @@ export function smallerFirst(seg, dir, dirs = saveDirs(seg.job), urlOf = null, p
   const at = dirs.indexOf(dir);
   if (at <= 0) return [];
   const dirBytes = expectedBytes(seg.job, dir);
-  return dirs.slice(0, at).filter((d) =>
-    d !== dir &&
-    expectedBytes(seg.job, d) < dirBytes &&
-    smallerPromising(seg.job, d + '/' + sfx, proven) &&
-    !(urlOf && known.get(urlOf(d)) === false));
+  return dirs
+    .slice(0, at)
+    .filter(
+      (d) =>
+        d !== dir &&
+        expectedBytes(seg.job, d) < dirBytes &&
+        smallerPromising(seg.job, d + '/' + sfx, proven) &&
+        !(urlOf && known.get(urlOf(d)) === false),
+    );
 }
 
 /**
@@ -111,7 +125,10 @@ export function smallerFirst(seg, dir, dirs = saveDirs(seg.job), urlOf = null, p
 const AUDIO_BACKUP = ['audio_only', '-unmuted.ts'];
 /** Whether to try AUDIO_BACKUP first for a part whose check found `dir`'s original. */
 export const backupFirst = (seg, dir, sfx, dirs = saveDirs(seg.job), proven = false) =>
-  sfx === '.ts' && dir !== 'audio_only' && dirs.includes('audio_only') && smallerPromising(seg.job, AUDIO_BACKUP.join('/'), proven);
+  sfx === '.ts' &&
+  dir !== 'audio_only' &&
+  dirs.includes('audio_only') &&
+  smallerPromising(seg.job, AUDIO_BACKUP.join('/'), proven);
 
 /**
  * The files to download a part's sound from, in order: audio_only's backup

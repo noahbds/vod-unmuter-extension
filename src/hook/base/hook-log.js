@@ -21,14 +21,21 @@ const LOG_KEEP = 150;
 /** The last LOG_KEEP lines: { t, where, level, text }. */
 export const logLines = [];
 /** `text` with each URL cut to its last path parts, without its query (no tokens). */
-export const shortUrl = (text) => String(text).replace(/https?:\/\/[^\s"']+/g, (u) => {
-  const path = u.split(/[?#]/)[0].split('/').filter(Boolean);
-  return path.length > 3 ? '…/' + path.slice(-3).join('/') : path.slice(1).join('/') || u.split('?')[0];
-});
+export const shortUrl = (text) =>
+  String(text).replace(/https?:\/\/[^\s"']+/g, (u) => {
+    const path = u.split(/[?#]/)[0].split('/').filter(Boolean);
+    return path.length > 3 ? '…/' + path.slice(-3).join('/') : path.slice(1).join('/') || u.split('?')[0];
+  });
 /** An object or error given to log(), as text for the kept line. */
 export const describeArg = (a) => {
   if (a instanceof Error || (a && a.name && a.message)) return `${a.name}: ${a.message}`;
-  if (a && typeof a === 'object') { try { return JSON.stringify(a); } catch (e) { return String(a); } }
+  if (a && typeof a === 'object') {
+    try {
+      return JSON.stringify(a);
+    } catch (e) {
+      return String(a);
+    }
+  }
   return String(a);
 };
 
@@ -44,9 +51,16 @@ export function log(level, ...args) {
   if (level === 'debug' && !(typeof settings !== 'undefined' && settings.debug)) return;
   const text = shortUrl(args.map(describeArg).join(' '));
   rememberLine(where, level, text);
-  const words = shortUrl(args.filter((a) => typeof a !== 'object' || a === null).map(String).join(' '));
+  const words = shortUrl(
+    args
+      .filter((a) => typeof a !== 'object' || a === null)
+      .map(String)
+      .join(' '),
+  );
   const objects = args.filter((a) => a && typeof a === 'object');
-  try { consoleFor(level)(...styled(where, words, level), ...objects); } catch (e) {}
+  try {
+    consoleFor(level)(...styled(where, words, level), ...objects);
+  } catch (e) {}
 }
 
 /**

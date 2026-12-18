@@ -5,7 +5,10 @@
 export const concat = (parts) => {
   const out = new Uint8Array(parts.reduce((n, b) => n + b.length, 0));
   let w = 0;
-  for (const b of parts) { out.set(b, w); w += b.length; }
+  for (const b of parts) {
+    out.set(b, w);
+    w += b.length;
+  }
   return out;
 };
 
@@ -19,7 +22,7 @@ export function packetsToAdts(packets) {
   for (let o = 0; o + 188 <= packets.length; o += 188) {
     const afc = (packets[o + 3] >> 4) & 3;
     if (!(afc & 1)) continue;
-    let p = o + 4 + ((afc & 2) ? 1 + packets[o + 4] : 0);
+    let p = o + 4 + (afc & 2 ? 1 + packets[o + 4] : 0);
     if (p >= o + 188) continue;
     if (packets[o + 1] & 0x40) {
       if (p + 9 > o + 188) continue;
@@ -40,10 +43,16 @@ const isSync = (es, i) => es[i] === 0xff && (es[i + 1] & 0xf6) === 0xf0;
 export function splitAdts(es) {
   const frames = [];
   for (let i = 0; i + 7 <= es.length;) {
-    if (!isSync(es, i)) { i++; continue; }
+    if (!isSync(es, i)) {
+      i++;
+      continue;
+    }
     const len = ((es[i + 3] & 3) << 11) | (es[i + 4] << 3) | (es[i + 5] >> 5);
     const end = i + len;
-    if (len < 7 || end > es.length || (end + 1 < es.length && !isSync(es, end))) { i++; continue; }
+    if (len < 7 || end > es.length || (end + 1 < es.length && !isSync(es, end))) {
+      i++;
+      continue;
+    }
     frames.push(es.subarray(i, end));
     i = end;
   }
@@ -52,7 +61,10 @@ export function splitAdts(es) {
 /** The sample rates an ADTS header can name, by their index. */
 export const ADTS_RATES = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350];
 /** An ADTS frame's sample rate and channels (48 kHz stereo if unreadable). */
-export const adtsInfo = (f) => ({ sampleRate: ADTS_RATES[(f[2] >> 2) & 0xf] || 48000, channels: (((f[2] & 1) << 2) | (f[3] >> 6)) || 2 });
+export const adtsInfo = (f) => ({
+  sampleRate: ADTS_RATES[(f[2] >> 2) & 0xf] || 48000,
+  channels: ((f[2] & 1) << 2) | (f[3] >> 6) || 2,
+});
 
 /** Wraps a bare AAC frame with a 7-byte ADTS header (objectType 2 = AAC-LC). */
 export function wrapAdts(raw, sampleRate, channels, objectType = 2) {
@@ -60,8 +72,15 @@ export function wrapAdts(raw, sampleRate, channels, objectType = 2) {
   if (rate < 0 || objectType < 1 || objectType > 4 || channels < 1 || channels > 7) return null;
   const len = raw.length + 7;
   const f = new Uint8Array(len);
-  f.set([0xff, 0xf1, ((objectType - 1) << 6) | (rate << 2) | (channels >> 2),
-    ((channels & 3) << 6) | (len >> 11), (len >> 3) & 0xff, ((len & 7) << 5) | 0x1f, 0xfc]);
+  f.set([
+    0xff,
+    0xf1,
+    ((objectType - 1) << 6) | (rate << 2) | (channels >> 2),
+    ((channels & 3) << 6) | (len >> 11),
+    (len >> 3) & 0xff,
+    ((len & 7) << 5) | 0x1f,
+    0xfc,
+  ]);
   f.set(raw, 7);
   return f;
 }
@@ -79,10 +98,28 @@ export function muxAdts(frames, pts, sampleRate) {
   for (let i = 0; i < frames.length; i += PER_PES) {
     const payload = concat(frames.slice(i, i + PER_PES));
     const t = Math.round(pts + i * ticks) % 8589934592;
-    const hi = Math.floor(t / 1073741824) & 7, lo = t % 1073741824;
+    const hi = Math.floor(t / 1073741824) & 7,
+      lo = t % 1073741824;
     const len = 8 + payload.length;
-    const pes = concat([new Uint8Array([0, 0, 1, 0xc0, len > 0xffff ? 0 : len >> 8, len > 0xffff ? 0 : len & 0xff,
-      0x80, 0x80, 5, 0x21 | (hi << 1), (lo >> 22) & 0xff, (((lo >> 15) & 0x7f) << 1) | 1, (lo >> 7) & 0xff, ((lo & 0x7f) << 1) | 1]), payload]);
+    const pes = concat([
+      new Uint8Array([
+        0,
+        0,
+        1,
+        0xc0,
+        len > 0xffff ? 0 : len >> 8,
+        len > 0xffff ? 0 : len & 0xff,
+        0x80,
+        0x80,
+        5,
+        0x21 | (hi << 1),
+        (lo >> 22) & 0xff,
+        (((lo >> 15) & 0x7f) << 1) | 1,
+        (lo >> 7) & 0xff,
+        ((lo & 0x7f) << 1) | 1,
+      ]),
+      payload,
+    ]);
     for (let o = 0; o < pes.length;) {
       const pkt = new Uint8Array(188);
       const left = pes.length - o;
@@ -97,7 +134,10 @@ export function muxAdts(frames, pts, sampleRate) {
         pkt[3] = 0x30 | cc;
         const af = 183 - left;
         pkt[4] = af;
-        if (af > 0) { pkt[5] = 0; pkt.fill(0xff, 6, 5 + af); }
+        if (af > 0) {
+          pkt[5] = 0;
+          pkt.fill(0xff, 6, 5 + af);
+        }
         pkt.set(pes.subarray(o), 5 + af);
         o = pes.length;
       }

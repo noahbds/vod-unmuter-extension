@@ -34,14 +34,22 @@ let slowest = 0;
 /** Called when the storage worker answers player workers directly. */
 let onDirectChannel = null;
 /** Sets what to do when the storage worker answers player workers directly. */
-export function onStoreDirect(fn) { onDirectChannel = fn; }
+export function onStoreDirect(fn) {
+  onDirectChannel = fn;
+}
 
 /** An answer from the storage worker: progress, or the end of a request. */
 function answer(data) {
-  if (data && data.directChannel) { if (onDirectChannel) onDirectChannel(); return; }
+  if (data && data.directChannel) {
+    if (onDirectChannel) onDirectChannel();
+    return;
+  }
   const w = data && waiting.get(data.id);
   if (!w) return;
-  if (data.progress) { if (w.onProgress) w.onProgress(...data.progress); return; }
+  if (data.progress) {
+    if (w.onProgress) w.onProgress(...data.progress);
+    return;
+  }
   waiting.delete(data.id);
   clearTimeout(w.timer);
   slowest = Math.max(slowest, Date.now() - w.at);
@@ -70,7 +78,10 @@ let connected = false;
 export function connectStore(port) {
   if (connected) return;
   connected = true;
-  if (!port) { giveUp('no storage worker on this page'); return; }
+  if (!port) {
+    giveUp('no storage worker on this page');
+    return;
+  }
   unavailable = false;
   port.onmessage = (ev) => answer(ev.data);
   if (port.start) port.start();
@@ -83,11 +94,15 @@ if (!IS_PAGE) {
   // Worker: the page relays; it answers with `to` = this instance.
   let ch = null;
   // unsupported
-  try { ch = new BroadcastChannel(STORE_CHANNEL); } catch (e) {}
+  try {
+    ch = new BroadcastChannel(STORE_CHANNEL);
+  } catch (e) {}
   if (ch) {
     // Node (tests): don't keep the process alive
     if (typeof ch.unref === 'function') ch.unref();
-    ch.addEventListener('message', (ev) => { if (ev.data && ev.data.to === INSTANCE) answer(ev.data); });
+    ch.addEventListener('message', (ev) => {
+      if (ev.data && ev.data.to === INSTANCE) answer(ev.data);
+    });
     send = (msg) => ch.postMessage(Object.assign({ from: INSTANCE }, msg));
   } else unavailable = true;
 } else {
@@ -122,7 +137,9 @@ let onChange = null;
  * Page: sets what is told of the calls that change saved audio (the page's
  * own, and the player workers' that page-only/store-relay.js passes on).
  */
-export function onSavedChange(fn) { onChange = fn; }
+export function onSavedChange(fn) {
+  onChange = fn;
+}
 
 /**
  * Asks the host to run `fn(...args)`. Resolves to its result, or undefined
@@ -130,7 +147,14 @@ export function onSavedChange(fn) { onChange = fn; }
  */
 export function callStore(fn, args = [], onProgress) {
   return new Promise((done, reject) => {
-    const resolve = (v) => { done(v); if (onChange && IS_PAGE && CHANGES.has(fn)) { try { onChange(fn); } catch (e) {} } };
+    const resolve = (v) => {
+      done(v);
+      if (onChange && IS_PAGE && CHANGES.has(fn)) {
+        try {
+          onChange(fn);
+        } catch (e) {}
+      }
+    };
     const q = { fn, args, resolve, reject, onProgress, at: Date.now() };
     if (unavailable) resolve(undefined);
     else if (send) dispatch(q);
@@ -139,4 +163,10 @@ export function callStore(fn, args = [], onProgress) {
 }
 
 /** For the diagnostic report: where requests stand. */
-export const storeStatus = () => ({ connected: !!send && !unavailable, unavailable, queued: queue.length, waiting: waiting.size, slowestMs: slowest });
+export const storeStatus = () => ({
+  connected: !!send && !unavailable,
+  unavailable,
+  queued: queue.length,
+  waiting: waiting.size,
+  slowestMs: slowest,
+});

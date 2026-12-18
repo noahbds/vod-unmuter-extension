@@ -20,6 +20,8 @@ export function addPlayed(stretches, from, to) {
   return out;
 }
 /** How many seconds were played, counting only those before `length`. */
-export const playedSeconds = (stretches, length = Infinity) => (stretches || []).reduce((n, [a, b]) => n + Math.max(0, Math.min(b, length) - a), 0);
+export const playedSeconds = (stretches, length = Infinity) =>
+  (stretches || []).reduce((n, [a, b]) => n + Math.max(0, Math.min(b, length) - a), 0);
 /** Whether nearly all of a VOD `length` seconds long was played. */
-export const watchedWhole = (stretches, length) => length > 0 && playedSeconds(stretches, length) >= length * WATCHED_WHOLE;
+export const watchedWhole = (stretches, length) =>
+  length > 0 && playedSeconds(stretches, length) >= length * WATCHED_WHOLE;

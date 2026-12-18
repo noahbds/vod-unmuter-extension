@@ -19,9 +19,24 @@ import { compressJob } from './compress-requests.js';
 import { fileLabel, jobName, partName, partStretches } from '../base/log-names.js';
 import { isBehind, notAhead, POSITION_WAIT_MS } from './player-position.js';
 import { isMiss, prettyQuality } from '../../common/twitch-files.js';
-import { downloadPatient, expectedBytes, noteFileBytes, SAVE_PARALLEL, saveBytes, saveLimited } from './request-limits.js';
+import {
+  downloadPatient,
+  expectedBytes,
+  noteFileBytes,
+  SAVE_PARALLEL,
+  saveBytes,
+  saveLimited,
+} from './request-limits.js';
 import { clock } from '../../common/format.js';
-import { backupFirst, noteSmallerAnswer, noteSmallerSkip, saveDirs, saveOrder, SMALLER_TRIES, smallerFirst } from './quality-order.js';
+import {
+  backupFirst,
+  noteSmallerAnswer,
+  noteSmallerSkip,
+  saveDirs,
+  saveOrder,
+  SMALLER_TRIES,
+  smallerFirst,
+} from './quality-order.js';
 
 /** A job's muted part number `num` (or undefined). */
 const segOf = (job, num) => (job.byNum && job.byNum.get(num)) || job.segs.find((s) => s.num === num);
@@ -36,7 +51,10 @@ export async function dropBehind(job, watched) {
   if (job.forceSave) return;
   const drop = job.segs.filter((s) => job.saved.has(s.num) && (isBehind(job, s) || (watched || []).includes(s)));
   if (!drop.length) return;
-  await deleteSavedSegments(job.vodKey, drop.map((s) => s.num));
+  await deleteSavedSegments(
+    job.vodKey,
+    drop.map((s) => s.num),
+  );
   for (const s of drop) {
     const reason = isBehind(job, s) && !s.played ? 'behind' : 'watched';
     for (const j of jobs) {
@@ -47,7 +65,10 @@ export async function dropBehind(job, watched) {
     }
   }
   for (const j of jobs) if (j.vodKey === job.vodKey) recheckSaved(j, drop.map((s) => segOf(j, s.num)).filter(Boolean));
-  log('info', `${jobName(job)}: removed the saved copies of ${drop.length} part(s) you watched or skipped (furthest position ${clock(job.behind || 0)}; "Parts ahead of me")`);
+  log(
+    'info',
+    `${jobName(job)}: removed the saved copies of ${drop.length} part(s) you watched or skipped (furthest position ${clock(job.behind || 0)}; "Parts ahead of me")`,
+  );
   scheduleResult(job);
 }
 
@@ -86,7 +107,12 @@ const serially = (task) => {
  * quality of this VOD stops saving, and its panel says why.
  */
 export function storageFullFor(vod) {
-  for (const j of jobs) if (j.vodKey === vod) { j.limitReached = true; j.storageFull = true; scheduleResult(j); }
+  for (const j of jobs)
+    if (j.vodKey === vod) {
+      j.limitReached = true;
+      j.storageFull = true;
+      scheduleResult(j);
+    }
 }
 
 /**
@@ -126,7 +152,11 @@ export async function saveFromBytes(seg, bytes, dir, isMp4) {
     return saved.record;
   });
   if (!info) return;
-  for (const j of jobs) if (j.vodKey === job.vodKey) { j.saved.add(seg.num); j.savedAdds = (j.savedAdds || 0) + 1; }
+  for (const j of jobs)
+    if (j.vodKey === job.vodKey) {
+      j.saved.add(seg.num);
+      j.savedAdds = (j.savedAdds || 0) + 1;
+    }
   noteSaved(job, info);
 }
 
@@ -157,10 +187,16 @@ function takeFromCheck(url, response) {
   const sfx = m[3] ? '-unmuted.ts' : '.ts';
   const needProven = expectedBytes(job, m[1]) < 5e6;
   const smaller = smallerFirst(seg, m[1], undefined, (d) => urlFor(seg, d + '/' + sfx), needProven, sfx);
-  if (backupFirst(seg, m[1], sfx, undefined, needProven) && known.get(urlFor(seg, 'audio_only/-unmuted.ts')) !== false) smaller.unshift('audio_only/-unmuted.ts');
+  if (backupFirst(seg, m[1], sfx, undefined, needProven) && known.get(urlFor(seg, 'audio_only/-unmuted.ts')) !== false)
+    smaller.unshift('audio_only/-unmuted.ts');
   if (smaller.length) return false;
   let done;
-  handing.set(num, new Promise((resolve) => { done = resolve; }));
+  handing.set(
+    num,
+    new Promise((resolve) => {
+      done = resolve;
+    }),
+  );
   const taken = saveLimited.tryRun(async () => {
     const giveBack = await saveBytes.take(Number(response.headers.get('content-length')) || expectedBytes(job, m[1]));
     try {
@@ -173,10 +209,21 @@ function takeFromCheck(url, response) {
         job.fromCheck[q] = (job.fromCheck[q] || 0) + 1;
       }
     } catch (e) {
-      log('debug', `${jobName(job)}: saving ${partName(seg)} from the check's download failed, saving will download it again`, e);
-    } finally { giveBack(); handing.delete(num); done(); }
+      log(
+        'debug',
+        `${jobName(job)}: saving ${partName(seg)} from the check's download failed, saving will download it again`,
+        e,
+      );
+    } finally {
+      giveBack();
+      handing.delete(num);
+      done();
+    }
   });
-  if (!taken) { handing.delete(num); done(); }
+  if (!taken) {
+    handing.delete(num);
+    done();
+  }
   return taken;
 }
 handOff.take = takeFromCheck;
@@ -206,8 +253,14 @@ export async function maybeSaveAll(job) {
   const ahead = saveMode() === 'unplayed' && !job.forceSave;
   if (ahead && !job.auto && job.position === undefined && !job.positionTimedOut) {
     if (!job.positionTimer) {
-      log('debug', `${jobName(job)}: saving waits up to ${POSITION_WAIT_MS / 1000} s for the player's position ("Parts ahead of me": nothing behind you is downloaded)`);
-      job.positionTimer = setTimeout(() => { job.positionTimedOut = true; maybeSaveAll(job); }, POSITION_WAIT_MS);
+      log(
+        'debug',
+        `${jobName(job)}: saving waits up to ${POSITION_WAIT_MS / 1000} s for the player's position ("Parts ahead of me": nothing behind you is downloaded)`,
+      );
+      job.positionTimer = setTimeout(() => {
+        job.positionTimedOut = true;
+        maybeSaveAll(job);
+      }, POSITION_WAIT_MS);
     }
     return;
   }
@@ -219,12 +272,23 @@ export async function maybeSaveAll(job) {
   if (job.fromCheck) {
     const early = job.fromCheck;
     job.fromCheck = null;
-    log('info', `${jobName(job)}: saved ${Object.values(early).reduce((a, b) => a + b, 0)} part(s) while checking, from the check's own download (no second request: ${Object.entries(early).map(([q, n]) => `${n} from ${q}`).join(', ')})`);
+    log(
+      'info',
+      `${jobName(job)}: saved ${Object.values(early).reduce((a, b) => a + b, 0)} part(s) while checking, from the check's own download (no second request: ${Object.entries(
+        early,
+      )
+        .map(([q, n]) => `${n} from ${q}`)
+        .join(', ')})`,
+    );
   }
   const skip = (s) => ahead && (s.played || notAhead(job, s));
   const todo = job.segs.filter((s) => s.source && s.source !== 'saved' && !job.saved.has(s.num) && !skip(s));
   if (ahead && job.position !== undefined) todo.sort((a, b) => a.start - b.start);
-  if (!todo.length) { job.savedAll = true; if (!job.auto) compressJob(job); return; }
+  if (!todo.length) {
+    job.savedAll = true;
+    if (!job.auto) compressJob(job);
+    return;
+  }
   job.saving = true;
   sendResult(job);
   const dirs = saveDirs(job);
@@ -237,67 +301,106 @@ export async function maybeSaveAll(job) {
   const failed = [];
   let passed = 0;
   const quiet = job.limitReached;
-  if (!quiet) log('info', `${jobName(job)}: saving the sound of ${todo.length} muted part(s)` +
-    (ahead ? ` ahead of you ("Parts ahead of me"${job.position !== undefined ? `, from ${clock(job.position)}` : ''})` : ' ("Every muted part")') +
-    ` · downloading each part from the smallest quality that still has it: smaller ones than the check found are tried while they pay off on this VOD, ${SAVE_PARALLEL} at a time`);
+  if (!quiet)
+    log(
+      'info',
+      `${jobName(job)}: saving the sound of ${todo.length} muted part(s)` +
+        (ahead
+          ? ` ahead of you ("Parts ahead of me"${job.position !== undefined ? `, from ${clock(job.position)}` : ''})`
+          : ' ("Every muted part")') +
+        ` · downloading each part from the smallest quality that still has it: smaller ones than the check found are tried while they pay off on this VOD, ${SAVE_PARALLEL} at a time`,
+    );
   /**
    * Saves one part, unless the player moved past it meanwhile.
    * - Track every reserved smaller-quality trial so early returns or errors
    *   always release untried candidates instead of poisoning smallerOdds.
    */
-  const saveOne = (seg) => saveLimited(async () => {
-    if (!savingOn(job) || job.limitReached || job.saved.has(seg.num)) return;
-    if (skip(seg)) { passed++; return; }
-    const order = saveOrder(seg, dirs, true);
-    const reserved = new Set(order.filter(([, , smaller]) => smaller).map(([d, s]) => d + '/' + s));
-    try {
-      for (const [dir, sfx, smaller] of order) {
-        const key = dir + '/' + sfx;
-        const ext = await renditionExt(job, dir);
-        const url = urlFor(seg, key, ext);
-        if (known.get(url) === false) {
-          if (smaller && reserved.delete(key)) noteSmallerSkip(job, key);
-          continue;
-        }
-        const giveBack = await saveBytes.take(expectedBytes(job, dir));
-        try {
-          const { r, bytes: body } = await downloadPatient(saveLimited, url, { cache: 'no-store' });
-          if (!r) throw new Error('network error, 3 tries');
-          if (smaller && (r.ok || isMiss(r.status))) {
-            reserved.delete(key);
-            noteSmallerAnswer(job, key, r.ok);
-            if (r.ok) smallerHits[prettyQuality(dir)] = (smallerHits[prettyQuality(dir)] || 0) + 1;
-            else smallerMisses++;
-          }
-          if (!r.ok) { if (isMiss(r.status)) markMissing(url, jobOf(url)); continue; }
-          known.set(url, true);
-          downloaded += body.length;
-          noteFileBytes(job, dir, body.length);
-          await saveFromBytes(seg, body, dir, ext === '.mp4');
-          if (job.saved.has(seg.num)) from[prettyQuality(dir)] = (from[prettyQuality(dir)] || 0) + 1;
-          return;
-        } catch (e) {
-          if (smaller && reserved.delete(key)) noteSmallerSkip(job, key);
-          log('debug', `${jobName(job)}: saving ${partName(seg)}: downloading the ${fileLabel(job, key)} failed, trying the next file`, e);
-        } finally { giveBack(); }
+  const saveOne = (seg) =>
+    saveLimited(async () => {
+      if (!savingOn(job) || job.limitReached || job.saved.has(seg.num)) return;
+      if (skip(seg)) {
+        passed++;
+        return;
       }
-    } finally {
-      for (const key of reserved) noteSmallerSkip(job, key);
-    }
-    if (!job.saved.has(seg.num)) failed.push(seg);
-  });
+      const order = saveOrder(seg, dirs, true);
+      const reserved = new Set(order.filter(([, , smaller]) => smaller).map(([d, s]) => d + '/' + s));
+      try {
+        for (const [dir, sfx, smaller] of order) {
+          const key = dir + '/' + sfx;
+          const ext = await renditionExt(job, dir);
+          const url = urlFor(seg, key, ext);
+          if (known.get(url) === false) {
+            if (smaller && reserved.delete(key)) noteSmallerSkip(job, key);
+            continue;
+          }
+          const giveBack = await saveBytes.take(expectedBytes(job, dir));
+          try {
+            const { r, bytes: body } = await downloadPatient(saveLimited, url, { cache: 'no-store' });
+            if (!r) throw new Error('network error, 3 tries');
+            if (smaller && (r.ok || isMiss(r.status))) {
+              reserved.delete(key);
+              noteSmallerAnswer(job, key, r.ok);
+              if (r.ok) smallerHits[prettyQuality(dir)] = (smallerHits[prettyQuality(dir)] || 0) + 1;
+              else smallerMisses++;
+            }
+            if (!r.ok) {
+              if (isMiss(r.status)) markMissing(url, jobOf(url));
+              continue;
+            }
+            known.set(url, true);
+            downloaded += body.length;
+            noteFileBytes(job, dir, body.length);
+            await saveFromBytes(seg, body, dir, ext === '.mp4');
+            if (job.saved.has(seg.num)) from[prettyQuality(dir)] = (from[prettyQuality(dir)] || 0) + 1;
+            return;
+          } catch (e) {
+            if (smaller && reserved.delete(key)) noteSmallerSkip(job, key);
+            log(
+              'debug',
+              `${jobName(job)}: saving ${partName(seg)}: downloading the ${fileLabel(job, key)} failed, trying the next file`,
+              e,
+            );
+          } finally {
+            giveBack();
+          }
+        }
+      } finally {
+        for (const key of reserved) noteSmallerSkip(job, key);
+      }
+      if (!job.saved.has(seg.num)) failed.push(seg);
+    });
   const warmup = todo.slice(0, SMALLER_TRIES);
   const rest = todo.slice(SMALLER_TRIES);
   await Promise.all(warmup.map(saveOne));
   if (rest.length) await Promise.all(rest.map(saveOne));
   const added = job.saved.size - before.parts;
-  if (!quiet || added) log('info', `${jobName(job)}: saved ${added} of ${todo.length} part(s) in ${((Date.now() - started) / 1000).toFixed(1)} s` +
-    (added ? ` (${Object.entries(from).map(([q, n]) => `${n} from ${q}`).join(', ')}), +${(((job.savedBytes || 0) - before.bytes) / 1e6).toFixed(1)} MB lossless from ${(downloaded / 1e6).toFixed(1)} MB downloaded, ${job.saved.size} parts and ${((job.savedBytes || 0) / 1e6).toFixed(1)} MB saved for this VOD now` : '') +
-    (Object.keys(smallerHits).length || smallerMisses ? ` · smaller qualities than the check found: ${Object.entries(smallerHits).map(([q, n]) => `${n} from ${q}`).join(', ') || 'none had it'}${smallerMisses ? ` (${smallerMisses} asked and deleted)` : ''}` : '') +
-    (passed ? ` · ${passed} skipped: you played past them meanwhile` : '') +
-    (job.limitReached ? ` · stopped: ${job.storageFull ? 'no room left in the browser (see the warning)' : `the storage limit (${settings.maxStorageMB} MB) is reached`}` : '') +
-    (failed.length && !job.limitReached ? ` · not saved (no quality could be downloaded): ${partStretches(failed)}` : '') +
-    (job.saved.size && KBPS[settings.saveQuality] && aacSupported !== false ? ' · compressing comes next' : ''));
+  if (!quiet || added)
+    log(
+      'info',
+      `${jobName(job)}: saved ${added} of ${todo.length} part(s) in ${((Date.now() - started) / 1000).toFixed(1)} s` +
+        (added
+          ? ` (${Object.entries(from)
+              .map(([q, n]) => `${n} from ${q}`)
+              .join(
+                ', ',
+              )}), +${(((job.savedBytes || 0) - before.bytes) / 1e6).toFixed(1)} MB lossless from ${(downloaded / 1e6).toFixed(1)} MB downloaded, ${job.saved.size} parts and ${((job.savedBytes || 0) / 1e6).toFixed(1)} MB saved for this VOD now`
+          : '') +
+        (Object.keys(smallerHits).length || smallerMisses
+          ? ` · smaller qualities than the check found: ${
+              Object.entries(smallerHits)
+                .map(([q, n]) => `${n} from ${q}`)
+                .join(', ') || 'none had it'
+            }${smallerMisses ? ` (${smallerMisses} asked and deleted)` : ''}`
+          : '') +
+        (passed ? ` · ${passed} skipped: you played past them meanwhile` : '') +
+        (job.limitReached
+          ? ` · stopped: ${job.storageFull ? 'no room left in the browser (see the warning)' : `the storage limit (${settings.maxStorageMB} MB) is reached`}`
+          : '') +
+        (failed.length && !job.limitReached
+          ? ` · not saved (no quality could be downloaded): ${partStretches(failed)}`
+          : '') +
+        (job.saved.size && KBPS[settings.saveQuality] && aacSupported !== false ? ' · compressing comes next' : ''),
+    );
   job.saving = false;
   job.savedAll = !job.limitReached;
   sendResult(job);

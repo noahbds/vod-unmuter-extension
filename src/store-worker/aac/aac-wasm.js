@@ -60,7 +60,11 @@ function stopOne(slot) {
   clearTimeout(slot.idleTimer);
   const r = slot.running;
   slot.running = null;
-  if (r) r.then((e) => e.terminate(), () => {});
+  if (r)
+    r.then(
+      (e) => e.terminate(),
+      () => {},
+    );
 }
 /** Stops every encoder's worker. */
 const stop = () => pool.forEach(stopOne);
@@ -80,7 +84,9 @@ const stop = () => pool.forEach(stopOne);
 async function start() {
   const w = await makeWorker(encoderUrl);
   const waiting = new Map();
-  let next = 0, broken = null, answers = 0;
+  let next = 0,
+    broken = null,
+    answers = 0;
   const fail = (e) => {
     broken = e;
     for (const p of waiting.values()) p.reject(e);
@@ -95,7 +101,13 @@ async function start() {
     else p.reject(d.error instanceof Error ? d.error : new Error(String((d.error && d.error.message) || d.error)));
   };
   const onError = (e) => fail(new Error(`the AAC encoder stopped: ${(e && e.message) || e}`));
-  if (w.on) { w.on('message', onMessage); w.on('error', onError); } else { w.onmessage = (e) => onMessage(e.data); w.onerror = onError; }
+  if (w.on) {
+    w.on('message', onMessage);
+    w.on('error', onError);
+  } else {
+    w.onmessage = (e) => onMessage(e.data);
+    w.onerror = onError;
+  }
   const call = (command, transfer = []) => {
     if (broken) return Promise.reject(broken);
     return new Promise((resolve, reject) => {
@@ -115,7 +127,12 @@ async function start() {
       tail = run.catch(() => {});
       return run;
     },
-    terminate() { fail(new Error('stopped')); try { w.terminate(); } catch (e) {} },
+    terminate() {
+      fail(new Error('stopped'));
+      try {
+        w.terminate();
+      } catch (e) {}
+    },
   };
 }
 
@@ -126,7 +143,11 @@ function encoder(slot) {
     const mine = start();
     slot.running = mine;
     mine.catch((e) => {
-      log('warn', 'the AAC encoder (WebAssembly, for browsers without one) could not start: saved audio stays lossless', e);
+      log(
+        'warn',
+        'the AAC encoder (WebAssembly, for browsers without one) could not start: saved audio stays lossless',
+        e,
+      );
       if (slot.running === mine) slot.running = null;
     });
   }
@@ -140,7 +161,9 @@ function encoder(slot) {
  * SAME slot (never touching the other warm worker).
  */
 export async function wasmEncodePcm(chans, info, kbps) {
-  try { return await encodeOnce(chans, info, kbps); } catch (e) {
+  try {
+    return await encodeOnce(chans, info, kbps);
+  } catch (e) {
     if (!e || !e.replaced) throw e;
     log('info', `${e.message}: started again`);
     return encodeOnce(chans, info, kbps, e.slot);
@@ -156,10 +179,18 @@ export async function wasmEncodePcm(chans, info, kbps) {
 async function encodeOnce(chans, info, kbps, preferredSlot) {
   const slot = preferredSlot || pool.reduce((best, s) => (s.busy < best.busy ? s : best));
   slot.busy++;
-  let mine = null, enc = null;
+  let mine = null,
+    enc = null;
   try {
     mine = encoder(slot);
-    return await unlessStuck(mine.then((x) => { enc = x; return encodeWith(x, chans, info, kbps); }), 'the AAC encoder', () => (enc ? enc.answers() + 1 : 0));
+    return await unlessStuck(
+      mine.then((x) => {
+        enc = x;
+        return encodeWith(x, chans, info, kbps);
+      }),
+      'the AAC encoder',
+      () => (enc ? enc.answers() + 1 : 0),
+    );
   } catch (e) {
     if (e && (e.stuck || (enc && enc.broken()))) {
       if (slot.running === mine) stopOne(slot);
@@ -180,12 +211,16 @@ function encodeWith(enc, chans, info, kbps) {
   return enc.queue(async () => {
     const key = info.sampleRate + '|' + info.channels + '|' + kbps;
     if (!enc.ctxs.has(key)) {
-      const p = enc.call({ type: 'init', data: { numberOfChannels: info.channels, sampleRate: info.sampleRate, bitrate: kbps * 1000 } });
+      const p = enc.call({
+        type: 'init',
+        data: { numberOfChannels: info.channels, sampleRate: info.sampleRate, bitrate: kbps * 1000 },
+      });
       enc.ctxs.set(key, p);
       p.catch(() => enc.ctxs.delete(key));
     }
     const { ctx, frameSize } = await enc.ctxs.get(key);
-    const n = chans[0].length, C = info.channels;
+    const n = chans[0].length,
+      C = info.channels;
     const sent = [];
     for (let off = 0; off < n; off += frameSize) {
       const buf = new Float32Array(frameSize * C);

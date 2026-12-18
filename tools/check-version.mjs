@@ -17,8 +17,10 @@ const changelog = read('CHANGELOG.md');
 
 const problems = [];
 if (pkg.version !== version) problems.push(`package.json is ${pkg.version}`);
-if (lock.version !== version || lock.packages[''].version !== version) problems.push(`package-lock.json is ${lock.version} / ${lock.packages[''].version}`);
-if (!readme.includes(`chrome-${version}.zip`) || !readme.includes(`firefox-${version}.zip`)) problems.push('README.md has other zip names');
+if (lock.version !== version || lock.packages[''].version !== version)
+  problems.push(`package-lock.json is ${lock.version} / ${lock.packages[''].version}`);
+if (!readme.includes(`chrome-${version}.zip`) || !readme.includes(`firefox-${version}.zip`))
+  problems.push('README.md has other zip names');
 if (!changelog.includes(`\n## ${version}`)) problems.push(`CHANGELOG.md has no "## ${version}" section`);
 if (problems.length) {
   console.error(`manifest.json is ${version}, but:\n  ${problems.join('\n  ')}`);

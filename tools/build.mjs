@@ -159,7 +159,8 @@ function zip(dir, names, outFile) {
  * Runs `code` once per global: a second copy (another frame's injection, an
  * already hooked worker) sees the flag and stops.
  */
-const guard = (flag, code) => `(() => {\n  'use strict';\n  if (globalThis.${flag}) return;\n  globalThis.${flag} = true;\n${code.trimEnd()}\n})();\n`;
+const guard = (flag, code) =>
+  `(() => {\n  'use strict';\n  if (globalThis.${flag}) return;\n  globalThis.${flag} = true;\n${code.trimEnd()}\n})();\n`;
 
 /**
  * This build's name, in the page's and the background's code
@@ -167,7 +168,8 @@ const guard = (flag, code) => `(() => {\n  'use strict';\n  if (globalThis.${fla
  */
 function buildId() {
   const hash = createHash('sha256');
-  for (const f of sourceFiles().concat('manifest.json', 'tools/build.mjs').sort()) hash.update(f + '\0').update(fs.readFileSync(path.join(ROOT, f)));
+  for (const f of sourceFiles().concat('manifest.json', 'tools/build.mjs').sort())
+    hash.update(f + '\0').update(fs.readFileSync(path.join(ROOT, f)));
   return `${JSON.parse(readText('manifest.json')).version}+${hash.digest('hex').slice(0, 8)}`;
 }
 
@@ -224,9 +226,15 @@ export async function buildBundles() {
   if (leaks.length) throw new Error(`the player worker's hook must not import page-only code: ${leaks.join(', ')}`);
   const workerCode = guard('__vodUnmuterHooked', worker.code);
   const store = await bundle('src/store-worker/store-worker.js');
-  const page = await bundle('src/hook/hook-page.js', { __VU_WORKER_HOOK__: JSON.stringify(workerCode), __VU_STORE_WORKER__: JSON.stringify(store.code) });
+  const page = await bundle('src/hook/hook-page.js', {
+    __VU_WORKER_HOOK__: JSON.stringify(workerCode),
+    __VU_STORE_WORKER__: JSON.stringify(store.code),
+  });
   const dbInPage = page.inputs.filter((f) => f.startsWith('src/store-worker/'));
-  if (dbInPage.length) throw new Error(`the page's hook must reach saved audio through hook/saved-audio/store-client.js, not import ${dbInPage.join(', ')}`);
+  if (dbInPage.length)
+    throw new Error(
+      `the page's hook must reach saved audio through hook/saved-audio/store-client.js, not import ${dbInPage.join(', ')}`,
+    );
   const hookCode = guard('__vodUnmuterLoaded', `  globalThis.__vodUnmuterHooked = true;\n${page.code}`);
   const ui = await bundle('src/ui/ui.js');
   const uiCode = guard('__vodUnmuterUI', ui.code);
@@ -253,11 +261,15 @@ function checkAllBundled(inputs) {
 /** Source code for addons.mozilla.org's review: every file tracked by git. */
 function sourceZip(outFile) {
   let names;
-  try { names = execFileSync('git', ['ls-files'], { cwd: ROOT, encoding: 'utf8' }).split('\n').filter(Boolean); } catch (e) {
+  try {
+    names = execFileSync('git', ['ls-files'], { cwd: ROOT, encoding: 'utf8' }).split('\n').filter(Boolean);
+  } catch (e) {
     console.warn('source   skipped: git is not available');
     return;
   }
-  names = names.filter((n) => !/^(dist|assets\/art)\//.test(n) && !n.endsWith('.DS_Store') && fs.existsSync(path.join(ROOT, n)));
+  names = names.filter(
+    (n) => !/^(dist|assets\/art)\//.test(n) && !n.endsWith('.DS_Store') && fs.existsSync(path.join(ROOT, n)),
+  );
   zip(ROOT, names, outFile);
 }
 
@@ -271,7 +283,9 @@ function sourceZip(outFile) {
 function checkSources() {
   const base = JSON.parse(readText('manifest.json'));
   if (base.description.length > 132) {
-    throw new Error(`manifest.json: description is ${base.description.length} characters; the Chrome Web Store allows 132.`);
+    throw new Error(
+      `manifest.json: description is ${base.description.length} characters; the Chrome Web Store allows 132.`,
+    );
   }
   for (const rel of sourceFiles()) {
     if (!/\.(js|html|css|json)$/.test(rel)) continue;
@@ -280,7 +294,10 @@ function checkSources() {
       const c = ch.codePointAt(0);
       return (c >= 0xfdd0 && c <= 0xfdef) || (c & 0xfffe) === 0xfffe;
     });
-    if (bad >= 0) throw new Error(`${rel}: contains a Unicode non-character (Chrome won't load it). Use an escape like '\\uffff' instead.`);
+    if (bad >= 0)
+      throw new Error(
+        `${rel}: contains a Unicode non-character (Chrome won't load it). Use an escape like '\\uffff' instead.`,
+      );
   }
   return base;
 }
@@ -290,7 +307,11 @@ function checkSyntax(files, bundles) {
   for (const rel of files) {
     if (!rel.endsWith('.js')) continue;
     const code = bundles[rel] ?? readText(rel);
-    try { new vm.Script(code, { filename: rel }); } catch (e) { throw new Error(`${rel}: ${e.message}`); }
+    try {
+      new vm.Script(code, { filename: rel });
+    } catch (e) {
+      throw new Error(`${rel}: ${e.message}`);
+    }
   }
 }
 
@@ -315,17 +336,25 @@ async function main() {
   const base = checkSources();
   const { workerCode, inputs, build, ...bundles } = await buildBundles();
   checkAllBundled(inputs);
-  checkSyntax(sourceFiles().filter((f) => !isModule(f)).concat(Object.keys(bundles)), bundles);
+  checkSyntax(
+    sourceFiles()
+      .filter((f) => !isModule(f))
+      .concat(Object.keys(bundles)),
+    bundles,
+  );
   for (const [rel, from] of Object.entries(VENDOR)) {
     if (!fs.existsSync(path.join(ROOT, from))) throw new Error(`${from} is missing: run npm ci`);
     if (rel.endsWith('.js')) checkSyntax([rel], { [rel]: readText(from) });
   }
-  if (!(base.web_accessible_resources || []).some((w) => w.resources.includes('aac-encoder.js'))) throw new Error('manifest.json: aac-encoder.js must be web-accessible (the storage worker fetches it)');
+  if (!(base.web_accessible_resources || []).some((w) => w.resources.includes('aac-encoder.js')))
+    throw new Error('manifest.json: aac-encoder.js must be web-accessible (the storage worker fetches it)');
   await sandboxCheck(bundles[HOOK]);
   await uiSandboxCheck(bundles[UI]);
   const kb = (code) => (code.length / 1024).toFixed(0) + ' KB';
   console.log(`build    ${build}`);
-  console.log(`hook     ${HOOK} from ${inputs.page.length} modules (${kb(bundles[HOOK])}, of which the player worker's copy ${kb(workerCode)}): checked (page + worker sandbox)`);
+  console.log(
+    `hook     ${HOOK} from ${inputs.page.length} modules (${kb(bundles[HOOK])}, of which the player worker's copy ${kb(workerCode)}): checked (page + worker sandbox)`,
+  );
   console.log(`ui       ${UI} from ${inputs.ui.length} modules (${kb(bundles[UI])}): checked (page sandbox)`);
 
   const manifests = {
@@ -358,5 +387,8 @@ async function main() {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  main().catch((e) => { console.error(e.message); process.exit(1); });
+  main().catch((e) => {
+    console.error(e.message);
+    process.exit(1);
+  });
 }

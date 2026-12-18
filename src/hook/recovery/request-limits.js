@@ -28,16 +28,26 @@ export const SAVE_PARALLEL = 8;
  *   asked to slow down.)
  */
 export function makeLimiter(max, recoverMs = 5000) {
-  let active = 0, limit = max, lastBusy = 0;
+  let active = 0,
+    limit = max,
+    lastBusy = 0;
   const waiting = [];
-  const next = () => { while (active < limit && waiting.length) waiting.shift()(); };
-  const limited = (task) => new Promise((resolve, reject) => {
-    waiting.push(() => {
-      active++;
-      task().then(resolve, reject).finally(() => { active--; next(); });
+  const next = () => {
+    while (active < limit && waiting.length) waiting.shift()();
+  };
+  const limited = (task) =>
+    new Promise((resolve, reject) => {
+      waiting.push(() => {
+        active++;
+        task()
+          .then(resolve, reject)
+          .finally(() => {
+            active--;
+            next();
+          });
+      });
+      next();
     });
-    next();
-  });
   limited.slowDown = () => {
     lastBusy = Date.now();
     if (limit <= 1) return false;
@@ -45,7 +55,10 @@ export function makeLimiter(max, recoverMs = 5000) {
     return true;
   };
   limited.calm = () => {
-    if (limit < max && Date.now() - lastBusy >= recoverMs) { limit = max; next(); }
+    if (limit < max && Date.now() - lastBusy >= recoverMs) {
+      limit = max;
+      next();
+    }
   };
   limited.limit = () => limit;
   limited.tryRun = (task) => {
@@ -53,7 +66,12 @@ export function makeLimiter(max, recoverMs = 5000) {
     limited(task).catch(() => {});
     return true;
   };
-  limited.setMax = (n) => { if (n === max) return; max = n; limit = n; next(); };
+  limited.setMax = (n) => {
+    if (n === max) return;
+    max = n;
+    limit = n;
+    next();
+  };
   return limited;
 }
 /**
@@ -71,10 +89,20 @@ export function makeBytesGate(max) {
       const { bytes, go } = waiting.shift();
       held += bytes;
       let given = false;
-      go(() => { if (!given) { given = true; held -= bytes; next(); } });
+      go(() => {
+        if (!given) {
+          given = true;
+          held -= bytes;
+          next();
+        }
+      });
     }
   };
-  const take = (bytes) => new Promise((go) => { waiting.push({ bytes, go }); next(); });
+  const take = (bytes) =>
+    new Promise((go) => {
+      waiting.push({ bytes, go });
+      next();
+    });
   return { take, held: () => held };
 }
 /** About 4 Source files, or every slot with smaller ones. */
@@ -91,7 +119,9 @@ export function expectedBytes(job, dir) {
   return height >= 1080 ? 11e6 : height >= 720 ? 5e6 : height >= 480 ? 2e6 : 1e6;
 }
 /** Notes the size of one of a quality's files (expectedBytes). */
-export const noteFileBytes = (job, dir, bytes) => { (job.fileBytes || (job.fileBytes = {}))[dir] = bytes; };
+export const noteFileBytes = (job, dir, bytes) => {
+  (job.fileBytes || (job.fileBytes = {}))[dir] = bytes;
+};
 
 const limited = makeLimiter(MAX_PARALLEL);
 export const saveLimited = makeLimiter(SAVE_PARALLEL);
@@ -120,7 +150,10 @@ export async function backOff(limiter, response, attempt) {
   const slower = limiter.slowDown();
   if (Date.now() - lastBusyLog > 10000) {
     lastBusyLog = Date.now();
-    log('info', `Twitch answered ${response.status} (too busy): ${slower ? `now ${limiter.limit()} request(s) at a time` : 'already one request at a time'}, waiting before trying again`);
+    log(
+      'info',
+      `Twitch answered ${response.status} (too busy): ${slower ? `now ${limiter.limit()} request(s) at a time` : 'already one request at a time'}, waiting before trying again`,
+    );
   }
   const asked = Number(response.headers && response.headers.get('Retry-After'));
   await sleep(Math.min(30000, asked > 0 ? asked * 1000 : 300 * (attempt + 1)));
@@ -139,9 +172,14 @@ async function fetchPatient(limiter, url, init) {
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       const r = await timedFetch(url, init);
-      if (!isBusy(r.status)) { limiter.calm(); return r; }
+      if (!isBusy(r.status)) {
+        limiter.calm();
+        return r;
+      }
       last = r;
-      try { r.body && r.body.cancel(); } catch (e) {}
+      try {
+        r.body && r.body.cancel();
+      } catch (e) {}
       if (attempt < 2) await backOff(limiter, r, attempt);
     } catch (e) {
       if (attempt < 2) await sleep(300 * (attempt + 1));
@@ -158,7 +196,11 @@ export async function downloadPatient(limiter, url, init) {
   for (let attempt = 0; ; attempt++) {
     const r = await fetchPatient(limiter, url, init);
     if (!r || !r.ok) return { r, bytes: null };
-    try { return { r, bytes: await readBody(r) }; } catch (e) { if (attempt) throw e; }
+    try {
+      return { r, bytes: await readBody(r) };
+    } catch (e) {
+      if (attempt) throw e;
+    }
   }
 }
 
@@ -189,7 +231,9 @@ async function probeOnce(url) {
     try {
       const r = await timedFetch(url, { cache: 'no-store' }, ctrl);
       let taken = false;
-      try { taken = r.ok && !!handOff.take && handOff.take(url, r); } catch (e) {}
+      try {
+        taken = r.ok && !!handOff.take && handOff.take(url, r);
+      } catch (e) {}
       if (!taken) ctrl.abort();
       note.ms += Date.now() - t0;
       note.tries.push(r.status);
@@ -198,9 +242,19 @@ async function probeOnce(url) {
         continue;
       }
       limited.calm();
-      if (r.ok) { known.set(url, true); return true; }
-      if (isMiss(r.status)) { markMissing(url, jobOf(url)); return false; }
-    } catch (e) { ctrl.abort(); note.ms += Date.now() - t0; note.tries.push('network error'); }
+      if (r.ok) {
+        known.set(url, true);
+        return true;
+      }
+      if (isMiss(r.status)) {
+        markMissing(url, jobOf(url));
+        return false;
+      }
+    } catch (e) {
+      ctrl.abort();
+      note.ms += Date.now() - t0;
+      note.tries.push('network error');
+    }
     await sleep(300 * (attempt + 1));
   }
   return null;

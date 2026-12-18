@@ -14,10 +14,25 @@ export function speakerIcon(on) {
   };
   path('M4 9h4l5-4v14l-5-4H4z', { fill: 'currentColor' });
   if (on) {
-    path('M16 9a4 4 0 0 1 0 6', { fill: 'none', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round' });
-    path('M18.5 6.5a7.5 7.5 0 0 1 0 11', { fill: 'none', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round' });
+    path('M16 9a4 4 0 0 1 0 6', {
+      fill: 'none',
+      stroke: 'currentColor',
+      'stroke-width': '2',
+      'stroke-linecap': 'round',
+    });
+    path('M18.5 6.5a7.5 7.5 0 0 1 0 11', {
+      fill: 'none',
+      stroke: 'currentColor',
+      'stroke-width': '2',
+      'stroke-linecap': 'round',
+    });
   } else {
-    path('M16 9l5 6M21 9l-5 6', { fill: 'none', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round' });
+    path('M16 9l5 6M21 9l-5 6', {
+      fill: 'none',
+      stroke: 'currentColor',
+      'stroke-width': '2',
+      'stroke-linecap': 'round',
+    });
   }
   return svg;
 }

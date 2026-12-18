@@ -25,7 +25,7 @@ import { adtsToMp4Audio } from '../../media/mp4-adts.js';
 
 /** The player's request, sent to another address. */
 const requestFor = (url, input) =>
-  (typeof input === 'string' || input instanceof URL || !input) ? url : new Request(url, input);
+  typeof input === 'string' || input instanceof URL || !input ? url : new Request(url, input);
 
 /** A segment answer made here. */
 const segmentResponse = (body, type = 'video/mp2t') =>
@@ -36,8 +36,11 @@ const segmentResponse = (body, type = 'video/mp2t') =>
  * known and this part is ahead of it, save the sound from the bytes just fetched.
  */
 export const canSaveFetched = (seg) =>
-  !!(savingOn(seg.job) && !seg.job.saved.has(seg.num) &&
-    (saveMode() === 'whole' || (seg.job.position !== undefined && !seg.played && !notAhead(seg.job, seg))));
+  !!(
+    savingOn(seg.job) &&
+    !seg.job.saved.has(seg.num) &&
+    (saveMode() === 'whole' || (seg.job.position !== undefined && !seg.played && !notAhead(seg.job, seg)))
+  );
 
 /**
  * Downloads the muted segment and puts `audio` into it (MP4 VOD: `ownInit`
@@ -73,27 +76,44 @@ async function fetchSegment(seg, input, init) {
   let uncertain = false;
   const t0 = Date.now();
   const steps = [];
-  const played = (how) => log('debug', `${jobName(job)}: playing ${partName(seg)}: ${how}` +
-    (steps.length ? ` · before that: ${steps.join(', ')}` : '') + ` · answered the player in ${Date.now() - t0} ms`);
+  const played = (how) =>
+    log(
+      'debug',
+      `${jobName(job)}: playing ${partName(seg)}: ${how}` +
+        (steps.length ? ` · before that: ${steps.join(', ')}` : '') +
+        ` · answered the player in ${Date.now() - t0} ms`,
+    );
 
-  const own = seg.source && !seg.source.includes('/') && seg.source !== 'saved'
-    ? [seg.source].concat(SUFFIXES.filter((s) => s !== seg.source)) : SUFFIXES;
+  const own =
+    seg.source && !seg.source.includes('/') && seg.source !== 'saved'
+      ? [seg.source].concat(SUFFIXES.filter((s) => s !== seg.source))
+      : SUFFIXES;
   for (const sfx of own) {
     const url = seg.urls[sfx];
-    if (known.get(url) === false) { steps.push(`${fileLabel(job, sfx)}: known as deleted, not asked`); continue; }
+    if (known.get(url) === false) {
+      steps.push(`${fileLabel(job, sfx)}: known as deleted, not asked`);
+      continue;
+    }
     try {
       const r = await realFetch.call(scope, requestFor(url, input), init);
       if (r.ok) {
         known.set(url, true);
         confirm(seg, sfx);
         const save = canSaveFetched(seg);
-        if (save) r.clone().arrayBuffer().then((b) => saveFromBytes(seg, new Uint8Array(b), job.dir, !!job.mp4)).catch(() => {});
+        if (save)
+          r.clone()
+            .arrayBuffer()
+            .then((b) => saveFromBytes(seg, new Uint8Array(b), job.dir, !!job.mp4))
+            .catch(() => {});
         played(`the ${fileLabel(job, sfx)} (${r.status}), as it is` + (save ? '; its sound is being saved' : ''));
         return r;
       }
       steps.push(`${fileLabel(job, sfx)}: ${isMiss(r.status) ? 'deleted' : 'no answer'} (${r.status})`);
-      if (isMiss(r.status)) markMissing(url, jobOf(url)); else uncertain = true;
-      try { r.body && r.body.cancel(); } catch (e) {}
+      if (isMiss(r.status)) markMissing(url, jobOf(url));
+      else uncertain = true;
+      try {
+        r.body && r.body.cancel();
+      } catch (e) {}
     } catch (e) {
       if (aborted()) throw e;
       steps.push(`${fileLabel(job, sfx)}: no answer (${describeArg(e)})`);
@@ -103,18 +123,26 @@ async function fetchSegment(seg, input, init) {
 
   if (job.saved.has(seg.num)) {
     try {
-      let audio, ownInit = null;
+      let audio,
+        ownInit = null;
       if (job.mp4) {
         ownInit = await loadInit(job, job.dir);
-        const saved = ownInit && await recordToFrames(await loadRecord(job.vodKey, seg.num));
+        const saved = ownInit && (await recordToFrames(await loadRecord(job.vodKey, seg.num)));
         audio = saved && adtsToMp4Audio(saved.frames, saved.pts, ownInit);
       } else audio = await loadSaved(job.vodKey, seg.num);
       if (audio) {
         const { res, ok } = await spliced(seg, input, init, audio, ownInit);
-        if (ok) { confirm(seg, 'saved'); played(`the ${fileLabel(job, 'saved')}, spliced into the muted ${prettyQuality(job.dir)} file`); return res; }
+        if (ok) {
+          confirm(seg, 'saved');
+          played(`the ${fileLabel(job, 'saved')}, spliced into the muted ${prettyQuality(job.dir)} file`);
+          return res;
+        }
         if (res.ok) {
           seg.reason = 'damaged';
-          log('warn', `${jobName(job)}: ${partName(seg)}: the copy saved on this computer could not be spliced in (damaged, or another version of the VOD), plays muted`);
+          log(
+            'warn',
+            `${jobName(job)}: ${partName(seg)}: the copy saved on this computer could not be spliced in (damaged, or another version of the VOD), plays muted`,
+          );
           confirm(seg, null);
           return res;
         }
@@ -137,8 +165,10 @@ async function fetchSegment(seg, input, init) {
   const donor = hitIdx >= 0 ? donors[hitIdx] : null;
   if (found.includes(null)) uncertain = true;
   if (donors.length) {
-    const what = (i) => `${prettyQuality(donors[i].split('/')[0])} ${found[i] ? 'found' : found[i] === false ? 'deleted' : 'no answer'}`;
-    const asked = donors.map((s, i) => i).filter((i) => !remembered[i]), knew = donors.map((s, i) => i).filter((i) => remembered[i]);
+    const what = (i) =>
+      `${prettyQuality(donors[i].split('/')[0])} ${found[i] ? 'found' : found[i] === false ? 'deleted' : 'no answer'}`;
+    const asked = donors.map((s, i) => i).filter((i) => !remembered[i]),
+      knew = donors.map((s, i) => i).filter((i) => remembered[i]);
     if (asked.length) steps.push(`other qualities asked at once: ${asked.map(what).join(', ')}`);
     if (knew.length) steps.push(`other qualities already known, not asked: ${knew.map(what).join(', ')}`);
   }
@@ -150,7 +180,8 @@ async function fetchSegment(seg, input, init) {
       const other = await realFetch.call(scope, requestFor(donorUrl, input), init);
       if (other.ok) {
         const ob = new Uint8Array(await other.arrayBuffer());
-        let audio = null, ownInit = null;
+        let audio = null,
+          ownInit = null;
         if (job.mp4 && donorMp4) {
           const inits = await Promise.all([loadInit(job, job.dir), loadInit(job, donorDir)]);
           ownInit = inits[0];
@@ -162,7 +193,10 @@ async function fetchSegment(seg, input, init) {
           audio = ownInit && frames.length ? adtsToMp4Audio(frames, tsAudio.pts, ownInit) : null;
         } else if (donorMp4) {
           const got = await mp4Frames(job, ob, donorDir);
-          audio = got && got.frames.length ? { type: 0x0f, pts: got.pts, packets: muxAdts(got.frames, got.pts, adtsInfo(got.frames[0]).sampleRate) } : null;
+          audio =
+            got && got.frames.length
+              ? { type: 0x0f, pts: got.pts, packets: muxAdts(got.frames, got.pts, adtsInfo(got.frames[0]).sampleRate) }
+              : null;
         } else {
           audio = extractAudio(ob);
         }
@@ -171,19 +205,27 @@ async function fetchSegment(seg, input, init) {
           confirm(seg, donor);
           const save = canSaveFetched(seg);
           if (save) saveFromBytes(seg, ob, donorDir, donorMp4);
-          played(`the sound of the ${fileLabel(job, donor)} (${(ob.byteLength / 1e6).toFixed(1)} MB downloaded), spliced into the muted ${prettyQuality(job.dir)} file` + (save ? '; its sound is being saved' : ''));
+          played(
+            `the sound of the ${fileLabel(job, donor)} (${(ob.byteLength / 1e6).toFixed(1)} MB downloaded), spliced into the muted ${prettyQuality(job.dir)} file` +
+              (save ? '; its sound is being saved' : ''),
+          );
           return res;
         }
         if (res.ok) {
           seg.reason = 'splice';
-          log('warn', `${jobName(job)}: ${partName(seg)}: sound found in the ${fileLabel(job, donor)}, but its timing didn't match the ${prettyQuality(job.dir)} video (over 0.1 s apart, or another audio format), plays muted`);
+          log(
+            'warn',
+            `${jobName(job)}: ${partName(seg)}: sound found in the ${fileLabel(job, donor)}, but its timing didn't match the ${prettyQuality(job.dir)} video (over 0.1 s apart, or another audio format), plays muted`,
+          );
           confirm(seg, null);
           return res;
         }
       } else {
         steps.push(`downloading the ${fileLabel(job, donor)} failed (${other.status})`);
         if (!isMiss(other.status)) uncertain = true;
-        try { other.body && other.body.cancel(); } catch (e) {}
+        try {
+          other.body && other.body.cancel();
+        } catch (e) {}
       }
     } catch (e) {
       if (aborted()) throw e;
@@ -192,10 +234,20 @@ async function fetchSegment(seg, input, init) {
   }
 
   if (uncertain) {
-    if (!seg.source) { seg.unknown = true; if (job.finished) { scheduleResult(job); retryUnknown(job, 1); } }
+    if (!seg.source) {
+      seg.unknown = true;
+      if (job.finished) {
+        scheduleResult(job);
+        retryUnknown(job, 1);
+      }
+    }
   } else confirm(seg, null);
-  played(uncertain ? 'the muted file: some files could not be checked (network or server errors), checked again later'
-    : 'the muted file: Twitch deleted its sound in every quality' + (job.saved.has(seg.num) ? ' and the saved copy could not be used' : ' and there is no saved copy'));
+  played(
+    uncertain
+      ? 'the muted file: some files could not be checked (network or server errors), checked again later'
+      : 'the muted file: Twitch deleted its sound in every quality' +
+          (job.saved.has(seg.num) ? ' and the saved copy could not be used' : ' and there is no saved copy'),
+  );
   return realFetch.call(scope, requestFor(seg.urls.muted, input), init);
 }
 
@@ -209,9 +261,7 @@ function confirm(seg, source) {
 
 /** The hook's fetch: muted parts' files and playlists are answered here, the rest passed on. */
 scope.fetch = function (input, init) {
-  const url = typeof input === 'string' ? input
-    : input instanceof URL ? input.href
-    : input && input.url;
+  const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input && input.url;
   if (url && jobs.length) noteActivity(url);
   const seg = url && segments.get(url);
   if (seg) return fetchSegment(seg, input, init);

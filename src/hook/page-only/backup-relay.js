@@ -5,7 +5,14 @@ import { scope } from '../../common/global-scope.js';
 import { IS_PAGE, post } from '../base/hook-state.js';
 import { callStore } from '../saved-audio/store-client.js';
 import { clearGone } from '../saved-audio/deleted-files.js';
-import { deleteSavedVod, deleteSavedVods, expireSaved, listSaved, noteStorageFull, updateVodInfo } from '../saved-audio/saved-parts.js';
+import {
+  deleteSavedVod,
+  deleteSavedVods,
+  expireSaved,
+  listSaved,
+  noteStorageFull,
+  updateVodInfo,
+} from '../saved-audio/saved-parts.js';
 import { compressSaved } from '../recovery/compress-requests.js';
 
 /** A backup file of these VODs (all if none given). */
@@ -26,8 +33,15 @@ export async function importSaved(file, onProgress) {
 // Only the page instance manages the database for the popup / UI.
 if (IS_PAGE) {
   scope.__vodUnmuterStore = {
-    list: listSaved, remove: deleteSavedVod, removeMany: deleteSavedVods, expire: expireSaved,
-    exportSaved, importSaved, readBackupHeader, clearGone, compressSaved,
+    list: listSaved,
+    remove: deleteSavedVod,
+    removeMany: deleteSavedVods,
+    expire: expireSaved,
+    exportSaved,
+    importSaved,
+    readBackupHeader,
+    clearGone,
+    compressSaved,
     pin: (vod, pinned) => updateVodInfo(vod, { pinned: !!pinned }),
   };
 }

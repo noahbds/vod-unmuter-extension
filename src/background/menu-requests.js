@@ -20,7 +20,9 @@ export async function askTwitchTab(request, open) {
   let deletedIds = [];
   if (request.action === ACTION_DELETE && Array.isArray(request.vodKeys) && request.vodKeys.length) {
     const before = await sendToTab(tabId, { vu: VU_STORAGE, action: ACTION_LIST });
-    deletedIds = ((before && before.vods) || []).filter((v) => request.vodKeys.includes(v.vod) && v.vodId).map((v) => String(v.vodId));
+    deletedIds = ((before && before.vods) || [])
+      .filter((v) => request.vodKeys.includes(v.vod) && v.vodId)
+      .map((v) => String(v.vodId));
   }
   const reply = await sendToTab(tabId, Object.assign({ vu: VU_STORAGE }, request));
   if (deletedIds.length && reply && !reply.error) await noteDeleted(deletedIds);

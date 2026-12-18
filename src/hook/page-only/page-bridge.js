@@ -1,8 +1,21 @@
 // Page only (src/hook/page-only/): never part of the player worker's copy of the hook.
 
 import {
-  ACTION_AUTOCOMPRESS, ACTION_AUTOSAVE, ACTION_BUILD, ACTION_COMPRESS, ACTION_DELETE, ACTION_DIAG, ACTION_FOLLOWS, ACTION_LIST, ACTION_PIN, CHANNEL,
-  fromBridge, PAGE_GET_SETTINGS, PAGE_STORAGE_REPLY, postToBridge, WORK_EVENT,
+  ACTION_AUTOCOMPRESS,
+  ACTION_AUTOSAVE,
+  ACTION_BUILD,
+  ACTION_COMPRESS,
+  ACTION_DELETE,
+  ACTION_DIAG,
+  ACTION_FOLLOWS,
+  ACTION_LIST,
+  ACTION_PIN,
+  CHANNEL,
+  fromBridge,
+  PAGE_GET_SETTINGS,
+  PAGE_STORAGE_REPLY,
+  postToBridge,
+  WORK_EVENT,
 } from '../../common/messages.js';
 import { BUILD } from '../../common/build-id.js';
 import { callStore } from '../saved-audio/store-client.js';
@@ -22,7 +35,9 @@ import { cookieAuth } from '../player/ssai-token.js';
 export function startPageBridge() {
   let lastSettings = null;
   let relay = null;
-  try { relay = new BroadcastChannel(CHANNEL); } catch (e) {}
+  try {
+    relay = new BroadcastChannel(CHANNEL);
+  } catch (e) {}
   if (relay) {
     relay.addEventListener('message', (ev) => {
       if (ev.data && ev.data.type === 'hello' && lastSettings) {
@@ -38,7 +53,11 @@ export function startPageBridge() {
    * The extension's own background tab shows what it's doing
    * (ui/full-pages/work-page.js).
    */
-  const work = (detail) => { try { window.dispatchEvent(new CustomEvent(WORK_EVENT, { detail })); } catch (e) {} };
+  const work = (detail) => {
+    try {
+      window.dispatchEvent(new CustomEvent(WORK_EVENT, { detail }));
+    } catch (e) {}
+  };
 
   /**
    * The extension's requests (through bridge.js): the menu's saved-audio
@@ -49,14 +68,25 @@ export function startPageBridge() {
   async function answerStorage(request) {
     if (request.action === ACTION_BUILD) return { build: BUILD };
     if (request.action === ACTION_DIAG) {
-      return window.__vodUnmuterDiag ? window.__vodUnmuterDiag() : { text: 'The extension\'s page script is not loaded.', problems: ['page script not loaded'] };
+      return window.__vodUnmuterDiag
+        ? window.__vodUnmuterDiag()
+        : { text: "The extension's page script is not loaded.", problems: ['page script not loaded'] };
     }
     const auto = window.__vodUnmuterAuto;
     if (request.action === ACTION_AUTOSAVE) {
       const meta = request.meta || { title: request.title };
-      const about = { vodId: request.vodId, channel: meta.channel || '', title: meta.title || '', streamedAt: meta.streamedAt || null, index: request.index || 0, total: request.total || 1 };
+      const about = {
+        vodId: request.vodId,
+        channel: meta.channel || '',
+        title: meta.title || '',
+        streamedAt: meta.streamedAt || null,
+        index: request.index || 0,
+        total: request.total || 1,
+      };
       work(Object.assign({ type: 'start' }, about));
-      const result = auto ? await auto.save(request.vodId, meta) : { vodId: request.vodId, ok: false, error: 'unavailable' };
+      const result = auto
+        ? await auto.save(request.vodId, meta)
+        : { vodId: request.vodId, ok: false, error: 'unavailable' };
       work(Object.assign({ type: 'done', result }, about));
       return result;
     }
@@ -83,7 +113,9 @@ export function startPageBridge() {
       compressed = await store.compressSaved(keys.length ? keys : null, request.quality);
     } else if (request.action !== ACTION_LIST) return { error: 'unknown request' };
     let usage = null;
-    try { usage = await navigator.storage.estimate(); } catch (e) {}
+    try {
+      usage = await navigator.storage.estimate();
+    } catch (e) {}
     return { vods: await store.list(), quota: usage && usage.quota, compressed };
   }
 
@@ -92,13 +124,18 @@ export function startPageBridge() {
     if (ev.data.work) work(ev.data.work);
     if (ev.data.settings) {
       const url = ev.data.settings.aacEncoderUrl;
-      if (url && !RESTRICTED && (!lastSettings || lastSettings.aacEncoderUrl !== url)) callStore('setAacEncoder', [url]).catch(() => {});
+      if (url && !RESTRICTED && (!lastSettings || lastSettings.aacEncoderUrl !== url))
+        callStore('setAacEncoder', [url]).catch(() => {});
       lastSettings = ev.data.settings;
       if (relay) relay.postMessage({ type: 'settings', settings: lastSettings });
     }
     if (ev.data.request) {
       let reply;
-      try { reply = await answerStorage(ev.data.request); } catch (e) { reply = { error: String(e) }; }
+      try {
+        reply = await answerStorage(ev.data.request);
+      } catch (e) {
+        reply = { error: String(e) };
+      }
       postToBridge(window, PAGE_STORAGE_REPLY, { id: ev.data.request.id, reply });
     }
   });

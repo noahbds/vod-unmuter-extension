@@ -9,7 +9,9 @@ import { $, api } from '../page-parts/background-request.js';
 import { askTwitchAccess, hasTwitchAccess } from '../../common/host-access.js';
 
 // No access to twitch.tv (Firefox: refused or taken back): say so first.
-hasTwitchAccess(api).then((ok) => { $('accessBanner').hidden = ok; });
+hasTwitchAccess(api).then((ok) => {
+  $('accessBanner').hidden = ok;
+});
 $('allowAccess').addEventListener('click', async () => {
   if (await askTwitchAccess(api)) location.reload();
 });

@@ -10,5 +10,16 @@ export const LONG = new Set(['exportSaved', 'readBackupHeader', ...WITH_PROGRESS
  * They change saved audio: the page tells the extension, so the menu's copy
  * of the saved list can be refreshed.
  */
-export const CHANGES = new Set(['putRecord', 'deleteSavedSegments', 'deleteSavedVods', 'updateVodInfo', 'expireSaved', 'makeRoom', 'saveRecord',
-  'addRecords', 'importSaved', 'compressVod', 'compressVods']);
+export const CHANGES = new Set([
+  'putRecord',
+  'deleteSavedSegments',
+  'deleteSavedVods',
+  'updateVodInfo',
+  'expireSaved',
+  'makeRoom',
+  'saveRecord',
+  'addRecords',
+  'importSaved',
+  'compressVod',
+  'compressVods',
+]);

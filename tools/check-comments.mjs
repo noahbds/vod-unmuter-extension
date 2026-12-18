@@ -16,7 +16,9 @@ const SKIP = [/^src\/store-worker\/aac\/aac-encoder\.js$/];
 function filesToCheck(args) {
   if (args.length) return args.map((f) => path.relative(ROOT, path.resolve(f)));
   const out = execFileSync('git', ['ls-files', 'src', 'tools'], { cwd: ROOT, encoding: 'utf8' });
-  return out.split('\n').filter((f) => /\.m?js$/.test(f) && !SKIP.some((re) => re.test(f)) && fs.existsSync(path.join(ROOT, f)));
+  return out
+    .split('\n')
+    .filter((f) => /\.m?js$/.test(f) && !SKIP.some((re) => re.test(f)) && fs.existsSync(path.join(ROOT, f)));
 }
 
 /** Whether an AST node is a function. */
@@ -35,11 +37,19 @@ function moduleFunctions(program) {
     if (node.type === 'FunctionDeclaration') found.push({ stmt, name: node.id ? node.id.name : 'default' });
     else if (node.type === 'VariableDeclaration') {
       for (const d of node.declarations) if (isFunction(d.init)) found.push({ stmt, name: d.id.name });
-    } else if (node.type === 'ExpressionStatement' && node.expression.type === 'AssignmentExpression' && isFunction(node.expression.right)) {
+    } else if (
+      node.type === 'ExpressionStatement' &&
+      node.expression.type === 'AssignmentExpression' &&
+      isFunction(node.expression.right)
+    ) {
       const left = node.expression.left;
-      found.push({ stmt, name: left.type === 'MemberExpression' ? `${left.object.name || '…'}.${left.property.name || '…'}` : left.name });
+      found.push({
+        stmt,
+        name: left.type === 'MemberExpression' ? `${left.object.name || '…'}.${left.property.name || '…'}` : left.name,
+      });
     } else if (node.type === 'ClassDeclaration') {
-      for (const m of node.body.body) if (m.type === 'MethodDefinition') found.push({ stmt: m, name: `${node.id.name}.${m.key.name}` });
+      for (const m of node.body.body)
+        if (m.type === 'MethodDefinition') found.push({ stmt: m, name: `${node.id.name}.${m.key.name}` });
     }
   }
   return found;
@@ -73,7 +83,8 @@ function innerFunctionStarts(ast, bodies) {
     if (fn.body.type !== 'BlockStatement') continue;
     for (const s of fn.body.body) {
       if (s.type === 'FunctionDeclaration') starts.add(s.range[0]);
-      else if (s.type === 'VariableDeclaration' && s.declarations.some((d) => isFunction(d.init))) starts.add(s.range[0]);
+      else if (s.type === 'VariableDeclaration' && s.declarations.some((d) => isFunction(d.init)))
+        starts.add(s.range[0]);
     }
   }
   addMethodStarts(ast, starts);
@@ -104,7 +115,13 @@ function addMethodStarts(node, starts) {
  * Directives (global, eslint, exported) are left alone.
  */
 export function checkSource(text, file = '') {
-  const ast = espree.parse(text, { ecmaVersion: 'latest', sourceType: 'module', range: true, loc: true, comment: true });
+  const ast = espree.parse(text, {
+    ecmaVersion: 'latest',
+    sourceType: 'module',
+    range: true,
+    loc: true,
+    comment: true,
+  });
   const problems = [];
   const lineOf = (offset) => text.slice(0, offset).split('\n').length;
   const bodies = functionBodies(ast);
@@ -120,13 +137,16 @@ export function checkSource(text, file = '') {
     let c = commentAbove(start);
     while (c) {
       allowedInside.add(c);
-      const prev = comments.find((p) => p.loc.end.line === c.loc.start.line - 1 && /^\s*$/.test(text.slice(p.range[1], c.range[0])));
+      const prev = comments.find(
+        (p) => p.loc.end.line === c.loc.start.line - 1 && /^\s*$/.test(text.slice(p.range[1], c.range[0])),
+      );
       c = prev;
     }
   }
   for (const c of comments) {
     if (/^\s*(global|eslint|exported)\b/.test(c.value)) continue;
-    if (c.type === 'Line' && /^\s*(-{3,}|={3,})/.test(c.value)) problems.push({ line: c.loc.start.line, kind: 'banner', text: c.value.trim() });
+    if (c.type === 'Line' && /^\s*(-{3,}|={3,})/.test(c.value))
+      problems.push({ line: c.loc.start.line, kind: 'banner', text: c.value.trim() });
     if (allowedInside.has(c)) continue;
     if (bodies.some(([s, e]) => c.range[0] > s && c.range[1] < e)) {
       problems.push({ line: c.loc.start.line, kind: 'inside', text: c.value.trim().slice(0, 70) });
@@ -135,7 +155,8 @@ export function checkSource(text, file = '') {
   for (const { stmt, name } of moduleFunctions(ast)) {
     const c = commentAbove(stmt.range[0]);
     if (!c) problems.push({ line: stmt.loc.start.line, kind: 'no-comment', text: name });
-    else if (c.type !== 'Block' || !c.value.startsWith('*')) problems.push({ line: stmt.loc.start.line, kind: 'not-jsdoc', text: name });
+    else if (c.type !== 'Block' || !c.value.startsWith('*'))
+      problems.push({ line: stmt.loc.start.line, kind: 'not-jsdoc', text: name });
   }
   return problems.sort((a, b) => a.line - b.line).map((p) => Object.assign(p, { file }));
 }
@@ -153,7 +174,11 @@ if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(im
     else {
       const by = {};
       for (const p of problems) by[p.kind] = (by[p.kind] || 0) + 1;
-      console.log(`${f}: ${Object.entries(by).map(([k, n]) => `${n} ${k}`).join(', ')}`);
+      console.log(
+        `${f}: ${Object.entries(by)
+          .map(([k, n]) => `${n} ${k}`)
+          .join(', ')}`,
+      );
     }
   }
   console.log(total ? `comments: ${total} problem(s) (docs/REORGANISATION-PLAN.md §5.1)` : 'comments: ok');

@@ -37,8 +37,9 @@ export async function flushGone() {
   const batch = [...goneQueue];
   goneQueue.clear();
   if (!batch.length) return;
-  await callStore('goneAdd', [batch.map(([vod, files]) => [vod, [...files].map(([k, nums]) => [k, [...nums]])])])
-    .catch((e) => log('debug', 'could not remember deleted files (only a speed-up)', e));
+  await callStore('goneAdd', [batch.map(([vod, files]) => [vod, [...files].map(([k, nums]) => [k, [...nums]])])]).catch(
+    (e) => log('debug', 'could not remember deleted files (only a speed-up)', e),
+  );
 }
 
 /** Marks this job's known-deleted files before checking starts. */
@@ -48,7 +49,8 @@ export async function loadGone(job) {
   let count = 0;
   for (const [k, nums] of Object.entries(rec.files)) {
     const slash = k.indexOf('/');
-    const dir = k.slice(0, slash), sfx = k.slice(slash + 1);
+    const dir = k.slice(0, slash),
+      sfx = k.slice(slash + 1);
     const set = new Set(nums);
     for (const seg of job.segs) {
       if (!set.has(seg.num)) continue;

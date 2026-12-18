@@ -28,7 +28,9 @@ function hasVodSsai(bodyText) {
       const val = item && item.data && item.data.videoPlaybackAccessToken && item.data.videoPlaybackAccessToken.value;
       return typeof val === 'string' && ssaiOn(val);
     });
-  } catch (e) { return false; }
+  } catch (e) {
+    return false;
+  }
 }
 
 /** A GQL request's body with its VOD token requests asking for platform "_" (no SSAI); unchanged if it has none. */
@@ -38,7 +40,8 @@ function stripSsaiFromGqlBody(rawReqBody) {
   let touched = false;
   for (const op of items) {
     if (!op || typeof op !== 'object') continue;
-    const isVodOp = (op.variables && (op.variables.isVod || op.variables.vodID)) ||
+    const isVodOp =
+      (op.variables && (op.variables.isVod || op.variables.vodID)) ||
       (typeof op.operationName === 'string' && op.operationName.includes('PlaybackAccessToken')) ||
       (typeof op.query === 'string' && op.query.includes('videoPlaybackAccessToken'));
     if (!isVodOp) continue;
@@ -94,7 +97,10 @@ export async function maybeUnwrapWeaverMaster(playlistUrl, text, init) {
   if (!idMatch || !/\/v\d+\/vod\//.test(text)) return null;
   try {
     const askToken = async (auth) => {
-      const r = await askPlaybackToken(idMatch[1], '_', { token: auth || undefined, fetchImpl: (u, o) => realFetch.call(scope, u, o) });
+      const r = await askPlaybackToken(idMatch[1], '_', {
+        token: auth || undefined,
+        fetchImpl: (u, o) => realFetch.call(scope, u, o),
+      });
       if (!r.ok) return { status: r.status, tok: null };
       const j = await r.json().catch(() => null);
       return { status: r.status, tok: (j && j.data && j.data.videoPlaybackAccessToken) || null };

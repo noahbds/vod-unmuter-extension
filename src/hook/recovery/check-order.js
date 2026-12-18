@@ -73,33 +73,53 @@ async function checkSegments(job, order, sample, report) {
   const gated = !!sample && !job.live && (oldVod || sample.size >= SAMPLE_SIZE);
   let inSample = 0;
   const waiting = [];
-  const release = () => { if (!sampleQueue.length && !inSample) for (const w of waiting.splice(0)) w(); };
+  const release = () => {
+    if (!sampleQueue.length && !inSample) for (const w of waiting.splice(0)) w();
+  };
   const worker = async () => {
     for (;;) {
       if ((sample && job.skipRest) || job.paused) break;
-      if (gated && !sampleQueue.length && inSample) { await new Promise((r) => waiting.push(r)); continue; }
+      if (gated && !sampleQueue.length && inSample) {
+        await new Promise((r) => waiting.push(r));
+        continue;
+      }
       const s = take();
       if (!s) break;
       const ofSample = !!sample && sample.has(s);
       if (ofSample) inSample++;
-      try { await resolveSegment(s, report); } catch (e) { log('warn', `${jobName(job)}: checking ${partName(s)} failed, it stays muted for now`, e); }
+      try {
+        await resolveSegment(s, report);
+      } catch (e) {
+        log('warn', `${jobName(job)}: checking ${partName(s)} failed, it stays muted for now`, e);
+      }
       job.done++;
       if (s.source) job.found++;
       if (sample && sample.has(s)) {
         job.sample.done++;
         if (s.source) job.sample.found++;
         if (!s.source && s.unknown) job.sample.unknown = (job.sample.unknown || 0) + 1;
-        if (job.sample.done === job.sample.size && !job.sample.found && !job.sample.unknown &&
-            !job.live && (oldVod || job.sample.size >= SAMPLE_SIZE)) job.skipRest = true;
+        if (
+          job.sample.done === job.sample.size &&
+          !job.sample.found &&
+          !job.sample.unknown &&
+          !job.live &&
+          (oldVod || job.sample.size >= SAMPLE_SIZE)
+        )
+          job.skipRest = true;
       }
-      if (ofSample) { inSample--; release(); }
+      if (ofSample) {
+        inSample--;
+        release();
+      }
       throttledProgress(job);
     }
   };
   for (;;) {
     await Promise.all(Array.from({ length: MAX_PARALLEL }, worker));
     if ((!sampleQueue.length && !restQueue.length) || (sample && job.skipRest) || !job.paused) break;
-    await new Promise((resolve) => { (job.onResume || (job.onResume = [])).push(resolve); });
+    await new Promise((resolve) => {
+      (job.onResume || (job.onResume = [])).push(resolve);
+    });
   }
   flushGone();
 }
@@ -113,16 +133,27 @@ async function checkSegments(job, order, sample, report) {
 export async function recheckSaved(job, segs) {
   const list = segs.filter((s) => s.source === 'saved' && !job.saved.has(s.num));
   if (!list.length) return;
-  for (const s of list) { s.source = undefined; s.confirmed = false; }
+  for (const s of list) {
+    s.source = undefined;
+    s.confirmed = false;
+  }
   job.done -= list.length;
   job.found = job.segs.filter((s) => s.source).length;
   const started = Date.now();
   const report = [];
   await checkSegments(job, list, null, report);
   const restored = list.filter((s) => s.source).length;
-  logChecks(job, `${list.length} part(s) lost their saved copy: ${restored} can still be unmuted from Twitch` +
-    (restored < list.length ? ` · not: ${partStretches(list.filter((s) => !s.source))}` : '') + ` · checked in ${seconds(started)}`, report);
-  if (job.finished) { sendResult(job); noteVodTotals(job); }
+  logChecks(
+    job,
+    `${list.length} part(s) lost their saved copy: ${restored} can still be unmuted from Twitch` +
+      (restored < list.length ? ` · not: ${partStretches(list.filter((s) => !s.source))}` : '') +
+      ` · checked in ${seconds(started)}`,
+    report,
+  );
+  if (job.finished) {
+    sendResult(job);
+    noteVodTotals(job);
+  }
 }
 
 /**
@@ -134,8 +165,13 @@ export async function checkMore(job, segs) {
   const report = [];
   await checkSegments(job, segs, null, report);
   const restored = segs.filter((s) => s.source).length;
-  logChecks(job, `${segs.length} newly muted part(s) (the VOD is still recording): ${restored} can be unmuted` +
-    (restored < segs.length ? ` · not yet: ${partStretches(segs.filter((s) => !s.source))}` : '') + ` · checked in ${seconds(started)}`, report);
+  logChecks(
+    job,
+    `${segs.length} newly muted part(s) (the VOD is still recording): ${restored} can be unmuted` +
+      (restored < segs.length ? ` · not yet: ${partStretches(segs.filter((s) => !s.source))}` : '') +
+      ` · checked in ${seconds(started)}`,
+    report,
+  );
   sendResult(job);
   noteVodTotals(job);
   if (job.saving) job.saveAgain = true;
@@ -180,14 +216,19 @@ export async function checkAll(job) {
   const toCheck = job.segs.filter((s) => !job.saved.has(s.num));
   const n = toCheck.length;
   const sample = new Set();
-  for (let i = 0; i < Math.min(SAMPLE_SIZE, n); i++) sample.add(toCheck[Math.floor(((i + 0.5) * n) / Math.min(SAMPLE_SIZE, n))]);
+  for (let i = 0; i < Math.min(SAMPLE_SIZE, n); i++)
+    sample.add(toCheck[Math.floor(((i + 0.5) * n) / Math.min(SAMPLE_SIZE, n))]);
   const order = [...sample].concat(toCheck.filter((s) => !sample.has(s)));
   job.sample = { size: sample.size, done: 0, found: 0 };
-  log('info', `${jobName(job)}: checking ${n} muted parts (${clock(job.segs.reduce((t, s) => t + s.duration, 0))} of a ${clock(job.total)} VOD)` +
-    ` · ${savedSegs.length} more saved on this computer (not checked: their saved copy is enough) · ${job.cachedGone} files already known as deleted` +
-    ` · first a sample of ${sample.size} spread over the VOD, then the rest in playback order` +
-    (job.mp4 ? ' · MP4 VOD (HEVC/AV1)' : '') +
-    (job.paused ? ' · paused until the player plays this quality' : '') + (job.auto ? ' · for auto-save' : ''));
+  log(
+    'info',
+    `${jobName(job)}: checking ${n} muted parts (${clock(job.segs.reduce((t, s) => t + s.duration, 0))} of a ${clock(job.total)} VOD)` +
+      ` · ${savedSegs.length} more saved on this computer (not checked: their saved copy is enough) · ${job.cachedGone} files already known as deleted` +
+      ` · first a sample of ${sample.size} spread over the VOD, then the rest in playback order` +
+      (job.mp4 ? ' · MP4 VOD (HEVC/AV1)' : '') +
+      (job.paused ? ' · paused until the player plays this quality' : '') +
+      (job.auto ? ' · for auto-save' : ''),
+  );
   const report = [];
   await tryAudioFirst(job, order);
   await checkSegments(job, order, sample, report);
@@ -196,7 +237,11 @@ export async function checkAll(job) {
     for (const s of job.segs) {
       if (s.source !== undefined || s.confirmed) continue;
       if (job.saved.has(s.num)) setResult(s, 'saved');
-      else { s.source = null; s.skippedCheck = true; skipped++; }
+      else {
+        s.source = null;
+        s.skippedCheck = true;
+        skipped++;
+      }
     }
     job.skipped = skipped;
     job.done = job.segs.length;
@@ -207,7 +252,10 @@ export async function checkAll(job) {
   const unknown = job.segs.filter((x) => !x.source && x.unknown).length;
   const gone = job.segs.length - restored - unknown;
   logChecks(job, `${checkSummary(job, restored, gone, unknown)} · checked in ${seconds(started)}`, report);
-  if (isCurrent(job)) { maybeSaveAll(job); scheduleCompress(job); }
+  if (isCurrent(job)) {
+    maybeSaveAll(job);
+    scheduleCompress(job);
+  }
   retryUnknown(job, 1);
 }
 
@@ -218,15 +266,37 @@ export async function checkAll(job) {
 export function checkSummary(job, restored, gone, unknown) {
   const muted = job.segs.reduce((n, s) => n + s.duration, 0);
   const from = {};
-  for (const s of job.segs) if (s.source) { const k = soundSourceOf(s).kind; from[k] = (from[k] || 0) + 1; }
-  const NAMES = { original: 'original files', backup: '"-unmuted" backups', other: 'other qualities', 'other-backup': 'other qualities\' backups', saved: 'saved copies' };
-  const sources = Object.entries(from).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${n} from ${NAMES[k]}`).join(', ');
-  return `${restored}/${job.segs.length} muted parts can be unmuted` + (sources ? ` (${sources})` : '') +
+  for (const s of job.segs)
+    if (s.source) {
+      const k = soundSourceOf(s).kind;
+      from[k] = (from[k] || 0) + 1;
+    }
+  const NAMES = {
+    original: 'original files',
+    backup: '"-unmuted" backups',
+    other: 'other qualities',
+    'other-backup': "other qualities' backups",
+    saved: 'saved copies',
+  };
+  const sources = Object.entries(from)
+    .sort((a, b) => b[1] - a[1])
+    .map(([k, n]) => `${n} from ${NAMES[k]}`)
+    .join(', ');
+  return (
+    `${restored}/${job.segs.length} muted parts can be unmuted` +
+    (sources ? ` (${sources})` : '') +
     ` · ${clock(muted)} muted in a ${clock(job.total)} VOD` +
-    (gone ? ` · ${gone} stay muted, deleted by Twitch in every quality: ${partStretches(job.segs.filter((s) => !s.source && !s.unknown))}` +
-      (job.skipped ? ` (${job.skipped} of them not checked one by one: nothing left in a sample of ${job.sample.size})` : '') : '') +
-    (unknown ? ` · ${unknown} not checked yet (network or server errors), retried in 30 s: ${partStretches(job.segs.filter((s) => !s.source && s.unknown))}` : '') +
-    (job.cachedGone ? ` · ${job.cachedGone} files already known as deleted (no request)` : '');
+    (gone
+      ? ` · ${gone} stay muted, deleted by Twitch in every quality: ${partStretches(job.segs.filter((s) => !s.source && !s.unknown))}` +
+        (job.skipped
+          ? ` (${job.skipped} of them not checked one by one: nothing left in a sample of ${job.sample.size})`
+          : '')
+      : '') +
+    (unknown
+      ? ` · ${unknown} not checked yet (network or server errors), retried in 30 s: ${partStretches(job.segs.filter((s) => !s.source && s.unknown))}`
+      : '') +
+    (job.cachedGone ? ` · ${job.cachedGone} files already known as deleted (no request)` : '')
+  );
 }
 
 /** "1.2 s" since `since`, for the log. */
@@ -237,9 +307,12 @@ const seconds = (since) => `${((Date.now() - since) / 1000).toFixed(1)} s`;
  * one collapsed group in the console.
  */
 function logChecks(job, summary, report) {
-  const lines = settings.debug && report.length
-    ? ['("remembered": known from an earlier check or from the deleted-files cache, so no request was sent)'].concat(describeChecks(report))
-    : [];
+  const lines =
+    settings.debug && report.length
+      ? ['("remembered": known from an earlier check or from the deleted-files cache, so no request was sent)'].concat(
+          describeChecks(report),
+        )
+      : [];
   logGroup('info', `${jobName(job)}: ${summary}`, lines);
 }
 
@@ -257,15 +330,27 @@ export function retryUnknown(job, attempt) {
     if (!jobs.includes(job)) return;
     const segs = todo();
     if (!segs.length) return;
-    log('info', `${jobName(job)}: retrying ${segs.length} muted part(s) that couldn't be checked (network or server errors), try ${attempt} of 3: ${partStretches(segs)}`);
+    log(
+      'info',
+      `${jobName(job)}: retrying ${segs.length} muted part(s) that couldn't be checked (network or server errors), try ${attempt} of 3: ${partStretches(segs)}`,
+    );
     const started = Date.now();
     const report = [];
     await checkSegments(job, segs, null, report);
     const restored = segs.filter((s) => s.source).length;
     const still = segs.filter((s) => !s.source && s.unknown);
-    logChecks(job, `retry ${attempt} of 3: ${restored} of ${segs.length} can be unmuted now, ${segs.length - restored - still.length} deleted by Twitch` +
-      (still.length ? `, ${still.length} still unanswered` + (attempt < 3 ? ` (next try in ${RETRY_SECONDS[attempt + 1] / 60} min)` : ' (no more tries: they play muted unless playback finds their sound)') : '') +
-      ` · ${seconds(started)}`, report);
+    logChecks(
+      job,
+      `retry ${attempt} of 3: ${restored} of ${segs.length} can be unmuted now, ${segs.length - restored - still.length} deleted by Twitch` +
+        (still.length
+          ? `, ${still.length} still unanswered` +
+            (attempt < 3
+              ? ` (next try in ${RETRY_SECONDS[attempt + 1] / 60} min)`
+              : ' (no more tries: they play muted unless playback finds their sound)')
+          : '') +
+        ` · ${seconds(started)}`,
+      report,
+    );
     sendResult(job);
     if (isCurrent(job)) maybeSaveAll(job);
     retryUnknown(job, attempt + 1);

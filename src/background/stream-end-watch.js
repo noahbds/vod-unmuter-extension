@@ -35,14 +35,20 @@ const MAX_LEFT_OUT = 5;
  */
 export const watchListeners = [];
 /** Tells every listener; a listener's problem is ignored. */
-const emit = (e) => { for (const fn of watchListeners) try { fn(e); } catch (err) {} };
+const emit = (e) => {
+  for (const fn of watchListeners)
+    try {
+      fn(e);
+    } catch (err) {}
+};
 
 /**
  * Whether a VOD is watched: live and not done, or ended less than
  * WATCH_HOURS ago, done ones too (Twitch can mute more of them later). Not
  * those auto-save leaves alone (leave-alone.js).
  */
-const watched = (rec, now) => !rec.skip && ((rec.live && !rec.done) || (rec.endedAt && now - rec.endedAt < WATCH_HOURS * 36e5));
+const watched = (rec, now) =>
+  !rec.skip && ((rec.live && !rec.done) || (rec.endedAt && now - rec.endedAt < WATCH_HOURS * 36e5));
 /** "channel's VOD id", for the log. */
 const name = (rec, id) => `${rec.channel || 'a channel'}'s VOD ${id}`;
 
@@ -52,7 +58,12 @@ let ticking = null;
  * and resolves to its result.
  */
 export function endWatchTick(requestCheck) {
-  if (!ticking) ticking = tick(requestCheck).catch((e) => log('warn', `auto-save: watching recent streams failed: ${(e && e.message) || e}`)).finally(() => { ticking = null; });
+  if (!ticking)
+    ticking = tick(requestCheck)
+      .catch((e) => log('warn', `auto-save: watching recent streams failed: ${(e && e.message) || e}`))
+      .finally(() => {
+        ticking = null;
+      });
   return ticking;
 }
 
@@ -72,7 +83,9 @@ async function tick(requestCheck) {
   if (!autoSaveOn(settings)) return;
   const now = Date.now();
   const { autoState } = await api.storage.local.get({ autoState: null });
-  const ids = Object.entries((autoState && autoState.vods) || {}).filter(([, rec]) => watched(rec, now)).map(([id]) => id);
+  const ids = Object.entries((autoState && autoState.vods) || {})
+    .filter(([, rec]) => watched(rec, now))
+    .map(([id]) => id);
   if (!ids.length) return;
   const answers = await askTwitchAboutVods(ids);
   if (!answers.size) return;
@@ -88,22 +101,43 @@ async function tick(requestCheck) {
       const before = rec.watchAt ? { at: rec.watchAt, live: !!rec.live, mutedSec: rec.mutedSeconds ?? null } : null;
       Object.assign(rec, { live, endedAt, mutedSeconds: mutedSec, watchAt: now });
       emit({ type: 'look', at: now, vodId: String(id), channel: rec.channel || '', live, mutedSec, endedAt, before });
-      const fresh = mutedSec === null
-        ? !rec.done && !live && before && before.live && !rec.watchAskedFor
-        : mutedSec > Math.max(coveredSeconds(rec), rec.watchAskedFor || 0) ||
-          (mutedSec > 0 && isLagging(rec) && now >= (rec.retryAfter || 0));
+      const fresh =
+        mutedSec === null
+          ? !rec.done && !live && before && before.live && !rec.watchAskedFor
+          : mutedSec > Math.max(coveredSeconds(rec), rec.watchAskedFor || 0) ||
+            (mutedSec > 0 && isLagging(rec) && now >= (rec.retryAfter || 0));
       if (fresh && !rec.running) {
         wanted.push({ vodId: String(id), channel: rec.channel || '', mutedSec, endedAt });
-        log('info', `auto-save: ${name(rec, id)}: ${mutedSec === null ? 'the stream ended' : `Twitch muted ${mutedSec} s`}${endedAt ? `, ${minutes(now - endedAt)} after the stream ended` : ' while live'}: saving now`);
+        log(
+          'info',
+          `auto-save: ${name(rec, id)}: ${mutedSec === null ? 'the stream ended' : `Twitch muted ${mutedSec} s`}${endedAt ? `, ${minutes(now - endedAt)} after the stream ended` : ' while live'}: saving now`,
+        );
       }
     }
   });
   if (!wanted.length || !requestCheck) return;
 
-  let r = null, error = '';
-  try { r = await requestCheck(); } catch (e) { error = (e && e.message) || String(e); }
+  let r = null,
+    error = '';
+  try {
+    r = await requestCheck();
+  } catch (e) {
+    error = (e && e.message) || String(e);
+  }
   const ran = !!r && r.ok !== false && !error;
-  const result = error ? 'error: ' + error : !r ? 'no result' : r.busy ? 'another run is going' : r.noTab ? 'no Twitch tab' : r.noAccess ? 'no access to twitch.tv' : r.work ? `saving ${r.work} VOD(s)` : 'nothing sent to save';
+  const result = error
+    ? 'error: ' + error
+    : !r
+      ? 'no result'
+      : r.busy
+        ? 'another run is going'
+        : r.noTab
+          ? 'no Twitch tab'
+          : r.noAccess
+            ? 'no access to twitch.tv'
+            : r.work
+              ? `saving ${r.work} VOD(s)`
+              : 'nothing sent to save';
   if (ran) {
     await updateState((state) => {
       for (const w of wanted) {
@@ -125,12 +159,20 @@ async function askTwitchAboutVods(ids) {
   const out = new Map();
   for (let start = 0; start < ids.length; start += GQL_MAX_FIELDS) {
     const batch = ids.slice(start, start + GQL_MAX_FIELDS);
-    const fields = batch.map((id, i) => `v${i}: video(id: ${JSON.stringify(String(id))}) { id status createdAt lengthSeconds muteInfo { mutedSegmentConnection { nodes { duration } } } }`).join('\n');
+    const fields = batch
+      .map(
+        (id, i) =>
+          `v${i}: video(id: ${JSON.stringify(String(id))}) { id status createdAt lengthSeconds muteInfo { mutedSegmentConnection { nodes { duration } } } }`,
+      )
+      .join('\n');
     try {
       const data = (await gqlJson(`query {\n${fields}\n}`)).data || {};
       batch.forEach((id, i) => out.set(id, data['v' + i] || null));
     } catch (e) {
-      log('info', `auto-save: couldn't ask Twitch about ${batch.length} recent VOD(s): ${(e && e.message) || e} (asked again in ${WATCH_EVERY_MINUTES} min)`);
+      log(
+        'info',
+        `auto-save: couldn't ask Twitch about ${batch.length} recent VOD(s): ${(e && e.message) || e} (asked again in ${WATCH_EVERY_MINUTES} min)`,
+      );
     }
   }
   return out;

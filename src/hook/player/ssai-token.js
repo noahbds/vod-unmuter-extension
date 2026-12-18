@@ -33,13 +33,30 @@ if (channel && !IS_PAGE) {
  * asked anonymously (no wait added to the player's request).
  */
 export function viewerAuth() {
-  if (IS_PAGE) { try { return cookieAuth(scope.document && scope.document.cookie); } catch (e) { return null; } }
-  if (heard === undefined) { try { channel && channel.postMessage({ type: 'auth?' }); } catch (e) {} }
+  if (IS_PAGE) {
+    try {
+      return cookieAuth(scope.document && scope.document.cookie);
+    } catch (e) {
+      return null;
+    }
+  }
+  if (heard === undefined) {
+    try {
+      channel && channel.postMessage({ type: 'auth?' });
+    } catch (e) {}
+  }
   return heard || null;
 }
 
 /** A token (its `value`, JSON) that asks for SSAI. */
-export const ssaiOn = (value) => { try { const t = JSON.parse(value); return !!(t && t.vod_ssai_options && t.vod_ssai_options.enabled); } catch (e) { return false; } };
+export const ssaiOn = (value) => {
+  try {
+    const t = JSON.parse(value);
+    return !!(t && t.vod_ssai_options && t.vod_ssai_options.enabled);
+  } catch (e) {
+    return false;
+  }
+};
 
 /**
  * ask(auth) -> { status, tok: { value, signature } | null }. Returns that

@@ -8,8 +8,28 @@ import { VU_AUTO_CHECK_NOW } from '../../common/messages.js';
  * twitch.tv pages whose address starts with a word that isn't a channel
  * (a pasted VOD link, twitch.tv/videos/123, names no channel).
  */
-const NOT_CHANNELS = new Set(['videos', 'directory', 'moderator', 'settings', 'subscriptions', 'inventory', 'wallet', 'drops',
-  'search', 'downloads', 'jobs', 'turbo', 'prime', 'friends', 'messages', 'payments', 'popout', 'embed', 'p', 'u']);
+const NOT_CHANNELS = new Set([
+  'videos',
+  'directory',
+  'moderator',
+  'settings',
+  'subscriptions',
+  'inventory',
+  'wallet',
+  'drops',
+  'search',
+  'downloads',
+  'jobs',
+  'turbo',
+  'prime',
+  'friends',
+  'messages',
+  'payments',
+  'popout',
+  'embed',
+  'p',
+  'u',
+]);
 
 /** The channel login in one input, or null. */
 export function parseChannelLogin(raw) {
@@ -20,7 +40,10 @@ export function parseChannelLogin(raw) {
 
 /** { valid, invalid }: the logins in a list of inputs, and the inputs that aren't one. */
 export function parseChannelLogins(raw) {
-  const tokens = String(raw || '').split(/[\s,;]+/).map((s) => s.trim()).filter(Boolean);
+  const tokens = String(raw || '')
+    .split(/[\s,;]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
   const valid = [];
   const invalid = [];
   for (const tok of tokens) {
@@ -35,10 +58,12 @@ export function parseChannelLogins(raw) {
 export async function checkTwitchChannels(logins) {
   if (!logins.length) return { found: [], missing: [] };
   try {
-    const query = 'query {\n' + logins.map((l, i) => `u${i}: user(login: ${JSON.stringify(l)}) { login }`).join('\n') + '\n}';
+    const query =
+      'query {\n' + logins.map((l, i) => `u${i}: user(login: ${JSON.stringify(l)}) { login }`).join('\n') + '\n}';
     const r = await gqlJson(query);
     if (!r || !r.data) return { found: logins, missing: [] };
-    const found = [], missing = [];
+    const found = [],
+      missing = [];
     logins.forEach((l, i) => (r.data['u' + i] ? found : missing).push(l));
     return { found, missing };
   } catch (e) {
@@ -57,7 +82,7 @@ export function bindChannelForm({ api, form, input, error, onAdded }) {
     error.hidden = true;
     const { valid, invalid } = parseChannelLogins(input.value);
     if (!valid.length) {
-      error.textContent = 'That doesn\'t look like a Twitch channel name.';
+      error.textContent = "That doesn't look like a Twitch channel name.";
       error.hidden = false;
       return;
     }
@@ -71,7 +96,8 @@ export function bindChannelForm({ api, form, input, error, onAdded }) {
     }
     if (missing.length || invalid.length) {
       const bad = missing.concat(invalid);
-      error.textContent = bad.length === 1 ? `No Twitch channel called "${bad[0]}".` : `Not found on Twitch: ${bad.join(', ')}.`;
+      error.textContent =
+        bad.length === 1 ? `No Twitch channel called "${bad[0]}".` : `Not found on Twitch: ${bad.join(', ')}.`;
       error.hidden = false;
       if (found.length) input.value = bad.join(', ');
       return;

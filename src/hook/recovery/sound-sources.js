@@ -8,7 +8,14 @@ import { fileLabel, jobName, partName } from '../base/log-names.js';
 import { reasonOf } from './ui-updates.js';
 import { answers, MAX_PARALLEL, probe } from './request-limits.js';
 import { DEAD_AFTER, noteDead, skipDead } from './refused-kinds.js';
-import { donorDirs, noteSmallerAnswer, noteSmallerSkip, noteSmallerStart, SMALLER_TRIES, smallerPromising } from './quality-order.js';
+import {
+  donorDirs,
+  noteSmallerAnswer,
+  noteSmallerSkip,
+  noteSmallerStart,
+  SMALLER_TRIES,
+  smallerPromising,
+} from './quality-order.js';
 import { isMiss, prettyQuality, SUFFIXES } from '../../common/twitch-files.js';
 import { clock } from '../../common/format.js';
 
@@ -22,7 +29,9 @@ import { clock } from '../../common/format.js';
  * first (99%+ hit rate and ~260 KB, whereas audio_only original is often 403).
  */
 export function donorSources(seg, dirs) {
-  return (dirs || donorDirs(seg.job)).flatMap((dir) => (dir === 'audio_only' ? ['audio_only/-unmuted.ts', 'audio_only/.ts'] : [dir + '/.ts']));
+  return (dirs || donorDirs(seg.job)).flatMap((dir) =>
+    dir === 'audio_only' ? ['audio_only/-unmuted.ts', 'audio_only/.ts'] : [dir + '/.ts'],
+  );
 }
 
 /**
@@ -33,8 +42,16 @@ export function loadInit(job, dir) {
   const name = job.initName || 'init-0.mp4';
   const url = job.vodBase + dir + '/' + name;
   if (!mp4Inits.has(url)) {
-    mp4Inits.set(url, timedFetch(url).then((r) => (r.ok ? readBody(r) : null)).catch(() => null)
-      .then((b) => { if (!b) mp4Inits.delete(url); return b; }));
+    mp4Inits.set(
+      url,
+      timedFetch(url)
+        .then((r) => (r.ok ? readBody(r) : null))
+        .catch(() => null)
+        .then((b) => {
+          if (!b) mp4Inits.delete(url);
+          return b;
+        }),
+    );
   }
   return mp4Inits.get(url);
 }
@@ -53,17 +70,27 @@ export function renditionExt(job, dir) {
   const key = job.vodBase + dir;
   if (!dirExts.has(key)) {
     const initUrl = job.vodBase + dir + '/' + (job.initName || 'init-0.mp4');
-    dirExts.set(key, timedFetch(initUrl).then(async (r) => {
-      if (r.ok) {
-        const b = await readBody(r);
-        mp4Inits.set(initUrl, Promise.resolve(b));
-        return '.mp4';
-      }
-      try { r.body && r.body.cancel(); } catch (e) {}
-      if (isMiss(r.status)) return '.ts';
-      dirExts.delete(key);
-      return '.mp4';
-    }).catch(() => { dirExts.delete(key); return '.mp4'; }));
+    dirExts.set(
+      key,
+      timedFetch(initUrl)
+        .then(async (r) => {
+          if (r.ok) {
+            const b = await readBody(r);
+            mp4Inits.set(initUrl, Promise.resolve(b));
+            return '.mp4';
+          }
+          try {
+            r.body && r.body.cancel();
+          } catch (e) {}
+          if (isMiss(r.status)) return '.ts';
+          dirExts.delete(key);
+          return '.mp4';
+        })
+        .catch(() => {
+          dirExts.delete(key);
+          return '.mp4';
+        }),
+    );
   }
   return dirExts.get(key);
 }
@@ -74,7 +101,9 @@ export function urlFor(seg, source, ext) {
   if (slash < 0) return seg.urls[source];
   const sfx = source.slice(slash + 1);
   const useMp4 = ext ? ext === '.mp4' : !!seg.job.mp4;
-  return seg.job.vodBase + source.slice(0, slash) + '/' + seg.num + (useMp4 ? sfx.replace(/\.ts$/, '.mp4') : sfx) + seg.query;
+  return (
+    seg.job.vodBase + source.slice(0, slash) + '/' + seg.num + (useMp4 ? sfx.replace(/\.ts$/, '.mp4') : sfx) + seg.query
+  );
 }
 
 /** urlFor, finding the quality's file type first. */
@@ -158,8 +187,8 @@ async function findDonor(seg, dirs, tried) {
  */
 const AUDIO_FIRST = ['audio_only/-unmuted.ts', 'audio_only/.ts'];
 /** The audio_only files worth asking first (auto-save only). */
-const audioFirst = (job) => (job.auto && job.dir !== 'audio_only'
-  ? AUDIO_FIRST.filter((source) => smallerPromising(job, source)) : []);
+const audioFirst = (job) =>
+  job.auto && job.dir !== 'audio_only' ? AUDIO_FIRST.filter((source) => smallerPromising(job, source)) : [];
 /** The first of `sources` that has the part's file, or nothing. */
 async function askAudio(seg, sources, tried) {
   for (const source of sources) {
@@ -199,12 +228,18 @@ export async function resolveSegment(s, report) {
   const tried = [];
   s.unknown = false;
   if (s.job.saved.has(s.num) && !s.confirmed) setResult(s, 'saved');
-  else setResult(s, await askAudio(s, audioFirst(s.job), tried) || await findOwn(s, tried));
+  else setResult(s, (await askAudio(s, audioFirst(s.job), tried)) || (await findOwn(s, tried)));
   if (!s.confirmed && !s.source) {
     if (s.job.saved.has(s.num)) setResult(s, 'saved');
     else setResult(s, await findDonor(s, undefined, tried));
   }
-  const entry = { seg: s, verdict: checkVerdict(s), asked: describeTried(s.job, tried), ms: Date.now() - started, requestMs: tried.reduce((n, t) => n + t.ms, 0) };
+  const entry = {
+    seg: s,
+    verdict: checkVerdict(s),
+    asked: describeTried(s.job, tried),
+    ms: Date.now() - started,
+    requestMs: tried.reduce((n, t) => n + t.ms, 0),
+  };
   if (report) report.push(entry);
   else log('debug', `${jobName(s.job)}: ${describeChecks([entry])[0]}`);
 }
@@ -225,8 +260,10 @@ export function describeChecks(entries) {
     } else runs.push({ from: e, to: e, all: [e] });
   }
   return runs.map(({ from, to, all }) => {
-    const where = all.length === 1 ? partName(from.seg)
-      : `parts ${from.seg.num}–${to.seg.num} (${clock(from.seg.start)}–${clock(to.seg.start + to.seg.duration)}, ${all.length} parts)`;
+    const where =
+      all.length === 1
+        ? partName(from.seg)
+        : `parts ${from.seg.num}–${to.seg.num} (${clock(from.seg.start)}–${clock(to.seg.start + to.seg.duration)}, ${all.length} parts)`;
     return `${where}: ${from.verdict} · asked: ${from.asked} · ${describeTime(all)}`;
   });
 }
@@ -239,18 +276,23 @@ export function describeChecks(entries) {
 function describeTime(entries) {
   const ms = (n) => (n < 1000 ? `${n} ms` : `${(n / 1000).toFixed(1)} s`);
   const total = entries.map((e) => e.ms);
-  const lo = Math.min(...total), hi = Math.max(...total);
+  const lo = Math.min(...total),
+    hi = Math.max(...total);
   const waited = entries.reduce((n, e) => n + Math.max(0, e.ms - e.requestMs), 0);
   const all = entries.reduce((n, e) => n + e.ms, 0);
   const span = ms(lo) === ms(hi) ? ms(hi) : `${ms(lo)}–${ms(hi)}`;
-  return `took ${span}` + (all > 200 && waited / all > 0.5 ? ` (mostly waiting for a free request slot: ${MAX_PARALLEL} at a time)` : '');
+  return (
+    `took ${span}` +
+    (all > 200 && waited / all > 0.5 ? ` (mostly waiting for a free request slot: ${MAX_PARALLEL} at a time)` : '')
+  );
 }
 
 /** What resolveSegment concluded, in words. */
 export function checkVerdict(s) {
   const how = s.confirmed ? ' (already settled by playback)' : '';
   if (s.source === 'saved') return `will play the ${fileLabel(s.job, 'saved')}${how}`;
-  if (s.source && s.source.includes('/')) return `restored: sound from the ${fileLabel(s.job, s.source)}, spliced into the ${prettyQuality(s.job.dir)} video${how}`;
+  if (s.source && s.source.includes('/'))
+    return `restored: sound from the ${fileLabel(s.job, s.source)}, spliced into the ${prettyQuality(s.job.dir)} video${how}`;
   if (s.source) return `restored: plays the ${fileLabel(s.job, s.source)}${how}`;
   const reason = reasonOf(s);
   if (reason === 'network') return 'not settled: a file could not be checked (network or server error), will retry';
@@ -265,11 +307,17 @@ export function checkVerdict(s) {
  */
 export function describeTried(job, tried) {
   if (!tried.length) return 'nothing (answered by the saved copy or playback)';
-  return tried.map((t) => {
-    if (t.skipped) return `${fileLabel(job, t.source)}: not asked (refused ${DEAD_AFTER}+ times in this VOD, never found)`;
-    const what = t.found ? 'found' : t.found === false ? 'deleted' : 'no answer';
-    const why = t.remembered ? 'remembered' : t.tries && t.tries.length ? t.tries.join(', ') : 'asked by another check';
-    return `${fileLabel(job, t.source)}: ${what} (${why})`;
-  }).join(', ');
+  return tried
+    .map((t) => {
+      if (t.skipped)
+        return `${fileLabel(job, t.source)}: not asked (refused ${DEAD_AFTER}+ times in this VOD, never found)`;
+      const what = t.found ? 'found' : t.found === false ? 'deleted' : 'no answer';
+      const why = t.remembered
+        ? 'remembered'
+        : t.tries && t.tries.length
+          ? t.tries.join(', ')
+          : 'asked by another check';
+      return `${fileLabel(job, t.source)}: ${what} (${why})`;
+    })
+    .join(', ');
 }
-

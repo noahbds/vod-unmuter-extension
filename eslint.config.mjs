@@ -15,10 +15,17 @@ const buildDefines = {
 // (common/, media/). Each src/ folder lists the folders it must not import
 // (an import path that climbs into one of them).
 const notFrom = (folder, folders) => ({
-  'no-restricted-imports': ['error', { patterns: [{
-    regex: `^(\\.\\./)+(${folders.join('|')})/`,
-    message: `src/${folder}/ does not import from ${folders.join(', ')}/ (eslint.config.mjs: imports only go down).`,
-  }] }],
+  'no-restricted-imports': [
+    'error',
+    {
+      patterns: [
+        {
+          regex: `^(\\.\\./)+(${folders.join('|')})/`,
+          message: `src/${folder}/ does not import from ${folders.join(', ')}/ (eslint.config.mjs: imports only go down).`,
+        },
+      ],
+    },
+  ],
 });
 const importRules = [
   ['common', ['background', 'bridge', 'hook', 'store-worker', 'ui', 'pages', 'media', 'dev']],
@@ -63,10 +70,21 @@ export default [
     files: ['src/hook/**/*.js'],
     ignores: ['src/hook/hook-page.js', 'src/hook/page-only/**'],
     rules: {
-      'no-restricted-imports': ['error', { patterns: [
-        { regex: '^(\\.\\./)+(background|bridge|store-worker|ui|pages|dev)/', message: 'src/hook does not import from these folders (eslint.config.mjs).' },
-        { regex: '(^|/)page-only/', message: 'Only hook/hook-page.js imports hook/page-only/: the player worker must not get it.' },
-      ] }],
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              regex: '^(\\.\\./)+(background|bridge|store-worker|ui|pages|dev)/',
+              message: 'src/hook does not import from these folders (eslint.config.mjs).',
+            },
+            {
+              regex: '(^|/)page-only/',
+              message: 'Only hook/hook-page.js imports hook/page-only/: the player worker must not get it.',
+            },
+          ],
+        },
+      ],
     },
   },
 ];

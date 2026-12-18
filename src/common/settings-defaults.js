@@ -2,8 +2,20 @@
 
 /** The settings, as stored in the extension's storage.sync, and their defaults. */
 export const DEFAULTS = Object.freeze({
-  enabled: true, badge: true, recolor: true, saveAudio: true, saveMode: 'whole', keepDays: 60, saveQuality: 'high',
-  maxStorageMB: 5000, autoOpenTab: true, autoFollowed: false, debug: false, notify: false, skipMuted: false, autoChannels: [],
+  enabled: true,
+  badge: true,
+  recolor: true,
+  saveAudio: true,
+  saveMode: 'whole',
+  keepDays: 60,
+  saveQuality: 'high',
+  maxStorageMB: 5000,
+  autoOpenTab: true,
+  autoFollowed: false,
+  debug: false,
+  notify: false,
+  skipMuted: false,
+  autoChannels: [],
 });
 /**
  * The ones the popup shows as controls, and a backup file may restore (the

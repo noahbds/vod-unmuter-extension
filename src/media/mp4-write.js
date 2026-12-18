@@ -1,13 +1,16 @@
 // Library (the hook). Pure: no state, no browser APIs. Writes a fragmented MP4
 // file again with another quality's sound (see mp4-read.js).
 
-
 import { concat } from './adts-muxer.js';
 import { PTS_WRAP, wrappedGap } from './transport-stream.js';
 import { readMp4Fragment, readMp4Init, view } from './mp4-read.js';
 
 /** A 32-bit unsigned number as 4 bytes. */
-const u32 = (n) => { const b = new Uint8Array(4); view(b).setUint32(0, n >>> 0); return b; };
+const u32 = (n) => {
+  const b = new Uint8Array(4);
+  view(b).setUint32(0, n >>> 0);
+  return b;
+};
 /** A 64-bit unsigned number as 8 bytes. */
 const u64b = (n) => concat([u32(Math.floor(n / 2 ** 32)), u32(n % 2 ** 32)]);
 /** A box: its size, its type, then `parts`. */
@@ -32,14 +35,26 @@ const fullBox = (type, version, flags, parts) => mp4Box(type, [u32((version << 2
 function writeTraf(t) {
   const hasCto = t.samples.some((s) => s.cto);
   const signed = t.samples.some((s) => s.cto < 0);
-  const tfhd = fullBox('tfhd', 0, 0x20000 | (t.sdi !== null ? 0x2 : 0), [u32(t.trackId), ...(t.sdi !== null ? [u32(t.sdi)] : [])]);
+  const tfhd = fullBox('tfhd', 0, 0x20000 | (t.sdi !== null ? 0x2 : 0), [
+    u32(t.trackId),
+    ...(t.sdi !== null ? [u32(t.sdi)] : []),
+  ]);
   const tfdt = fullBox('tfdt', 1, 0, [u64b(t.time)]);
   const per = [];
   for (const s of t.samples) {
     per.push(u32(s.duration), u32(s.bytes.length), u32(s.flags));
-    if (hasCto) { const b = new Uint8Array(4); if (signed) view(b).setInt32(0, s.cto); else view(b).setUint32(0, s.cto); per.push(b); }
+    if (hasCto) {
+      const b = new Uint8Array(4);
+      if (signed) view(b).setInt32(0, s.cto);
+      else view(b).setUint32(0, s.cto);
+      per.push(b);
+    }
   }
-  const trun = fullBox('trun', signed ? 1 : 0, 0x1 | 0x100 | 0x200 | 0x400 | (hasCto ? 0x800 : 0), [u32(t.samples.length), u32(0), ...per]);
+  const trun = fullBox('trun', signed ? 1 : 0, 0x1 | 0x100 | 0x200 | 0x400 | (hasCto ? 0x800 : 0), [
+    u32(t.samples.length),
+    u32(0),
+    ...per,
+  ]);
   return { box: mp4Box('traf', [tfhd, tfdt, trun, ...t.others]), patchAt: 8 + tfhd.length + tfdt.length + 16 };
 }
 
@@ -57,7 +72,10 @@ function writePair(others, trafs) {
   trafs.forEach((t, i) => {
     dv.setInt32(boxStart + built[i].patchAt, dataAt);
     boxStart += built[i].box.length;
-    for (const s of t.samples) { data.push(s.bytes); dataAt += s.bytes.length; }
+    for (const s of t.samples) {
+      data.push(s.bytes);
+      dataAt += s.bytes.length;
+    }
   });
   return concat([moof, mp4Box('mdat', data)]);
 }
@@ -90,29 +108,47 @@ export function spliceMp4Audio(target, targetInitBytes, audio) {
   const end = last.time + last.samples.reduce((n, s) => n + s.duration, 0);
   const aLast = audio.samples[audio.samples.length - 1];
   const aEnd = aLast.time + aLast.duration;
-  if (wrappedGap(start, audio.start, Math.round((PTS_WRAP * ts) / 90000)) > 0.1 * ts || Math.abs((end - start) - (aEnd - audio.start)) > 0.1 * ts) return null;
+  if (
+    wrappedGap(start, audio.start, Math.round((PTS_WRAP * ts) / 90000)) > 0.1 * ts ||
+    Math.abs(end - start - (aEnd - audio.start)) > 0.1 * ts
+  )
+    return null;
   const shift = start - audio.start;
-  const donor = audio.samples.map((s) => Object.assign({}, s, { time: s.time + shift, flags: s.flags == null ? init.audio.defaults.flags : s.flags }));
+  const donor = audio.samples.map((s) =>
+    Object.assign({}, s, { time: s.time + shift, flags: s.flags == null ? init.audio.defaults.flags : s.flags }),
+  );
 
   const out = [];
   let prev = 0;
   let k = 0;
   let audioIndex = 0;
   for (const pair of frag.pairs) {
-    out.push(...frag.top.slice(prev, pair.index).filter((b) => b.type !== 'sidx').map((b) => target.subarray(b.start, b.end)));
+    out.push(
+      ...frag.top
+        .slice(prev, pair.index)
+        .filter((b) => b.type !== 'sidx')
+        .map((b) => target.subarray(b.start, b.end)),
+    );
     prev = pair.index + 2;
     const trafs = pair.trafs.map((t) => {
       if (t.trackId !== init.audioId) {
-        return Object.assign({}, t, { samples: t.samples.map((s) => Object.assign({}, s, { bytes: target.subarray(s.offset, s.offset + s.size) })) });
+        return Object.assign({}, t, {
+          samples: t.samples.map((s) => Object.assign({}, s, { bytes: target.subarray(s.offset, s.offset + s.size) })),
+        });
       }
       audioIndex++;
       const until = audioIndex < audioTrafs.length ? audioTrafs[audioIndex].time : Infinity;
       const mine = [];
-      while (k < donor.length && (donor[k].time < until)) mine.push(donor[k++]);
+      while (k < donor.length && donor[k].time < until) mine.push(donor[k++]);
       return Object.assign({}, t, { time: mine.length ? mine[0].time : t.time, samples: mine });
     });
     out.push(writePair(pair.others, trafs));
   }
-  out.push(...frag.top.slice(prev).filter((b) => b.type !== 'sidx').map((b) => target.subarray(b.start, b.end)));
+  out.push(
+    ...frag.top
+      .slice(prev)
+      .filter((b) => b.type !== 'sidx')
+      .map((b) => target.subarray(b.start, b.end)),
+  );
   return concat(out);
 }

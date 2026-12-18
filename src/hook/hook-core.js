@@ -33,4 +33,22 @@ import './player/playlists.js';
 import './player/worker-messages.js';
 import './player/segments.js';
 
-scope.__vodUnmuterDebug = { jobs, renditions, scanTs, extractAudio, spliceAudio, readMp4Init, extractMp4Audio, spliceMp4Audio, mp4AudioToAdts, adtsToMp4Audio, recordToFrames, listSaved, loadRecord, recordToAudio, muxAdts, splitAdts, packetsToAdts };
+scope.__vodUnmuterDebug = {
+  jobs,
+  renditions,
+  scanTs,
+  extractAudio,
+  spliceAudio,
+  readMp4Init,
+  extractMp4Audio,
+  spliceMp4Audio,
+  mp4AudioToAdts,
+  adtsToMp4Audio,
+  recordToFrames,
+  listSaved,
+  loadRecord,
+  recordToAudio,
+  muxAdts,
+  splitAdts,
+  packetsToAdts,
+};

@@ -36,16 +36,25 @@ async function exportSavedUnlocked(vodKeys, extra) {
   const blobs = [];
   let offset = 0;
   for (const v of vods) {
-    const keys = (await idb('audio', 'readonly', (audio, out) => {
-      const k = audio.getAllKeys(audioRange(v.vod));
-      k.onsuccess = () => { out.value = k.result; };
-    })) || [];
+    const keys =
+      (await idb('audio', 'readonly', (audio, out) => {
+        const k = audio.getAllKeys(audioRange(v.vod));
+        k.onsuccess = () => {
+          out.value = k.result;
+        };
+      })) || [];
     for (let i = 0; i < keys.length; i += BATCH) {
       const batch = keys.slice(i, i + BATCH);
-      const values = (await idb('audio', 'readonly', (audio, out) => {
-        out.value = [];
-        batch.forEach((key, n) => { const r = audio.get(key); r.onsuccess = () => { out.value[n] = r.result; }; });
-      })) || [];
+      const values =
+        (await idb('audio', 'readonly', (audio, out) => {
+          out.value = [];
+          batch.forEach((key, n) => {
+            const r = audio.get(key);
+            r.onsuccess = () => {
+              out.value[n] = r.result;
+            };
+          });
+        })) || [];
       const parts = [];
       batch.forEach((key, n) => {
         if (!values[n]) return;
@@ -67,7 +76,11 @@ async function exportSavedUnlocked(vodKeys, extra) {
   const len = new Uint8Array(4);
   new DataView(len.buffer).setUint32(0, head.byteLength, true);
   const blob = new Blob([BACKUP_MAGIC, len, head].concat(blobs), { type: 'application/octet-stream' });
-  log('info', `backup file made: ${vods.length} VOD(s), ${header.audio.length} parts, ${(offset / 1e6).toFixed(1)} MB of sound` + (vodKeys ? ` (chosen: ${vodKeys.length})` : ' (everything saved)'));
+  log(
+    'info',
+    `backup file made: ${vods.length} VOD(s), ${header.audio.length} parts, ${(offset / 1e6).toFixed(1)} MB of sound` +
+      (vodKeys ? ` (chosen: ${vodKeys.length})` : ' (everything saved)'),
+  );
   return { blob, vods: vods.length, segments: header.audio.length, bytes: offset };
 }
 
@@ -78,12 +91,15 @@ export async function readBackupHeader(file) {
     throw new Error('This is not a VOD Unmuter backup file.');
   }
   const start = new Uint8Array(await file.slice(0, magicLen + 4).arrayBuffer());
-  if (new TextDecoder().decode(start.subarray(0, magicLen)) !== BACKUP_MAGIC) throw new Error('This is not a VOD Unmuter backup file.');
+  if (new TextDecoder().decode(start.subarray(0, magicLen)) !== BACKUP_MAGIC)
+    throw new Error('This is not a VOD Unmuter backup file.');
   const headLen = new DataView(start.buffer).getUint32(magicLen, true);
   if (!headLen || headLen > MAX_HEADER_BYTES || magicLen + 4 + headLen > file.size) {
     throw new Error('This backup file is damaged or incomplete.');
   }
-  const head = JSON.parse(new TextDecoder().decode(await file.slice(magicLen + 4, magicLen + 4 + headLen).arrayBuffer()));
+  const head = JSON.parse(
+    new TextDecoder().decode(await file.slice(magicLen + 4, magicLen + 4 + headLen).arrayBuffer()),
+  );
   if (!head || head.format !== BACKUP_FORMAT || !Array.isArray(head.vods) || !Array.isArray(head.audio)) {
     throw new Error('This backup was made by a newer version of the extension, or is damaged.');
   }
@@ -98,7 +114,13 @@ function validateBackupRanges(audio, dataStart, fileSize) {
       if (!value || !Array.isArray(value.$bin)) continue;
       if (value.$bin.length !== 2) throw new Error('The backup file is damaged.');
       const [off, len] = value.$bin;
-      if (!Number.isSafeInteger(off) || !Number.isSafeInteger(len) || off < 0 || len < 0 || dataStart + off + len > fileSize) {
+      if (
+        !Number.isSafeInteger(off) ||
+        !Number.isSafeInteger(len) ||
+        off < 0 ||
+        len < 0 ||
+        dataStart + off + len > fileSize
+      ) {
         throw new Error('The backup file is incomplete.');
       }
     }
@@ -124,7 +146,10 @@ export async function importSaved(file, onProgress) {
     let batchBad = 0;
     for (const entry of head.audio.slice(i, i + BATCH)) {
       const m = entry && typeof entry.key === 'string' && entry.key.match(AUDIO_KEY_RE);
-      if (!m || !entry.rec || typeof entry.rec !== 'object') { batchBad++; continue; }
+      if (!m || !entry.rec || typeof entry.rec !== 'object') {
+        batchBad++;
+        continue;
+      }
       const rec = {};
       for (const [name, value] of Object.entries(entry.rec)) {
         if (value && Array.isArray(value.$bin)) {
@@ -133,21 +158,36 @@ export async function importSaved(file, onProgress) {
           if (rec[name].byteLength !== len) throw new Error('The backup file is incomplete.');
         } else rec[name] = value;
       }
-      if (!FORMATS.has(rec.fmt) || !(rec.data instanceof Uint8Array)) { batchBad++; continue; }
+      if (!FORMATS.has(rec.fmt) || !(rec.data instanceof Uint8Array)) {
+        batchBad++;
+        continue;
+      }
       batch.push({ key: entry.key, vod: m[1], rec });
     }
     const r = await addRecords(batch, vodMeta);
-    if (r.quotaExceeded) { hitQuota = true; break; }
+    if (r.quotaExceeded) {
+      hitQuota = true;
+      break;
+    }
     result.added += r.added;
     result.skipped += r.skipped + batchBad;
     result.bytes += r.bytes;
     for (const v of r.vods) result.vods.add(v);
     if (onProgress) onProgress(Math.min(i + BATCH, head.audio.length), head.audio.length);
   }
-  log('info', `backup file read${Number.isFinite(head.exported) ? ` (made ${new Date(head.exported).toISOString().slice(0, 16).replace('T', ' ')} UTC)` : ''}: ${result.added} part(s) added, ` +
-    `${(result.bytes / 1e6).toFixed(1)} MB, ${result.vods.size} VOD(s) · ${result.skipped} skipped (already saved here, damaged, or in 1.x's old format)` +
-    (hitQuota ? ' · stopped: storage is full' : ''));
-  const out = { vods: result.vods.size, added: result.added, skipped: result.skipped, bytes: result.bytes, vodKeys: [...result.vods] };
+  log(
+    'info',
+    `backup file read${Number.isFinite(head.exported) ? ` (made ${new Date(head.exported).toISOString().slice(0, 16).replace('T', ' ')} UTC)` : ''}: ${result.added} part(s) added, ` +
+      `${(result.bytes / 1e6).toFixed(1)} MB, ${result.vods.size} VOD(s) · ${result.skipped} skipped (already saved here, damaged, or in 1.x's old format)` +
+      (hitQuota ? ' · stopped: storage is full' : ''),
+  );
+  const out = {
+    vods: result.vods.size,
+    added: result.added,
+    skipped: result.skipped,
+    bytes: result.bytes,
+    vodKeys: [...result.vods],
+  };
   if (hitQuota) out.storageFull = true;
   return out;
 }

@@ -17,5 +17,6 @@ export const recBytes = (rec) => rec.data.byteLength;
  * A part's entry in the `parts` store (store-worker/database.js): what compression needs
  * to know to leave it alone without reading its sound.
  */
-export const partEntry = (rec) => Object.assign({ bytes: recBytes(rec), fmt: rec.fmt }, rec.kbps ? { kbps: rec.kbps } : {});
+export const partEntry = (rec) =>
+  Object.assign({ bytes: recBytes(rec), fmt: rec.fmt }, rec.kbps ? { kbps: rec.kbps } : {});
 export const vodInfo = parseVodKey;
