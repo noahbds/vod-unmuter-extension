@@ -22,7 +22,7 @@ jobs:
       # Builds dist/ and runs the build's own checks on src/hook.js and src/ui.js,
       # then Mozilla's add-on linter on the Firefox build, then ESLint.
       - run: npm run lint
-      # The unit tests (test/unit/): no browser, no network.
+      # The unit tests: no browser, no network.
       - run: npm test
       - uses: actions/upload-artifact@v7
         with:

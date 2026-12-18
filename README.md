@@ -86,7 +86,7 @@ tool, then:
 npm run start:firefox   # build, then open Firefox with the extension loaded
 npm run start:chrome    # same in Chrome
 npm run lint            # build, then Mozilla's add-on linter on dist/firefox, then ESLint
-npm test                # the unit tests (test/unit/): no browser, no network
+npm test                # the unit tests: no browser, no network
 ```
 
 The browser reloads the extension whenever `dist/` changes: after editing
