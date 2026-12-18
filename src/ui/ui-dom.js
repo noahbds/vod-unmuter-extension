@@ -1,4 +1,4 @@
-// UI module (page MAIN world): see src/ui/entry.js. Pure formatting and DOM helpers.
+// UI module (page MAIN world): see src/ui/ui.js. Pure formatting and DOM helpers.
 
 import { h, mb } from '../common/dom.js';
 

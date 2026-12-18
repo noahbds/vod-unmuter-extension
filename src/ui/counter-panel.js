@@ -1,8 +1,8 @@
-// UI module (page MAIN world): see src/ui/entry.js.
+// UI module (page MAIN world): see src/ui/ui.js.
 // Control-bar counter button, dropdown panel, click-to-seek and keyboard access.
 
-import { clock, h, mb, span, speakerIcon } from './dom.js';
-import { ui } from './state.js';
+import { clock, h, mb, span, speakerIcon } from './ui-dom.js';
+import { ui } from './ui-state.js';
 import { PAGE_DELETED, postToBridge } from '../common/messages.js';
 import { diagButton } from './diagnostics.js';
 import { checkingText, mainReason, QUALITY_LABEL, REASON_SHORT, REPO, unreachableMessage, verdictBox, viaText } from './explanations.js';

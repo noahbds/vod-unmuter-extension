@@ -6,13 +6,13 @@
 //
 // build.mjs wraps the bundle in a guard (`__vodUnmuterUI`), so it runs once
 // per page.
-import './dom.js';
-import './state.js';
-import { isBackupPage, renderBackupPage } from './backup-page.js';
-import { isWorkPage, renderWorkPage } from './work-page.js';
+import './ui-dom.js';
+import './ui-state.js';
+import { isBackupPage, renderBackupPage } from './full-pages/backup-page.js';
+import { isWorkPage, renderWorkPage } from './full-pages/work-page.js';
 import { buildDiag } from './diagnostics.js';
 import './explanations.js';
-import './panel.js';
+import './counter-panel.js';
 import './skip-muted.js';
 import { startUiLoop } from './seekbar.js';
 import { startWatchLog } from './watch-log.js';

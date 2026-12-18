@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import nodeModule from 'node:module';
 
 // The build inlines imported .png files as data: URLs (build.mjs, the
-// extension's logo on ui/work-page.js): Node does the same here.
+// extension's logo on ui/full-pages/work-page.js): Node does the same here.
 nodeModule.registerHooks({
   load(url, context, next) {
     if (!url.endsWith('.png')) return next(url, context);

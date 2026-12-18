@@ -30,7 +30,7 @@ export function startPageBridge() {
   }
 
   // The extension's own background tab shows what it's doing
-  // (ui/work-page.js).
+  // (ui/full-pages/work-page.js).
   const work = (detail) => { try { window.dispatchEvent(new CustomEvent(WORK_EVENT, { detail })); } catch (e) { /* ignore */ } };
 
   // The extension's requests (through bridge.js): the menu's saved-audio

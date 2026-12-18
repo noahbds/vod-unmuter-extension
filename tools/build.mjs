@@ -19,7 +19,7 @@
 //                 which must not contain anything from src/hook/page-only/ or src/ui/:
 //                 checked from esbuild's metafile), and the storage worker
 //                 (src/store-worker/store-worker.js), which the page starts.
-//   src/ui.js     from src/ui/entry.js.
+//   src/ui.js     from src/ui/ui.js.
 //   src/background.js, src/bridge.js   from src/background/.
 //   popup/popup.js, popup/welcome.js   (they import popup/channel-form.js).
 // Shared code lives in src/common/ (settings, Twitch API, DOM helpers).
@@ -191,7 +191,7 @@ async function bundle(entry, define = {}) {
     target: ['chrome120', 'firefox140'],
     charset: 'ascii',      // non-ASCII is escaped: no Unicode surprises in the bundles
     legalComments: 'none',
-    loader: { '.png': 'dataurl' }, // the extension's logo on its own Twitch tab (ui/work-page.js)
+    loader: { '.png': 'dataurl' }, // the extension's logo on its own Twitch tab (ui/full-pages/work-page.js)
     metafile: true,
     logLevel: 'silent',
     define: { __VU_BUILD__: JSON.stringify(buildId()), ...define },
@@ -214,7 +214,7 @@ export async function buildBundles() {
   if (dbInPage.length) throw new Error(`the page's hook must reach saved audio through hook/saved-audio/store-client.js, not import ${dbInPage.join(', ')}`);
   // The page's flag, and the core's own flag so a worker-less player isn't hooked twice.
   const hookCode = guard('__vodUnmuterLoaded', `  globalThis.__vodUnmuterHooked = true;\n${page.code}`);
-  const ui = await bundle('src/ui/entry.js');
+  const ui = await bundle('src/ui/ui.js');
   const uiCode = guard('__vodUnmuterUI', ui.code);
   const out = { [HOOK]: hookCode, [UI]: uiCode };
   const inputs = { worker: worker.inputs, page: page.inputs, ui: ui.inputs, store: store.inputs };

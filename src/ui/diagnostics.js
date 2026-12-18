@@ -1,8 +1,8 @@
-// UI module (page MAIN world): see src/ui/entry.js.
+// UI module (page MAIN world): see src/ui/ui.js.
 // Diagnostic report builder and self-check for bug reports.
 
-import { agoText, h } from './dom.js';
-import { settings, ui } from './state.js';
+import { agoText, h } from './ui-dom.js';
+import { settings, ui } from './ui-state.js';
 import { unreachableMessage } from './explanations.js';
 import { CHANNEL } from '../common/messages.js';
 

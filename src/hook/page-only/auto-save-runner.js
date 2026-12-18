@@ -188,7 +188,7 @@ async function autoSave(vodId, meta) {
     if (info.streamedAt) job.streamedAt = Number(info.streamedAt);
     out.vodKey = job.vodKey;
     out.mutedSeconds = job.segs.reduce((sum, s) => sum + s.duration, 0);
-    // Parts saved so far, for our own tab's page (ui/work-page.js).
+    // Parts saved so far, for our own tab's page (ui/full-pages/work-page.js).
     let compressing = false; // or how far it is: { done, total, … } (compressPending)
     const progress = () => {
       try {

@@ -143,7 +143,7 @@ function onExtensionMessage(msg, sender, sendResponse) {
           const vodId = ids[i];
           const title = (msg.titles && msg.titles[vodId]) || '';
           const meta = (msg.meta && msg.meta[vodId]) || { title };
-          // index / total: shown by our own tab's page (ui/work-page.js).
+          // index / total: shown by our own tab's page (ui/full-pages/work-page.js).
           const result = await askPage({ action: ACTION_AUTOSAVE, vodId, title, meta, index: i, total: ids.length }, 30 * 60 * 1000);
           try { await api.runtime.sendMessage({ vu: VU_AUTOSAVE_DONE, result: Object.assign({ vodId }, result) }); } catch (e) { /* background asleep */ }
         }

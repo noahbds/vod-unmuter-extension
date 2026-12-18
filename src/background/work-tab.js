@@ -2,7 +2,7 @@
 // Saved audio lives in twitch.tv's storage and Twitch only gives the original
 // files to www.twitch.tv pages, so the work happens in a www.twitch.tv tab:
 // an open one, or our own (twitch.tv/robots.txt, opened in the background and
-// shown as a VOD Unmuter page: ui/work-page.js). There is at most one of our
+// shown as a VOD Unmuter page: ui/full-pages/work-page.js). There is at most one of our
 // own; it closes once nothing needs it.
 import { api, log, session } from './background-state.js';
 import { hasTwitchAccess } from '../common/host-access.js';

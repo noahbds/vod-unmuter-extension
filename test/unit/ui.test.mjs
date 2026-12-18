@@ -5,17 +5,17 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { buildBundles } from '../../tools/build.mjs';
 import { uiSandboxCheck } from '../../tools/verify-bundles.mjs';
-import { agoText, cleanVodTitle, clock, currentVodId, plural, span } from '../../src/ui/dom.js';
-import { applyUiSettings, ui } from '../../src/ui/state.js';
+import { agoText, cleanVodTitle, clock, currentVodId, plural, span } from '../../src/ui/ui-dom.js';
+import { applyUiSettings, ui } from '../../src/ui/ui-state.js';
 import { browserName } from '../../src/ui/diagnostics.js';
 import { checkingText, explainSource, mainReason, reasonText, savedCopyText, unreachableMessage, verdictLines } from '../../src/ui/explanations.js';
 import { findMutedRangeToSkip, maybeSkipMuted } from '../../src/ui/skip-muted.js';
-import { dotColor, renderBadge } from '../../src/ui/panel.js';
+import { dotColor, renderBadge } from '../../src/ui/counter-panel.js';
 import { parseChannelLogin } from '../../popup/channel-form.js';
 
 test('the bundled src/ui.js is a plain script that boots in the page sandbox', async () => {
   const { 'src/ui.js': code, inputs } = await buildBundles();
-  for (const m of ['ui/dom.js', 'ui/state.js', 'ui/diagnostics.js', 'ui/explanations.js', 'ui/panel.js', 'ui/seekbar.js']) {
+  for (const m of ['ui/ui-dom.js', 'ui/ui-state.js', 'ui/diagnostics.js', 'ui/explanations.js', 'ui/counter-panel.js', 'ui/seekbar.js']) {
     assert.ok(inputs.ui.includes(`src/${m}`), m);
   }
   assert.doesNotThrow(() => new vm.Script(code));

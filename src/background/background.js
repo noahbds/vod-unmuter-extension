@@ -6,7 +6,7 @@
 // (Twitch deletes the originals, often within a day, but sometimes keeps
 // "-unmuted" backups longer: twitch-vods.js), ask a twitch.tv tab to
 // save its muted parts: an open one, or our own background one
-// (twitch.tv/robots.txt, shown as a VOD Unmuter page: ui/work-page.js), closed
+// (twitch.tv/robots.txt, shown as a VOD Unmuter page: ui/full-pages/work-page.js), closed
 // when done. And right after a stream ends: Twitch mutes a VOD minutes after
 // its end, so while a channel is live and for 3 hours after, Twitch's API is
 // asked every 2 minutes, and new muting starts a run at once (end-watch.js).

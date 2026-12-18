@@ -28,7 +28,7 @@
 //    scripts (MAIN world), marked with `source` (see postToPage/postToBridge):
 //    bridge → page   { settings } (every hook instance and the UI)
 //                    { request: { id, action, … } } (answered PAGE_STORAGE_REPLY)
-//                    { work: { type } } (the work tab's page, ui/work-page.js)
+//                    { work: { type } } (the work tab's page, ui/full-pages/work-page.js)
 //    page → bridge   { type: PAGE_GET_SETTINGS | PAGE_STORAGE_REPLY (id, reply)
 //                    | PAGE_ADD_AUTO_CHANNEL (login)
 //                    | PAGE_APPLY_BACKUP_SETTINGS (settings, autoChannels)

@@ -1,4 +1,4 @@
-// UI module (page MAIN world): see src/ui/entry.js.
+// UI module (page MAIN world): see src/ui/ui.js.
 //
 // The extension's own Twitch tab. Saved audio lives in twitch.tv's browser
 // storage, so auto-save (and the menu, when no Twitch tab is open) needs a
@@ -11,10 +11,10 @@
 // Progress comes from the hook in this page (hook/page-only/page-bridge.js and
 // hook/page-only/auto-save-runner.js) as "vod-unmuter-work" window events.
 
-import { h, isOwnPage, mb } from './dom.js';
+import { h, isOwnPage, mb } from '../ui-dom.js';
 // Inlined by the build (a data: URL): the page can't load the extension's files.
-import LOGO from '../../icons/icon-128.png';
-import { WORK_EVENT } from '../common/messages.js';
+import LOGO from '../../../icons/icon-128.png';
+import { WORK_EVENT } from '../../common/messages.js';
 
 export const isWorkPage = (loc) => isOwnPage('#vod-unmuter-work', loc);
 

@@ -1,6 +1,6 @@
 // Hook module, page only (never in the player worker): see src/hook/hook-page.js.
 //
-// What the page offers the backup page (ui/backup-page.js) and the popup's
+// What the page offers the backup page (ui/full-pages/backup-page.js) and the popup's
 // requests (page-bridge.js): saved audio, kept by the storage worker
 // (src/store-worker/). Backup files are made and read there too.
 import { scope } from '../base/global-scope.js';

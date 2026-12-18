@@ -1,11 +1,11 @@
-// src/ui/work-page.js: what the extension's own tab says about finished VODs.
+// src/ui/full-pages/work-page.js: what the extension's own tab says about finished VODs.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 
 // The build inlines the logo; Node only needs something to import.
 registerHooks({ load: (url, ctx, next) => (url.endsWith('.png') ? { format: 'module', source: 'export default ""', shortCircuit: true } : next(url, ctx)) });
-const { outcome, resultRows, savedTotals } = await import('../../src/ui/work-page.js');
+const { outcome, resultRows, savedTotals } = await import('../../src/ui/full-pages/work-page.js');
 
 test('a VOD\'s outcome: all saved, partly saved, nothing left, failed', () => {
   assert.deepEqual(outcome({ ok: true, muted: 10, restorable: 8, saved: 8, bytes: 2e6 }), { what: '8 parts saved · 2.0 MB', cls: 'ok', why: '2 already deleted by Twitch' });

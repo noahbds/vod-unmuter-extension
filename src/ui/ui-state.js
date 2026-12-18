@@ -1,4 +1,4 @@
-// UI module (page MAIN world): see src/ui/entry.js. Shared UI state and settings.
+// UI module (page MAIN world): see src/ui/ui.js. Shared UI state and settings.
 
 import { defaultSettings } from '../common/settings-defaults.js';
 
