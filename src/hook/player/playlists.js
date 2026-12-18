@@ -8,7 +8,7 @@ import { currentJob, forgetCurrent, jobs, switchVod } from '../recovery/recovery
 import { scheduleResult, sendState } from '../recovery/ui-updates.js';
 import { checkAll, checkMore } from '../recovery/check-order.js';
 import { bestToken, ssaiOn, viewerAuth } from './ssai-token.js';
-import { capSize } from '../base/cap-size.js';
+import { capSize } from '../base/per-vod-notes.js';
 import { jobName } from '../base/log-names.js';
 import { HAS_MUTED_RE, MUTED_RE } from '../../common/twitch-files.js';
 

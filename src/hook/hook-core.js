@@ -8,7 +8,7 @@
 // Each module is loaded after the ones it imports.
 import { scope } from './base/global-scope.js';
 import './base/log-names.js';
-import './base/cap-size.js';
+import './base/per-vod-notes.js';
 import { renditions } from './base/hook-state.js';
 import './base/hook-log.js';
 import { extractAudio, scanTs, spliceAudio } from '../media/transport-stream.js';
@@ -18,6 +18,9 @@ import { adtsToMp4Audio, extractMp4Audio, mp4AudioToAdts, readMp4Init, spliceMp4
 import './saved-audio/store-client.js';
 import './saved-audio/deleted-files.js';
 import { listSaved, loadRecord, recordToAudio, recordToFrames } from './saved-audio/saved-parts.js';
+import './recovery/request-limits.js';
+import './recovery/refused-kinds.js';
+import './recovery/quality-order.js';
 import './recovery/sound-sources.js';
 import { jobs } from './recovery/recovery-state.js';
 import './recovery/ui-updates.js';

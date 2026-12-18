@@ -7,7 +7,7 @@
 import { dirExts, INSTANCE, IS_PAGE, known, mp4Dirs, mp4Inits, playlists, post, renditions, segments, vodIdsByBase } from '../base/hook-state.js';
 import { maybeSaveAll } from './save-parts.js';
 import { sendState } from './ui-updates.js';
-import { capSize } from '../base/cap-size.js';
+import { capSize } from '../base/per-vod-notes.js';
 
 export const PLAYING_MS = 10 * 60 * 1000; // "playing" = downloaded a segment of it in the last 10 min
 

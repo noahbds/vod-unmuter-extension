@@ -12,7 +12,7 @@ import { KBPS } from '../../common/aac-config.js';
 import { aacSupported } from '../base/aac-support.js';
 import { markMissing } from '../saved-audio/deleted-files.js';
 import { deleteSavedSegments, saveRecord } from '../saved-audio/saved-parts.js';
-import { backupFirst, downloadPatient, expectedBytes, noteFileBytes, noteSmallerAnswer, noteSmallerSkip, renditionExt, saveBytes, saveDirs, saveLimited, saveOrder, SMALLER_TRIES, smallerFirst, urlFor } from './sound-sources.js';
+import { renditionExt, urlFor } from './sound-sources.js';
 import { isCurrent, jobOf, jobs } from './recovery-state.js';
 import { scheduleResult, sendResult } from './ui-updates.js';
 import { noteVodTotals, recheckSaved } from './check-order.js';
@@ -21,8 +21,9 @@ import { compressJob } from './compress-requests.js';
 import { fileLabel, jobName, partName, partStretches } from '../base/log-names.js';
 import { isBehind, notAhead, POSITION_WAIT_MS } from './player-position.js';
 import { isMiss, prettyQuality } from '../../common/twitch-files.js';
-import { SAVE_PARALLEL } from './request-limits.js';
+import { downloadPatient, expectedBytes, noteFileBytes, SAVE_PARALLEL, saveBytes, saveLimited } from './request-limits.js';
 import { clock } from '../../common/format.js';
+import { backupFirst, noteSmallerAnswer, noteSmallerSkip, saveDirs, saveOrder, SMALLER_TRIES, smallerFirst } from './quality-order.js';
 
 // A job's muted part number `num` (or undefined).
 const segOf = (job, num) => (job.byNum && job.byNum.get(num)) || job.segs.find((s) => s.num === num);

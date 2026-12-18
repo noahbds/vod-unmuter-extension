@@ -15,8 +15,8 @@ import { evictVodState } from '../recovery/recovery-state.js';
 import { maybeSaveAll } from '../recovery/save-parts.js';
 import { compressPending, markToCompress, storageTight } from '../recovery/compress-requests.js';
 import { readMaster, rewritePlaylist } from '../player/playlists.js';
-import { setGentle } from '../recovery/sound-sources.js';
 import { WORK_EVENT } from '../../common/messages.js';
+import { setGentle } from '../recovery/request-limits.js';
 
 // page-bridge.js answers the extension's auto-save and follows requests with these.
 if (IS_PAGE) scope.__vodUnmuterAuto = { save: (vodId, meta) => autoSave(vodId, meta), compress: (onProgress) => compressPending({ onProgress }), follows: () => readFollows() };

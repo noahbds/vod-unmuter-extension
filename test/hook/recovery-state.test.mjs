@@ -11,7 +11,7 @@ setupHookEnv({
   fetch: async (url) => { requests.push(url); return new Response('', { status: answers.get(url) || 404 }); },
 });
 const rs = { ...await import(src('hook/recovery/recovery-state.js')), ...await import(src('hook/recovery/ui-updates.js')) };
-const probe = await import(src('hook/recovery/sound-sources.js'));
+const probe = { ...(await import(src('hook/recovery/request-limits.js'))), ...(await import(src('hook/recovery/quality-order.js'))), ...(await import(src('hook/recovery/sound-sources.js'))) };
 const gone = await import(src('hook/saved-audio/deleted-files.js'));
 const { shortUrl, describeArg, logLines, log, logGroup } = await import(src('hook/base/hook-log.js'));
 const { jobName, partName, fileLabel, partStretches } = await import(src('hook/base/log-names.js'));

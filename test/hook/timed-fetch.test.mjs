@@ -8,7 +8,7 @@ let answer; // (url, init) => Response or promise
 const asked = [];
 setupHookEnv({ page: true, fetch: (url, init) => { asked.push(url); return answer(url, init); } });
 const { readBody, stall, timedFetch } = await import(src('hook/base/timed-fetch.js'));
-const probe = await import(src('hook/recovery/sound-sources.js'));
+const probe = { ...(await import(src('hook/recovery/request-limits.js'))), ...(await import(src('hook/recovery/quality-order.js'))), ...(await import(src('hook/recovery/sound-sources.js'))) };
 stall.ms = 60;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 // A body sent in chunks, `gap` ms apart; `stuckAt`: never continues from there.

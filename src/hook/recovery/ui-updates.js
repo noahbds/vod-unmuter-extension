@@ -5,9 +5,9 @@
 
 import { INSTANCE, post, settings } from '../base/hook-state.js';
 import { aacSupported } from '../base/aac-support.js';
-import { checkedDirs } from './sound-sources.js';
 import { isCurrent, PLAYING_MS } from './recovery-state.js';
 import { parseVodKey, prettyQuality } from '../../common/twitch-files.js';
+import { checkedDirs } from './quality-order.js';
 
 // Past this, the sound is often gone (it depends on the channel: README,
 // "How long Twitch keeps the original audio"): a hint for the early verdict.

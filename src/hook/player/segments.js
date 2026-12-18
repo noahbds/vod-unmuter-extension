@@ -8,7 +8,7 @@ import { adtsInfo, muxAdts, packetsToAdts, splitAdts } from '../../media/adts-mu
 import { adtsToMp4Audio, extractMp4Audio, spliceMp4Audio } from '../../media/fragmented-mp4.js';
 import { markMissing } from '../saved-audio/deleted-files.js';
 import { loadRecord, loadSaved, recordToFrames } from '../saved-audio/saved-parts.js';
-import { donorSources, donorUrlFor, loadInit, probe } from '../recovery/sound-sources.js';
+import { donorSources, donorUrlFor, loadInit } from '../recovery/sound-sources.js';
 import { jobOf, jobs, noteActivity } from '../recovery/recovery-state.js';
 import { scheduleResult } from '../recovery/ui-updates.js';
 import { retryUnknown } from '../recovery/check-order.js';
@@ -18,6 +18,7 @@ import { handleOther } from './playlists.js';
 import { fileLabel, jobName, partName } from '../base/log-names.js';
 import { notAhead } from '../recovery/player-position.js';
 import { isMiss, prettyQuality, SUFFIXES } from '../../common/twitch-files.js';
+import { probe } from '../recovery/request-limits.js';
 
 const requestFor = (url, input) =>
   (typeof input === 'string' || input instanceof URL || !input) ? url : new Request(url, input);
