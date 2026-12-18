@@ -20,7 +20,7 @@
 //                 checked from esbuild's metafile), and the storage worker
 //                 (src/store/worker-entry.js), which the page starts.
 //   src/ui.js     from src/ui/entry.js.
-//   src/background.js, src/bridge.js   from src/extension/.
+//   src/background.js, src/bridge.js   from src/background/.
 //   popup/popup.js, popup/welcome.js   (they import popup/channel-form.js).
 // Shared code lives in src/common/ (settings, Twitch API, DOM helpers).
 // Each bundle is wrapped in a guard so it runs once per page or worker. The
@@ -45,8 +45,8 @@ const HOOK = 'src/hook.js';
 const UI = 'src/ui.js';
 // Scripts bundled without a guard: dist path -> entry module.
 const SCRIPTS = {
-  'src/background.js': 'src/extension/background.js',
-  'src/bridge.js': 'src/extension/bridge.js',
+  'src/background.js': 'src/background/background.js',
+  'src/bridge.js': 'src/bridge/bridge.js',
   'popup/popup.js': 'popup/popup.js',
   'popup/welcome.js': 'popup/welcome.js',
 };

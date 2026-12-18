@@ -95,7 +95,7 @@ async function runCompress(job, kbps) {
 // Compressing has no deadline, saving does (Twitch deletes the originals):
 // auto-save only marks what it saved (`toCompress` in the VOD's record), and
 // the marked VODs are compressed once no VOD is left to save (page/auto-save.js
-// and extension/bridge.js). The mark is in the storage, so a run whose tab was
+// and bridge/bridge.js). The mark is in the storage, so a run whose tab was
 // closed leaves nothing behind: the next one compresses it.
 export async function markToCompress(job) {
   if (job.savedAdds && targetKbps()) await updateVodInfo(job.vodKey, { toCompress: `${Date.now()}-${Math.random()}` });

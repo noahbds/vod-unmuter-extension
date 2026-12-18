@@ -14,8 +14,8 @@
 // a run was started for (so the same muting starts only one).
 import { autoSaveOn, DEFAULTS } from '../common/settings.js';
 import { GQL_MAX_FIELDS, gql as twitchGql } from '../common/twitch.js';
-import { api, log, updateState } from './state.js';
-import { coveredSeconds, isLagging, mutedSecondsOf } from './twitch-vods.js';
+import { api, log, updateState } from './background-state.js';
+import { coveredSeconds, isLagging, mutedSecondsOf } from './channel-vods.js';
 
 export const WATCH_ALARM = 'vu-end-watch';
 export const WATCH_EVERY_MINUTES = 2;

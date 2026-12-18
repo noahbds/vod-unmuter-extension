@@ -4,7 +4,7 @@
 // a minute after the last request. (Just looking needs none: the popup shows
 // the extension's copy of the list first, see popup/saved-list.js.)
 import { noteDeleted } from './leave-alone.js';
-import { menuUsedOwnTab, pickTab, send } from './tabs.js';
+import { menuUsedOwnTab, pickTab, send } from './work-tab.js';
 import { ACTION_DELETE, ACTION_LIST, VU_STORAGE } from '../common/protocol.js';
 
 export async function askTwitchTab(request, open) {

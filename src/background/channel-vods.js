@@ -2,7 +2,7 @@
 // to save (Twitch's API).
 import { GQL_MAX_FIELDS, gql as twitchGql } from '../common/twitch.js';
 import { leaveAlone } from './leave-alone.js';
-import { hoursAgo, log } from './state.js';
+import { hoursAgo, log } from './background-state.js';
 
 // How far back. Twitch often deletes muted parts' originals within a day or
 // so, but on some channels keeps their "-unmuted" backups for weeks (README,

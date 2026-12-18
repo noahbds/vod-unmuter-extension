@@ -1,8 +1,8 @@
 // Background: what each auto-saved VOD gave, the toolbar badge, and the
 // optional notifications.
-import { api, EMPTY_STATE, log, session, updateState } from './state.js';
-import { currentAutoList } from './followed.js';
-import { isLagging, MUTE_LATE_HOURS, MUTE_SLACK_SECONDS, noteLasting } from './twitch-vods.js';
+import { api, EMPTY_STATE, log, session, updateState } from './background-state.js';
+import { currentAutoList } from './followed-channels.js';
+import { isLagging, MUTE_LATE_HOURS, MUTE_SLACK_SECONDS, noteLasting } from './channel-vods.js';
 
 // Nothing muted yet, in the MUTE_LATE_HOURS after the stream: the tab
 // checks again this often (only when Twitch's API doesn't say: twitch-vods.js).

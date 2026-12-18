@@ -3,7 +3,7 @@
 // The extension's own Twitch tab. Saved audio lives in twitch.tv's browser
 // storage, so auto-save (and the menu, when no Twitch tab is open) needs a
 // twitch.tv page: the background opens twitch.tv/robots.txt#vod-unmuter-work
-// in the background, and closes it when done (extension/tabs.js). Instead of
+// in the background, and closes it when done (background/work-tab.js). Instead of
 // Twitch's robots.txt text, this shows what the tab is doing, in plain words:
 // which VOD is being saved, how far along, what was saved, and that the tab
 // closes by itself.
@@ -145,7 +145,7 @@ export function renderWorkPage() {
   const main = h('main', null, h('div', { class: 'brand' }, logo, 'VOD Unmuter'), hero, now, results, why);
   document.body.append(main);
 
-  // Auto-save runs a couple of VODs at once (extension/bridge.js).
+  // Auto-save runs a couple of VODs at once (bridge/bridge.js).
   let total = 0, over = false, shownPct = 0;
   const active = new Map(); // vodId -> { vod, parts, els }: els are kept, so the bars move smoothly
   let finished = []; // { vod, result }

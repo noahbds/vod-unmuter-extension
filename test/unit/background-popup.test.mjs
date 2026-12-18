@@ -1,4 +1,4 @@
-// src/extension/background.js (bundled, run in a fake browser) and
+// src/background/background.js (bundled, run in a fake browser) and
 // popup/channel-form.js: batched GQL channel checks, multi-channel paste,
 // stale autoBusyUntil recovery, the extension's own Twitch tab, followed
 // channels, and missing twitch.tv access.

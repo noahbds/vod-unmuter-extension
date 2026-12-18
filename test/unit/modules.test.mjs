@@ -9,7 +9,7 @@ import { setupHookEnv, src } from './helpers/env.mjs';
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 setupHookEnv({ page: true });
 
-const modules = fs.readdirSync(path.join(ROOT, 'src'), { withFileTypes: true }).filter((d) => d.isDirectory() && d.name !== 'extension') // extension scripts need the browser's API
+const modules = fs.readdirSync(path.join(ROOT, 'src'), { withFileTypes: true }).filter((d) => d.isDirectory() && !['background', 'bridge'].includes(d.name)) // extension scripts need the browser's API
   .flatMap((d) => fs.readdirSync(path.join(ROOT, 'src', d.name)).filter((f) => f.endsWith('.js')).map((f) => `${d.name}/${f}`))
   .filter((m) => !m.endsWith('entry.js') && !/^dev\/background-/.test(m)); // bundle entries: only meaningful inside build.mjs's bundles
 

@@ -22,14 +22,14 @@
 // or just ended).
 // Every event listener is registered here, when the worker starts.
 import { autoSaveOn, DEFAULTS } from '../common/settings.js';
-import { api, log, session, updateState } from './state.js';
-import { findWork } from './twitch-vods.js';
-import { endWatchTick, WATCH_ALARM, WATCH_EVERY_MINUTES } from './end-watch.js';
-import { closeOwnTabAfter, closeOwnTabIfIdle, closeOwnTabLater, closeStrayWorkTabs, isTabStillBusy, noteCompressing, onCloseAlarm, pickTab, sendTo, tabClosed } from './tabs.js';
-import { recordResult, refreshBadge } from './results.js';
-import { askTwitchTab } from './menu-relay.js';
+import { api, log, session, updateState } from './background-state.js';
+import { findWork } from './channel-vods.js';
+import { endWatchTick, WATCH_ALARM, WATCH_EVERY_MINUTES } from './stream-end-watch.js';
+import { closeOwnTabAfter, closeOwnTabIfIdle, closeOwnTabLater, closeStrayWorkTabs, isTabStillBusy, noteCompressing, onCloseAlarm, pickTab, sendTo, tabClosed } from './work-tab.js';
+import { recordResult, refreshBadge } from './run-results.js';
+import { askTwitchTab } from './menu-requests.js';
 import { noteDeleted, notePlayed, noteWanted, watchedVods } from './leave-alone.js';
-import { autoList, currentAutoList, followedIsStale, followedNeedsTab, getFollowed, refreshFollowed } from './followed.js';
+import { autoList, currentAutoList, followedIsStale, followedNeedsTab, getFollowed, refreshFollowed } from './followed-channels.js';
 import { VU_AUTOSAVE, VU_AUTOSAVE_COMPRESSED, VU_AUTOSAVE_DONE, VU_AUTOSAVE_FINISHED, VU_AUTO_CHECK_NOW, VU_MENU, VU_VOD_NEWS } from '../common/protocol.js';
 
 const ALARM = 'vu-autosave';

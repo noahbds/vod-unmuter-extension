@@ -1,7 +1,7 @@
 // Hook module, page only (never in the player worker): see src/hook/page-entry.js.
 //
 // Auto-save: saves a VOD's muted parts without playing it, when the
-// background asks (extension/background.js). The channels you follow are read
+// background asks (background/background.js). The channels you follow are read
 // by follows.js.
 
 import { scope } from '../shared/scope.js';
@@ -228,7 +228,7 @@ async function autoSave(vodId, meta) {
     out.bytes = job.savedBytes;
     out.limitReached = job.limitReached;
     // What Twitch itself still had, of the parts it was asked about: how
-    // long a channel's sound lasts (extension/twitch-vods.js noteLasting).
+    // long a channel's sound lasts (background/channel-vods.js noteLasting).
     const asked = job.segs.filter((s) => s.source !== 'saved' && !s.unknown);
     out.asked = asked.length;
     out.onTwitch = asked.filter((s) => s.source).length;

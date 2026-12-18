@@ -4,7 +4,7 @@
 // an open one, or our own (twitch.tv/robots.txt, opened in the background and
 // shown as a VOD Unmuter page: ui/work-page.js). There is at most one of our
 // own; it closes once nothing needs it.
-import { api, log, session } from './state.js';
+import { api, log, session } from './background-state.js';
 import { hasTwitchAccess } from '../common/access.js';
 import { BUILD } from '../common/build.js';
 import { ACTION_BUILD, VU_AUTO_PING, VU_STORAGE } from '../common/protocol.js';

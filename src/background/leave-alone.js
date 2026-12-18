@@ -6,7 +6,7 @@
 //    storage.local "watchedVods": vodId -> { at, played: [[from, to], …] }.
 // (Saves removed by the storage limit or the "delete after" setting are not
 // in here: those VODs just stay done.)
-import { api, log, updateState } from './state.js';
+import { api, log, updateState } from './background-state.js';
 import { addPlayed, watchedWhole } from '../common/watched.js';
 
 const DELETED_DAYS = 61;  // Twitch's own limit for a VOD

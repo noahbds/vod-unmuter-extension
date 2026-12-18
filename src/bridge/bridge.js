@@ -68,7 +68,7 @@ function cacheSavedList(reply) {
   api.storage.local.set({ savedCache: { at: Date.now(), vods: reply.vods, quota: reply.quota || null } }).catch(() => {});
 }
 
-// What auto-save should leave alone (extension/leave-alone.js).
+// What auto-save should leave alone (background/leave-alone.js).
 const vodNews = (news) => { if (/^\d{1,20}$/.test(String(news.vodId))) api.runtime.sendMessage(Object.assign({ vu: VU_VOD_NEWS }, news)).catch(() => {}); };
 
 window.addEventListener('message', (ev) => {

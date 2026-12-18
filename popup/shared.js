@@ -12,7 +12,7 @@ export const BACKUP_URL = 'https://www.twitch.tv/robots.txt#vod-unmuter-backup';
 
 // Saved audio lives in twitch.tv's own storage: the background passes these
 // requests to a Twitch tab. `open`: with none open, open a small one in the
-// background for it (see extension/menu-relay.js); otherwise answer
+// background for it (see background/menu-requests.js); otherwise answer
 // { noTab }. `action`: list, delete, pin, compress, diag.
 export async function ask(action, extra, open = true) {
   try {
