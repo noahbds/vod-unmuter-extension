@@ -1,9 +1,10 @@
 // Content script, in the extension's isolated world on twitch.tv: the page's
 // line to the extension. It hands settings to the page, relays the menu's
 // saved-audio requests and auto-saves to it (saved audio lives in twitch.tv's
-// storage), keeps the menu's copy of the saved list, and restores settings
-// from a backup file.
+// storage), keeps the menu's copy of the saved list and twitch.tv's copy of
+// the settings, and restores settings from a backup file.
 import { autoSaveOn, cleanSettings, DEFAULTS } from '../common/settings-defaults.js';
+import { keepSettingsCopy } from '../common/settings-copy.js';
 import { consoleLine } from '../common/log-style.js';
 import { isTwitchLogin } from '../common/twitch-names.js';
 import {
@@ -38,6 +39,13 @@ const api = globalThis.browser || globalThis.chrome;
 
 /** Whether auto-save is on (then what is played is reported). */
 let autoSaves = false;
+/** The last update of twitch.tv's copy of the settings: the next one waits for it. */
+let copying = Promise.resolve();
+/** Updates it (common/settings-copy.js), where saved audio lives only. */
+function keepCopy(settings) {
+  if (location.hostname !== 'www.twitch.tv' || window !== window.top) return;
+  copying = copying.then(() => keepSettingsCopy(api, localStorage, settings)).catch(() => {});
+}
 /**
  * Sends the settings to the page (the defaults if storage can't be read),
  * with, for "Auto-save channels I follow", the list the background read last,
@@ -48,6 +56,7 @@ async function sendSettings() {
   let settings = DEFAULTS;
   try {
     settings = await api.storage.sync.get(DEFAULTS);
+    keepCopy(settings);
   } catch (e) {}
   autoSaves = autoSaveOn(settings);
   let followedLogins = [];

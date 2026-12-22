@@ -133,7 +133,9 @@ Written in full at the top of `src/hook/hook-page.js`. In short:
 Saved audio lives in **twitch.tv's** browser storage, not the extension's: an
 IndexedDB named `vod-unmuter` (`store-worker/database.js` lists its stores).
 So it stays when the extension is removed or reinstalled, and backups are
-for moving it or clearing site data.
+for moving it or clearing site data. The settings are deleted with the
+extension, so `bridge.js` keeps a copy in twitch.tv's localStorage
+(`common/settings-copy.js`), offered back after a reinstall.
 
 Only the storage worker opens that database. It is a worker the page starts
 on twitch.tv's origin (`hook/page-only/store-relay.js`). Hook instances ask

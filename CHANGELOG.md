@@ -6,6 +6,15 @@
   by where the code runs, one name per file, repeated code written once,
   comments above every function, and a code formatter and linter. Saved
   audio, settings and backup files are untouched.
+- **Settings survive a reinstall.** Removing the extension deleted its
+  settings, so auto-save was off afterwards without a word. A copy now stays
+  with the saved audio, and the menu offers to restore it.
+- **Auto-save asks again when Twitch doesn't answer.** One failed request,
+  e.g. just after the computer wakes, skipped 15 channels until the next
+  run. They are now asked for again after 3 seconds, then at the next
+  2-minute look.
+- **Older VODs are checked sooner:** 10 per run instead of 2, and a VOD about
+  to pass the 7-day limit is no longer left for last.
 
 ## 3.0.3 (2026-12-16)
 

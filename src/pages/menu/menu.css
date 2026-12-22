@@ -252,6 +252,13 @@ button.link {
 .access span {
   flex: 1;
 }
+.access.found {
+  flex-wrap: wrap;
+  background: color-mix(in srgb, var(--saved) 15%, transparent);
+}
+.access.found > span {
+  flex: 1 1 200px;
+}
 .note,
 .intro {
   margin: 8px 0 4px;

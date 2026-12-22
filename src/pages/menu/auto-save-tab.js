@@ -110,7 +110,9 @@ export async function renderChannels() {
   const box = $('channels');
   box.replaceChildren();
   if (!autoChannels.length && !autoFollowed) {
-    box.append(el('p', { class: 'muted' }, 'No channels yet.'));
+    box.append(
+      el('p', null, el('b', null, 'Auto-save is off.'), ' Add a channel, or turn on "Channels I follow" below.'),
+    );
   }
   for (const login of autoChannels) {
     const ch = autoState.channels[login] || {};

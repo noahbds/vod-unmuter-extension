@@ -267,7 +267,9 @@ a VOD you never opened in time.
 **Where it's saved:** in your browser's storage for `twitch.tv` (IndexedDB),
 on this computer only.
 
-- Removing or reinstalling the extension **doesn't** delete it.
+- Removing or reinstalling the extension **doesn't** delete it. A copy of your
+  settings and auto-save channels is kept there too: after a reinstall, open
+  a Twitch page, and the menu offers to restore them.
 - Clearing your browser data / cookies for twitch.tv **does**: keep a backup
   (see below) if you do that.
 - Private / incognito windows don't keep it.
@@ -325,7 +327,7 @@ playing them.
 
 - **Older VODs:** on some channels Twitch keeps its "-unmuted" backups for
   weeks. So VODs from 36 hours to 7 days old are checked once
-  too, at most 2 per run (the menu's "Check now" takes them all). One with
+  too, at most 10 per run (the menu's "Check now" takes them all). One with
   nothing left costs a sample of 24 parts.
 
 - **VODs it leaves alone:** one whose saved audio you deleted, and one you
