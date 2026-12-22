@@ -1,7 +1,7 @@
 // Storage worker (src/store/): the dev version's persistent log.
 
 import { scope } from '../../../common/global-scope.js';
-import { addDays, AGG, emptyStat, fold, foldAll, statKey } from '../../analysis/aggregate.js';
+import { addDays, AGG, emptyStat, fold, foldAll, statKey, vodDays } from '../../analysis/aggregate.js';
 import { withoutSleep } from '../../analysis/awake.js';
 import { matcher } from '../../analysis/signals.js';
 import { addSleep } from '../../analysis/sleep.js';
@@ -300,7 +300,7 @@ export async function devLogPrune(now = Date.now()) {
       const history = s.result.find((x) => x.vod === HISTORY) || { vod: HISTORY, days: {} };
       const sleeps = s.result.flatMap((x) => x.sleeps || []).reduce(addSleep, []);
       for (const x of withoutSleep(old, sleeps)) {
-        addDays(history.days, x.days);
+        addDays(history.days, vodDays(x));
         stats.delete(x.vod);
       }
       stats.put(history);

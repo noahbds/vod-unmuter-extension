@@ -20,6 +20,8 @@ import { bufferLooks, compressPace, contextLanes, lockHistory, queueLooks } from
 import { storyOf } from '../../src/dev/analysis/story.js';
 import { answersByHour, successGrid, wasteOf } from '../../src/dev/analysis/waste.js';
 import { foldAll } from '../../src/dev/analysis/aggregate.js';
+import { offTime, whyLost } from '../../src/dev/analysis/causes.js';
+import { daysOf } from '../../src/dev/analysis/perf.js';
 import { exportFiles } from '../../src/pages/dev/data/export.js';
 import { readExport } from '../../src/pages/dev/data/import.js';
 import { fromParts } from '../../src/pages/dev/data/parts.js';
@@ -385,4 +387,64 @@ test('export: the history, what ran and the last export come back', () => {
   assert.equal(d.liveState.at, T);
   assert.equal(d.bg.length, 0); // never read as traces
   assert.ok(files.some((f) => f.name.endsWith('tables/archive.csv') && /x/.test(f.data)));
+});
+
+test('why sound was lost: auto-save off while the computer was awake, not its sleep', () => {
+  const awake = [
+      [T, T + H, ''],
+      [T + 20 * H, T + 21 * H, ''],
+    ],
+    off = { saveAudio: true, autoFollowed: false, autoChannels: 0 },
+    on = { saveAudio: true, autoFollowed: true, autoChannels: 0 },
+    r = { goneFirst: 5, lost: 0, muted: 5, endedAt: T + 6e4, looks: [{ at: T + 20.5 * H, left: 0, of: 5 }] },
+    why = (settings) =>
+      whyLost(
+        r,
+        offTime({
+          stats: [],
+          awake,
+          now: T + 21 * H,
+          runs: [
+            { kind: 'alarm', at: T, settings },
+            { kind: 'alarm', at: T + 2 * 6e4, settings },
+            { kind: 'asked', at: T + 20.4 * H, settings: on },
+          ],
+        }),
+      ).cause;
+  assert.equal(why(off), 'off');
+  assert.equal(why({ ...on, saveAudio: false }), 'off');
+  assert.equal(why(on), 'asleep');
+  r.endedAt = T - H;
+  assert.notEqual(why(off), 'off', 'not when the stream ended before it was off');
+});
+
+test('version comparison: a stuck encoder and VODs with nothing left are not slower versions', () => {
+  const l = (stage, text, data, t, vod = 'v') => ({
+    t,
+    where: 'page',
+    level: 'trace',
+    stage,
+    text,
+    vod,
+    data,
+    ver: '3.1.0',
+  });
+  const days = (lines) => Object.values(daysOf({ stats: [...foldAll(lines).values()], history: {} }))[0];
+  const stuck = { trouble: 'restart', silentFor: 30000, num: 7 };
+  const x = days([
+    l('compress', 'encoder started again', stuck, T + 40000),
+    l('compress', 'encoder started again', stuck, T + 75000),
+    l('compress', 'compressed 9 of 10', { ms: 80000, changed: 9 }, T + 80000),
+  ]);
+  assert.equal(x.compressMs, 20000);
+  const request = (vod) =>
+    l('request', 'check', { kind: 'check', status: 403, ms: 5, url: 'https://x/a/b/1.ts' }, T, vod);
+  const y = days([
+    request('dead'),
+    request('dead'),
+    l('check', 'check done in 0.2 s: 0/231 restorable', { ms: 200, restored: 0, deleted: 231, unknown: 0 }, T, 'dead'),
+    request('alive'),
+    l('check', 'check done in 0.2 s: 3/4 restorable', { ms: 200, restored: 3, deleted: 1, unknown: 0 }, T, 'alive'),
+  ]);
+  assert.deepEqual([y.requests, y.requestsNothing], [3, 2]);
 });

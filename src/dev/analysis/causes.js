@@ -1,15 +1,16 @@
 // Dev version. Pure: why something went wrong, as far as the log can tell.
 // Why a VOD's sound is gone, which VODs no check ever reached, and which
 // problems have one cause.
-import { stretchesOf } from './coverage.js';
+import { coveredMs, stretchesOf } from './coverage.js';
 import { plural, span } from './findings/words.js';
-import { sleepsOf } from './findings/runs.js';
+import { isRun, sleepsOf } from './findings/runs.js';
 import { addSleep, asleepMs } from './sleep.js';
 
 const MIN = 6e4,
   H = 36e5,
   DAY = 864e5;
 export const CAUSES = {
+  off: 'Auto-save was off',
   asleep: 'Computer asleep',
   closed: 'Browser closed',
   noticed: 'Muting noticed late',
@@ -19,13 +20,34 @@ export const CAUSES = {
   unknown: 'Not known',
 };
 
+/** Awake this long with auto-save off, it could have saved something. */
+const OFF_MS = 5 * MIN;
 /**
- * How much of a time nothing could run: { asleep, closed } (ms); and
- * `unseen`, the part of it before the first record of the extension running
- * (or after the last): nothing says whether it ran then.
+ * When auto-save had nothing to do (saving off, or no channel), by the
+ * settings each run noted (they hold until the next one): [{ from, to }].
+ */
+export function offStretches(runs = [], now = Infinity) {
+  const list = runs.filter((r) => isRun(r) && r.settings).sort((a, b) => a.at - b.at);
+  const out = [];
+  let open = null;
+  for (const { at, settings: x } of list) {
+    if (x.saveAudio && (x.autoFollowed || x.autoChannels > 0)) {
+      if (open) open.to = at;
+      open = null;
+    } else if (!open) out.push((open = { from: at, to: now }));
+  }
+  return out;
+}
+
+/**
+ * How much of a time nothing could run: { asleep, closed } (ms); `unseen`,
+ * the part of it before the first record of the extension running (or after
+ * the last): nothing says whether it ran then; and `off`, how long the
+ * computer was awake with auto-save off, when it was off at `from` already.
  */
 export function offTime(d, stretches = stretchesOf(d)) {
   const sleeps = sleepsOf(d);
+  const offs = offStretches(d.runs, d.now || Date.now());
   const first = stretches.length ? stretches[0].from : Infinity,
     last = stretches.length ? stretches[stretches.length - 1].to : -Infinity;
   return (from, to) => {
@@ -40,6 +62,9 @@ export function offTime(d, stretches = stretchesOf(d)) {
       asleep: Math.min(to - from, Math.max(cut('asleep'), asleepMs(sleeps, from, to))),
       closed: cut('closed'),
       unseen,
+      off: offs
+        .filter((x) => x.from <= from && x.to > from)
+        .reduce((n, x) => n + coveredMs(stretches, from, Math.min(to, x.to)), 0),
     };
   };
 }
@@ -63,6 +88,11 @@ export function whyLost(r, off) {
     if (late <= 0) return { cause: 'fast', text: `${gone}, made while the stream was still live.` };
     const x = off(r.endedAt, first.at),
       after = `${gone}, ${span(late)} after the stream`;
+    if (x.off >= OFF_MS)
+      return {
+        cause: 'off',
+        text: `${after}: auto-save was off (saving off, or no channel) while the computer was awake for ${span(x.off)} of that.`,
+      };
     if (late > 20 * MIN && x.closed > late / 2)
       return { cause: 'closed', text: `${after}: the browser was closed for ${span(x.closed)} of that.` };
     if (late > 20 * MIN && x.asleep > late / 2)

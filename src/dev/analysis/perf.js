@@ -1,6 +1,6 @@
 // Dev version. Pure: where the time goes. A run's requests as they overlapped,
 // what a saved part's time went on, and totals per day and version.
-import { addDays, PART_STEPS } from './aggregate.js';
+import { addDays, PART_STEPS, vodDays } from './aggregate.js';
 import { awakeParts } from './awake.js';
 import { fileOf } from './signals.js';
 
@@ -127,7 +127,7 @@ export function partStepsOf(days) {
  * d.stats' daily totals with those of VODs whose summaries are gone (d.history).
  */
 export function daysOf(d) {
-  return d.stats.reduce((into, s) => addDays(into, s.days), addDays({}, d.history));
+  return d.stats.reduce((into, s) => addDays(into, vodDays(s)), addDays({}, d.history));
 }
 /** Days' totals grouped by the part `part` of their key (0: day, 1: version). */
 const group = (days, part) => {
@@ -177,7 +177,7 @@ export const byVersion = (days) => {
 const per = (a, b) => (b ? (a || 0) / b : null);
 export const RATES = {
   bytesPerPart: ['Downloaded per saved part', (x) => per(x.bytes, x.saved)],
-  requestsPerPart: ['Requests per saved part', (x) => per(x.requests, x.saved)],
+  requestsPerPart: ['Requests per saved part', (x) => per((x.requests || 0) - (x.requestsNothing || 0), x.saved)],
   msPerRequest: ['Time per request', (x) => per(x.requestMs, x.timed)],
   failedShare: ['Requests that failed', (x) => per(x.failed, x.requests)],
   compressPerPart: ['Compressing, per part', (x) => per(x.compressMs, x.compressed)],

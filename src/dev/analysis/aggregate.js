@@ -9,7 +9,7 @@ import { brokenRules, NEVER_TITLE } from './never.js';
 // Lines about no VOD are summed up under the key ''.
 
 /** Changed whenever what is kept changes: the summaries are then rebuilt. */
-export const AGG = 9;
+export const AGG = 10;
 const KEEP = {
   slow: 200,
   long: 400,
@@ -135,6 +135,18 @@ export const addDays = (into, days) => {
   }
   return into;
 };
+/**
+ * A VOD's totals per day. Its requests count as `requestsNothing` too when
+ * every check found all of it deleted: they say what Twitch had left, not how
+ * many requests a saved part takes.
+ */
+export function vodDays(s) {
+  if (!s.checks.length || s.checks.some((c) => c.restorable || c.unknown) || Object.keys(s.savedFrom).length)
+    return s.days;
+  return Object.fromEntries(
+    Object.entries(s.days).map(([k, x]) => [k, Object.assign({}, x, { requestsNothing: x.requests || 0 })]),
+  );
+}
 /** Adds `n` to o[k]. */
 const inc = (o, k, n = 1) => {
   o[k] = (o[k] || 0) + n;
@@ -334,6 +346,7 @@ export function fold(s, l) {
       why: d.why,
       again: d.again,
       ranMs: d.ranMs,
+      silentFor: d.silentFor,
       parts: d.parts,
       unanswered: d.unanswered,
       hidden: d.hidden,
@@ -468,7 +481,9 @@ export const PART_STEPS = {
  * Adds a line to its day's totals. A request's time leaves out the sleep (a
  * request open while the computer slept isn't a slow one). Saves from a video
  * quality are counted apart: a video file is many times bigger (failures.js
- * regressions).
+ * regressions). Compressing leaves out the silence of an encoder that stopped
+ * answering (30 s each time, counted apart as `restarts`): one such part
+ * isn't slower compression.
  */
 function foldDay(s, l, d) {
   const add = (f, n = 1) => {
@@ -505,7 +520,12 @@ function foldDay(s, l, d) {
     if (d.trouble === 'restart') add('restarts');
   } else if (l.stage === 'compress' && l.vod && d.ms !== undefined) {
     add('compressed', d.changed || 0);
-    if (d.changed) add('compressMs', d.ms);
+    if (d.changed) {
+      const stuck = s.restarts
+        .filter((r) => r.kind === 'restart' && r.t > l.t - d.ms && r.t <= l.t)
+        .reduce((n, r) => n + (r.silentFor || 0), 0);
+      add('compressMs', Math.max(0, d.ms - stuck));
+    }
     add('freed', d.freedBytes || 0);
   } else if (l.stage === 'auto-save' && d.result && d.vodId) {
     add('vods');
