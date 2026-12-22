@@ -1,6 +1,6 @@
 # Privacy policy: Twitch VOD Unmuter
 
-*Last updated: December 14, 2026*
+*Last updated: December 22, 2026*
 
 Twitch VOD Unmuter is a browser extension that restores the sound in muted
 parts of Twitch VODs. This policy explains what data it handles. In short:
@@ -21,6 +21,7 @@ analytics, ads or tracking.**
 | **Backup files** of saved audio | Only when you click *Download backup*, to keep a copy or move it to another browser | Saved by your browser to your downloads folder. The extension never uploads them; importing reads the file you pick, locally |
 | **Your Twitch login token** (the `auth-token` cookie Twitch sets when you log in) | Only for auto-save: to ask Twitch for access to a subscriber-only VOD, exactly as the Twitch player does, and, if you turn on *Channels I follow*, to read the list of channels you follow | Read inside the twitch.tv page and sent only to Twitch (`gql.twitch.tv`). Never stored or sent anywhere else |
 | **Your settings** and **auto-save channel list** | To remember your choices | Your browser's extension storage. If you use your browser's sync feature, your browser syncs them to your own account |
+| **Copy of your settings and auto-save channel list** | So they can be restored after a reinstall | Stored only in your browser, in twitch.tv's local storage, like saved audio (Twitch's pages could read it). Never uploaded. Kept if the extension is removed; deleted with twitch.tv's site data |
 | **Channels you follow** (only with *Channels I follow* on) | To auto-save them | Your browser's extension storage, on this device only. Re-read every 6 hours; deleted with the extension |
 | **List of saved VODs** (channel, title, date, parts and size: no audio) | So the extension's menu can show your saved audio without opening a Twitch tab | Your browser's extension storage, on this device only. Refreshed by Twitch pages when saved audio changes; deleted with the extension (the audio itself stays in twitch.tv's storage) |
 | **Auto-save status** (which recent VODs were checked, how much was saved, and whether Twitch still had each channel's sound) | To show the status in the extension's menu, and to save first the channels whose sound Twitch deletes fast | Your browser's extension storage, on this device only. A channel's entries are deleted when you remove it |

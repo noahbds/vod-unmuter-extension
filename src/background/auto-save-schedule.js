@@ -32,7 +32,16 @@ export function schedule() {
  */
 const OVERDUE_MS = (EVERY_MINUTES + 2) * 6e4;
 /**
- * Starts the overdue run (OVERDUE_MS). `isRunning()`: a run is going; `run()`
+ * Twitch didn't answer for some channels in the last run (channel-vods.js
+ * `listFails`): the next 2-minute look runs again, this many times in a row
+ * at most, then the 20-minute run does.
+ */
+const LIST_RETRIES = 5;
+/** The look that comes right after such a run isn't the next one. */
+const LIST_RETRY_AFTER_MS = 6e4;
+/**
+ * Starts the overdue run (OVERDUE_MS), or the one for the channels Twitch
+ * didn't answer for. `isRunning()`: a run is going; `run()`
  * starts one. The alarm's countdown starts again, so the held-back alarm
  * doesn't ring right after.
  */
@@ -42,10 +51,15 @@ export async function catchUp(isRunning, run) {
   if (!autoSaveOn(settings)) return;
   const { autoState } = await api.storage.local.get({ autoState: null });
   const last = autoState && autoState.lastRun;
-  if (!last || Date.now() - last < OVERDUE_MS || isRunning()) return;
+  if (!last || isRunning()) return;
+  const since = Date.now() - last;
+  const retry = autoState.listFails > 0 && autoState.listFails <= LIST_RETRIES && since >= LIST_RETRY_AFTER_MS;
+  if (since < OVERDUE_MS && !retry) return;
   log(
     'info',
-    `auto-save: the ${EVERY_MINUTES}-minute run is overdue (last one ${Math.round((Date.now() - last) / 6e4)} min ago, the browser's alarm held back by sleep): running it now`,
+    retry
+      ? 'auto-save: Twitch did not answer for some channels in the last run: running again now'
+      : `auto-save: the ${EVERY_MINUTES}-minute run is overdue (last one ${Math.round(since / 6e4)} min ago, the browser's alarm held back by sleep): running it now`,
   );
   api.alarms.create(ALARM, { periodInMinutes: EVERY_MINUTES, delayInMinutes: EVERY_MINUTES });
   await run();

@@ -835,8 +835,8 @@ test('right after a stream ends: nothing asked with saving off or no recent VOD'
 });
 
 // VODs up to a week old: Twitch sometimes keeps "-unmuted" backups past
-// the first day. Checked once, at most 2 per run.
-test('auto-save looks at VODs up to 7 days old, at most 2 older than 36 h per run', async () => {
+// the first day. Checked once, at most 10 per run.
+test('auto-save looks at VODs up to 7 days old, at most 10 older than 36 h per run', async () => {
   const ago = (h) => new Date(Date.now() - h * 36e5 - 3600e3).toISOString();
   const muted = { mutedSegmentConnection: { nodes: [{ duration: 60 }] } };
   const vod = (id, hoursAgo) => ({
@@ -858,17 +858,21 @@ test('auto-save looks at VODs up to 7 days old, at most 2 older than 36 h per ru
       },
     },
     fetch: fakeTwitch({
-      a: [vod('10', 2), vod('11', 50)],
-      b: [vod('20', 80), vod('21', 6 * 24)],
-      c: [vod('30', 8 * 24)],
+      a: [vod('10', 2), vod('11', 50), vod('12', 60), vod('13', 61), vod('14', 62)],
+      b: [vod('20', 80), vod('21', 6 * 24), vod('22', 81), vod('23', 82), vod('24', 83)],
+      c: [vod('30', 8 * 24), vod('31', 90), vod('32', 91)],
     }),
   });
   await bg.checkNow();
   const first = JSON.parse(JSON.stringify(sent.filter((m) => m.vu === 'autosave').pop().vodIds));
-  assert.deepEqual(first.sort(), ['10', '20', '21'], 'the recent one, and the 2 older ones closest to 7 days');
+  assert.deepEqual(
+    first.sort(),
+    ['10', '12', '13', '14', '20', '21', '22', '23', '24', '31', '32'],
+    'the recent one, and the 10 older ones closest to 7 days',
+  );
   const st = bg.stores.local.autoState;
   assert.ok(!st.vods['30'], 'over 7 days: not looked at');
-  assert.ok(st.vods['11'] && !st.vods['11'].runMutedSeconds, 'the third older one waits');
+  assert.ok(st.vods['11'] && !st.vods['11'].runMutedSeconds, 'the eleventh older one waits');
 });
 
 test('the menu\'s "Check now" button takes every older VOD at once, also when it has to wait for a run', async () => {
@@ -996,8 +1000,8 @@ test('auto-save: channels whose sound goes fast first; older VODs by what is lef
     },
     fetch: fakeTwitch({
       long: [vod('10', 1), vod('11', 100)],
-      dead: [vod('20', 4), vod('21', 160)],
-      fresh: [vod('30', 2), vod('31', 150)],
+      dead: [vod('20', 4), vod('21', 155), vod('22', 120)],
+      fresh: [vod('30', 2), vod('31', 140)],
       short: [vod('40', 6), vod('41', 50)],
     }),
   });
@@ -1005,8 +1009,8 @@ test('auto-save: channels whose sound goes fast first; older VODs by what is lef
   const order = JSON.parse(JSON.stringify(sent.filter((m) => m.vu === 'autosave').pop().vodIds));
   assert.deepEqual(
     order,
-    ['20', '40', '30', '10', '31', '11'],
-    'recent: fast ones, unknown, long; then the 2 older ones closest to 7 days, not the hopeless one',
+    ['20', '40', '30', '10', '21', '31', '11', '41', '22'],
+    'recent: fast ones, unknown, long; then the older ones closest to 7 days, the hopeless one last unless on its last day',
   );
   // What a run finds is remembered (a VOD answered by saved copies alone says nothing).
   const looks = () => JSON.parse(JSON.stringify(bg.stores.local.autoState.channels.fresh.lasting || []));
@@ -1028,7 +1032,7 @@ test('auto-save: channels whose sound goes fast first; older VODs by what is lef
   await new Promise((r) => setTimeout(r, 30));
   assert.deepEqual(looks(), [
     [2, 1],
-    [150, 0],
+    [140, 0],
   ]);
 });
 
@@ -1440,4 +1444,54 @@ test('new muting a run left out is asked for again, 5 times at most', async () =
   const u = await oneVod({ muted: 180, listed: false });
   for (let i = 0; i < 5; i++) await u.look();
   assert.equal(u.rec().watchAskedFor, 180, 'given up');
+});
+
+test("channels Twitch didn't answer for are asked again in the same run, then at the next 2-minute looks, 5 times at most", async () => {
+  // `failures`: how many requests fail first
+  const start = async (failures, autoState) => {
+    const sent = [];
+    const answer = fakeTwitch({ a: [recentVod('9400', 'Muted')] });
+    let left = failures,
+      asked = 0;
+    const bg = await runBackground({
+      sync: { saveAudio: true, autoChannels: ['a'], autoOpenTab: false, notify: false },
+      local: autoState ? { autoState } : {},
+      tabs: {
+        query: async () => [{ id: 7 }],
+        sendMessage: async (id, msg) => {
+          sent.push(msg);
+          return msg.vu === 'autosave' ? { accepted: true } : null;
+        },
+      },
+      fetch: async (...args) => {
+        asked++;
+        if (left-- > 0) throw new TypeError('NetworkError when attempting to fetch resource.');
+        return answer(...args);
+      },
+    });
+    return { bg, asked: () => asked, runs: () => sent.filter((m) => m.vu === 'autosave').length };
+  };
+
+  const once = await start(1);
+  assert.deepEqual(await once.bg.checkNow(), { ok: true, work: 1 }, 'the second try finds the VOD');
+  assert.equal(once.asked(), 2);
+  assert.equal(once.bg.stores.local.autoState.listFails, 0);
+  assert.equal(once.bg.stores.local.autoState.channels.a.error, null);
+
+  const twice = await start(2);
+  assert.deepEqual(await twice.bg.checkNow(), { ok: true, work: 0 });
+  assert.equal(twice.bg.stores.local.autoState.listFails, 1);
+  twice.bg.alarm('vu-end-watch');
+  await settle();
+  assert.equal(twice.runs(), 0, 'not in the look that comes right after');
+  twice.bg.stores.local.autoState.lastRun -= 2 * 6e4;
+  twice.bg.alarm('vu-end-watch');
+  await settle();
+  assert.equal(twice.runs(), 1, 'the next look runs again');
+
+  const state = { vods: {}, channels: {}, note: '', lastRun: Date.now() - 2 * 6e4, listFails: 6 };
+  const offline = await start(0, state);
+  offline.bg.alarm('vu-end-watch');
+  await settle();
+  assert.equal(offline.asked(), 0, 'after 5 times, the 20-minute run does it');
 });

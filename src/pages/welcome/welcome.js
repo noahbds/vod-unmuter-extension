@@ -3,6 +3,7 @@
 import { bindChannelForm } from '../page-parts/channel-input.js';
 import { canEncodeAac } from '../../common/aac-config.js';
 import { askTwitchAccess, hasTwitchAccess } from '../../common/host-access.js';
+import { offerOldSettings } from '../page-parts/old-settings.js';
 
 /** The extension API (browser in Firefox, chrome in Chrome). */
 const api = globalThis.browser || globalThis.chrome;
@@ -27,6 +28,15 @@ bindChannelForm({
   $('firefoxNote').hidden = await canEncodeAac();
 })();
 showChannels();
+// Settings of an earlier install, found on twitch.tv.
+offerOldSettings({
+  api,
+  box: $('oldSettings'),
+  text: $('oldSettingsText'),
+  restore: $('restoreSettings'),
+  dismiss: $('dismissSettings'),
+  onRestored: showChannels,
+});
 hasTwitchAccess(api).then((ok) => {
   $('accessBanner').hidden = ok;
 });
