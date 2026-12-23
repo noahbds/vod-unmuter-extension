@@ -26,7 +26,7 @@ FEATURES
 • Fast: an estimate within seconds, then every muted part is checked. VODs whose sound Twitch deleted long ago are recognized in seconds, and opening a VOD again is almost instant.
 • Save audio for later: keeps the sound of muted parts on your computer, compressed to about 0.75 MB per muted minute, with a storage limit and automatic deletion after the delay you choose. Save the whole VOD, or only the parts ahead of where you are (handy when you resume a stream you watched live).
 • Saved audio in the menu: grouped by channel, pin the VODs to keep forever, export one VOD to a file.
-• Auto-save channels: add your favorite channels, or turn on "Channels I follow", and their new VODs (and live streams) are saved without you opening them. Optional notifications when it's done.
+• Auto-save channels: add your favorite channels, or turn on "Channels I follow", and their new VODs (and live streams) are saved without you opening them. Leave out the channels you don't want. Optional notifications when it's done.
 • Backups: export your saved audio to a file and import it again, in the same browser or another one.
 
 GOOD TO KNOW
@@ -198,6 +198,29 @@ Why some code looks unusual:
 - Saved audio lives in twitch.tv's IndexedDB (so it survives removing the extension). The page script starts a small worker from a Blob (src/store-worker/store-worker.js, bundled into hook.js as a string) that owns that database and re-encodes saved audio to AAC with WebCodecs (in Firefox, which can't encode AAC, with the WebAssembly encoder above, which this worker starts as a worker of its own from aac-encoder.js), so neither the page nor Twitch's video player worker is slowed down by it. The page talks to it over a MessageChannel.
 - Optional compatibility with the TwitchNoSub extension (subscriber-only VODs): if TwitchNoSub's page script holds the address of its own player patch (its global patch_url, or, in its versions from 2026, twitch.tv's localStorage key tns_internal_patch_url), auto-save loads that file, and only that file (an extension URL ending in src/patch_amazonworker.js), with importScripts in a small worker. It is code from another installed extension, never from the web. When that address is not an extension URL (TwitchNoSub 0.9.3 for Chrome imports its patch from jsDelivr), nothing is loaded: auto-save only tells the user to update TwitchNoSub.
 - No remote code, no eval, no analytics. Data stays in the browser (see the privacy policy).
+```
+
+### Release notes for version 3.1.1
+
+```
+New settings:
+• Leave channels out of auto-save: with "Channels I follow" on, click ✕ next to a channel. "Left out" lists them, to take them again.
+• Small files only: auto-save downloads much less, but misses sound that only big video files still have. "Everything" stays the default.
+• Delete saved audio a day after you've watched the whole VOD (off by default). Pinned VODs are kept.
+• Storage limits of 10, 20 and 50 GB.
+
+Auto-save:
+• Saves sooner after a stream. It no longer waits for the VOD to show its muted parts, since Twitch may delete their sound meanwhile.
+• Watches channels longer when Twitch deletes their sound fast.
+• Checks all your channels at the same time, and more older VODs per run.
+• Tries again soon when Twitch doesn't answer.
+• Fixed: a save interrupted by the computer sleeping could be cut off.
+• The background tab shows more clearly what it's doing.
+
+Also:
+• Your settings can be restored after a reinstall.
+• Fewer requests to Twitch while playing a VOD.
+• Firefox: fixed a problem that kept some saved parts from being made smaller.
 ```
 
 ### Release notes for version 2.2.0

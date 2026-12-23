@@ -46,9 +46,9 @@ The extension only contacts Twitch:
 - `usher.ttvnw.net` and Twitch's video servers (CloudFront): VOD playlists and
   video segments.
 - `gql.twitch.tv`: Twitch's API, to list recent VODs of the channels you add
-  to auto-save and how much of each is muted (and, while one of them is live
-  and for 3 to 12 hours after, whether it is), to get access to a VOD, and (if you turn it on) to read the
-  channels you follow.
+  to auto-save and how much of each is muted, and where (also while one of
+  them is live and for 3 to 12 hours after), to get access to a VOD, and (if
+  you turn it on) to read the channels you follow.
 
 ## Deleting your data
 
