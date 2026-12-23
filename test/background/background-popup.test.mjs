@@ -152,6 +152,7 @@ async function runBackground({
   return {
     stores,
     alarms,
+    setSync: (patch) => browser.storage.sync.set(patch),
     checkNow: () => message({ vu: 'autoCheckNow' }),
     checkAll: () => message({ vu: 'autoCheckNow', all: true }), // the menu's button
     message,
@@ -1526,4 +1527,113 @@ test("channels Twitch didn't answer for are asked again in the same run, then at
   offline.bg.alarm('vu-end-watch');
   await settle();
   assert.equal(offline.asked(), 0, 'after 5 times, the 20-minute run does it');
+});
+
+const pause = () => new Promise((r) => setTimeout(r, 60));
+const autosaved = (sent) => sent.filter((m) => m.vu === 'autosave').map((m) => Array.from(m.vodIds).sort());
+
+test('a followed channel left out is not auto-saved, unless added by hand; taken again: checked at once', async () => {
+  const sent = [];
+  const bg = await runBackground({
+    sync: { saveAudio: true, autoFollowed: true, autoChannels: ['own'], leftOut: ['b', 'own'], autoOpenTab: false },
+    local: { followedChannels: { logins: ['a', 'b'], at: Date.now(), nextAt: Date.now() + 36e5 } },
+    fireChanged: true,
+    tabs: {
+      query: async () => [{ id: 7 }],
+      sendMessage: async (_id, msg) => {
+        sent.push(msg);
+        return msg.vu === 'autosave' ? { accepted: true } : null;
+      },
+    },
+    fetch: fakeTwitch({ a: [recentVod('1', 'x')], b: [recentVod('2', 'x')], own: [recentVod('3', 'x')] }),
+  });
+  await bg.checkNow();
+  assert.deepEqual(autosaved(sent), [['1', '3']]);
+  assert.ok(!bg.stores.local.autoState.channels.b);
+  bg.stores.session.autoBusyUntil = 0;
+  await bg.setSync({ leftOut: [] });
+  await pause();
+  assert.ok(autosaved(sent)[1].includes('2'), 'no longer left out: looked at now');
+});
+
+test('"Small files": a VOD is done without its big-file parts, and looked at again when everything is wanted', async () => {
+  const sent = [];
+  const bg = await runBackground({
+    sync: { saveAudio: true, autoChannels: ['a'], autoOpenTab: false, autoDownloads: 'small' },
+    fireChanged: true,
+    tabs: {
+      query: async () => [{ id: 7 }],
+      sendMessage: async (_id, msg) => {
+        sent.push(msg);
+        return msg.vu === 'autosave' ? { accepted: true } : null;
+      },
+    },
+    fetch: fakeTwitch({ a: [recentVod('1', 'x')] }),
+  });
+  await bg.checkNow();
+  bg.message({
+    vu: 'autosaveDone',
+    result: { vodId: '1', ok: true, muted: 30, restorable: 20, saved: 12, tooBig: 8, mutedSeconds: 300 },
+  });
+  await pause();
+  const rec = bg.stores.local.autoState.vods[1];
+  assert.deepEqual([rec.done, rec.saved, rec.restorable, rec.tooBig], [true, 12, 12, 8]);
+  bg.stores.session.autoBusyUntil = 0;
+  await bg.checkNow();
+  assert.equal(autosaved(sent).length, 1, 'done: not sent again');
+  bg.stores.session.autoBusyUntil = 0;
+  await bg.setSync({ autoDownloads: 'all' });
+  await pause();
+  assert.deepEqual(autosaved(sent), [['1'], ['1']]);
+});
+
+test('"Delete after I\'ve watched it": only whole, finished, unpinned VODs, a day after, not open in a tab', async () => {
+  const H = 36e5,
+    now = Date.now(),
+    started = now - 60 * H;
+  const saved = (id, extra) => Object.assign({ vod: 'k' + id, vodId: id, streamedAt: started, segments: 5 }, extra);
+  const seen = (hoursAgo, to = 3500, length = 3600) => ({ at: now - hoursAgo * H, played: [[0, to]], length });
+  const run = async (on, open = []) => {
+    const sent = [];
+    const bg = await runBackground({
+      sync: { saveAudio: true, deleteWatched: on },
+      local: {
+        savedCache: {
+          at: now,
+          vods: [
+            saved('1'),
+            saved('2', { pinned: true }),
+            saved('3'),
+            saved('4'),
+            saved('5', { streamedAt: now - 26 * H }),
+            saved('6'),
+            saved('7'),
+          ],
+        },
+        watchedVods: {
+          1: seen(30),
+          2: seen(30),
+          3: seen(2), // played 2 h ago
+          4: seen(30, 2000), // half of it
+          5: seen(25), // its stream was still going, maybe
+          7: seen(30, 3500, 0), // its length isn't known
+        },
+        autoState: { vods: {}, channels: {} },
+      },
+      tabs: {
+        query: async () => [{ id: 7, url: 'https://www.twitch.tv/' }, ...open.map((url, i) => ({ id: 20 + i, url }))],
+        sendMessage: async (_id, msg) => {
+          sent.push(msg);
+          return { vods: [] };
+        },
+      },
+      fetch: fakeTwitch({}),
+    });
+    bg.alarm('vu-autosave');
+    await pause();
+    return sent.filter((m) => m.action === 'delete').flatMap((m) => Array.from(m.vodKeys));
+  };
+  assert.deepEqual(await run(true), ['k1']);
+  assert.deepEqual(await run(false), [], 'off by default: nothing');
+  assert.deepEqual(await run(true, ['https://www.twitch.tv/videos/1?t=1h']), [], 'open in a tab: kept');
 });

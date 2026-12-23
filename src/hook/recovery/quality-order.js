@@ -2,7 +2,7 @@
 // check (donorDirs) and for saving (saveDirs, saveOrder: smaller files first
 // while they pay off on this VOD).
 
-import { known, renditions } from '../base/hook-state.js';
+import { known, renditions, settings } from '../base/hook-state.js';
 import { perVod } from '../base/per-vod-notes.js';
 import { FALLBACK_DIRS, SUFFIXES } from '../../common/twitch-files.js';
 import { expectedBytes } from './request-limits.js';
@@ -27,20 +27,29 @@ const NEVER_LEFT = /^160p/;
 const NOT_AFTER_SOURCE = /^480p/;
 /** The other qualities a part's sound can be borrowed from (see NOT_AFTER_SOURCE). */
 export const donorDirs = (job) =>
-  saveDirs(job).filter((d) => d !== job.dir && !(job.dir === 'chunked' && NOT_AFTER_SOURCE.test(d)));
+  soundDirs(job).filter((d) => d !== job.dir && !(job.dir === 'chunked' && NOT_AFTER_SOURCE.test(d)));
 /** The qualities a check asks, as the panel lists them. */
 export const checkedDirs = (job) => {
   const others = donorDirs(job);
   return allDirs(job).filter((d) => d === job.dir || others.includes(d));
 };
 
+/** A quality's height ("chunked", Source: above all others). */
+const height = (d) => (d === 'chunked' ? 1e4 : parseInt(d, 10) || 0);
 /**
- * Which quality to download for saving: the smallest file that still has
- * full-quality sound (see donorDirs). 160p only when it's the one being
- * watched (NEVER_LEFT).
+ * Auto-save's "Small files": big video files are never downloaded
+ * (720p ~4 MB a part and up; audio_only ~0.3, 480p ~2). Saving a VOD from its
+ * page still takes everything.
  */
-export function saveDirs(job) {
-  const height = (d) => (d === 'chunked' ? 1e4 : parseInt(d, 10) || 0);
+export const smallOnly = (job) => !!job.auto && !job.forceSave && settings.autoDownloads === 'small';
+/** Which qualities to download for saving, in order (soundDirs; smallOnly: the small ones). */
+export const saveDirs = (job) => soundDirs(job).filter((d) => !smallOnly(job) || height(d) <= 480);
+/**
+ * The qualities with a part's sound, the smallest file that has it in full
+ * quality first (see donorDirs). 160p only when it's the one being watched
+ * (NEVER_LEFT).
+ */
+function soundDirs(job) {
   const dirs = allDirs(job).filter((d) => d !== 'audio_only' && (d === job.dir || !NEVER_LEFT.test(d)));
   const good = dirs.filter((d) => height(d) >= 480).sort((a, b) => height(a) - height(b));
   const low = dirs.filter((d) => height(d) < 480).sort((a, b) => height(b) - height(a));

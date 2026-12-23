@@ -3,6 +3,7 @@ import { h as el } from '../../common/dom.js';
 import { $, api } from '../page-parts/background-request.js';
 import { bindChannelForm } from '../page-parts/channel-input.js';
 import { VU_AUTO_CHECK_NOW } from '../../common/messages.js';
+import { followedTaken } from '../../common/settings-defaults.js';
 import { timeAgo } from '../../common/format.js';
 
 /** A channel's line under its name: its latest VOD's state, or its error. */
@@ -11,6 +12,7 @@ function channelStatus(autoState, login, ch) {
     .filter(([, v]) => v.channel === login)
     .sort((a, b) => new Date(b[1].createdAt) - new Date(a[1].createdAt));
   const latest = vods[0] && vods[0][1];
+  const gone = latest ? latest.muted - latest.restorable - (latest.tooBig || 0) : 0;
   let status;
   if (ch.error) status = el('small', { class: 'status-bad' }, ch.error);
   else if (!ch.lastCheck) status = el('small', null, 'Not checked yet');
@@ -34,7 +36,8 @@ function channelStatus(autoState, login, ch) {
       { class: latest.saved >= latest.restorable ? 'status-ok' : '' },
       latest.muted
         ? `${latest.live ? 'Live' : 'Latest VOD'}: ${latest.saved}/${latest.restorable} saved` +
-            (latest.muted > latest.restorable ? ` (${latest.muted - latest.restorable} already deleted by Twitch)` : '')
+            (gone > 0 ? ` (${gone} already deleted by Twitch)` : '') +
+            (latest.tooBig ? ` (${latest.tooBig} only in big files)` : '')
         : `${latest.live ? 'Live' : 'Latest VOD'}: nothing muted`,
       ` · ${timeAgo(latest.lastRun)}`,
     );
@@ -42,15 +45,43 @@ function channelStatus(autoState, login, ch) {
   return status;
 }
 
+/** Leaves a followed channel out of auto-save, or takes it again. */
+async function leaveOut(login, out) {
+  const { leftOut } = await api.storage.sync.get({ leftOut: [] });
+  const rest = leftOut.filter((c) => c !== login);
+  await api.storage.sync.set({ leftOut: out ? rest.concat(login).sort() : rest });
+}
+
+/** The channels left out of "Channels I follow", each with a button to take it again. */
+function renderLeftOut(on, leftOut, autoChannels) {
+  const list = leftOut.filter((c) => !autoChannels.includes(c));
+  $('leftOutBox').hidden = !on || !list.length;
+  $('leftOutSummary').textContent = `Left out: ${list.length} channel${list.length === 1 ? '' : 's'}`;
+  $('leftOutList').replaceChildren(
+    ...list.map((login) =>
+      el(
+        'div',
+        { class: 'item' },
+        el('div', { class: 'grow' }, el('div', { class: 'title' }, login)),
+        el(
+          'button',
+          { type: 'button', 'aria-label': `Auto-save ${login} again`, onclick: () => leaveOut(login, false) },
+          'Auto-save again',
+        ),
+      ),
+    ),
+  );
+}
+
 /**
  * "Channels I follow": a summary, and the followed channels that had a VOD
- * lately (the others have nothing to show).
+ * lately (the others have nothing to show), each with a button to leave it out.
  */
-function renderFollowed(on, followed, autoChannels, autoState) {
+function renderFollowed(on, followed, autoChannels, autoState, leftOut) {
   const box = $('followedBox');
   box.hidden = !on;
   if (!on) return [];
-  const logins = ((followed && followed.logins) || []).filter((c) => !autoChannels.includes(c));
+  const logins = followedTaken({ leftOut }, followed && followed.logins).filter((c) => !autoChannels.includes(c));
   const recent = logins
     .map((login) => ({
       login,
@@ -89,6 +120,17 @@ function renderFollowed(on, followed, autoChannels, autoState) {
           el('div', { class: 'title' }, ch.name || login),
           channelStatus(autoState, login, ch),
         ),
+        el(
+          'button',
+          {
+            type: 'button',
+            class: 'icon',
+            title: "Don't auto-save this channel (what is saved stays)",
+            'aria-label': `Leave ${login} out`,
+            onclick: () => leaveOut(login, true),
+          },
+          '✕',
+        ),
       ),
     );
   }
@@ -101,12 +143,17 @@ function renderFollowed(on, followed, autoChannels, autoState) {
  * add.
  */
 export async function renderChannels() {
-  const { autoChannels, autoFollowed } = await api.storage.sync.get({ autoChannels: [], autoFollowed: false });
+  const { autoChannels, autoFollowed, leftOut } = await api.storage.sync.get({
+    autoChannels: [],
+    autoFollowed: false,
+    leftOut: [],
+  });
   const { autoState, followedChannels } = await api.storage.local.get({
     autoState: { vods: {}, channels: {} },
     followedChannels: null,
   });
-  const followedLogins = renderFollowed(autoFollowed, followedChannels, autoChannels, autoState);
+  const followedLogins = renderFollowed(autoFollowed, followedChannels, autoChannels, autoState, leftOut);
+  renderLeftOut(autoFollowed, leftOut, autoChannels);
   const box = $('channels');
   box.replaceChildren();
   if (!autoChannels.length && !autoFollowed) {
@@ -143,7 +190,7 @@ export async function renderChannels() {
   const counts = new Map();
   for (const v of saved) if (v.channel) counts.set(v.channel, (counts.get(v.channel) || 0) + 1);
   const suggestions = [...counts]
-    .filter(([c]) => !autoChannels.includes(c) && !followedLogins.includes(c))
+    .filter(([c]) => !autoChannels.includes(c) && !followedLogins.includes(c) && !(autoFollowed && leftOut.includes(c)))
     .sort((a, b) => b[1] - a[1])
     .slice(0, 4);
   const sug = $('suggest');
@@ -193,5 +240,6 @@ $('checkNow').addEventListener('click', async () => {
 });
 
 api.storage.onChanged.addListener((changes) => {
-  if (changes.autoState || changes.autoChannels || changes.autoFollowed || changes.followedChannels) renderChannels();
+  const shown = ['autoState', 'autoChannels', 'autoFollowed', 'followedChannels', 'leftOut'];
+  if (shown.some((k) => changes[k])) renderChannels();
 });

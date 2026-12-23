@@ -80,6 +80,7 @@ async function notify(rec, result, before) {
     message =
       `${result.saved} muted part${result.saved > 1 ? 's' : ''} saved` +
       (result.muted > result.restorable ? ` (${result.muted - result.restorable} already deleted by Twitch)` : '') +
+      (result.tooBig ? ` (${result.tooBig} only in big files)` : '') +
       '.';
   } else return;
   try {
@@ -104,6 +105,8 @@ async function notify(rec, result, before) {
  *   started: Twitch may have muted more since.)
  * - What is muted counts as shown in the playlist (a tab from before an
  *   update doesn't say: its muted parts count).
+ * - "Small files": the parts only a big file has (`tooBig`) don't count
+ *   as restorable, so the VOD can be done without them.
  * - Subscriber-only without a subscription: retrying every 15 minutes won't
  *   change that. Try again only every 3 hours (in case you subscribe).
  */
@@ -119,6 +122,7 @@ export function recordResult(result) {
             (result.muted > result.restorable
               ? ` · ${result.muted - result.restorable} of ${result.muted} already deleted by Twitch`
               : '') +
+            (result.tooBig ? ` · ${result.tooBig} only in big files: left on Twitch ("Small files")` : '') +
             (result.limitReached ? ' · stopped at the storage limit' : '')
           : 'nothing muted (yet)'
       }`,
@@ -140,7 +144,8 @@ export function recordResult(result) {
       running: false,
       lastRun: Date.now(),
       muted: result.muted || 0,
-      restorable: result.restorable || 0,
+      restorable: (result.restorable || 0) - (result.tooBig || 0),
+      tooBig: result.tooBig || 0,
       saved: result.saved || 0,
       bytes: result.bytes || 0,
       error: result.ok ? null : result.error || 'failed',

@@ -98,6 +98,9 @@
           <option value="1000">1 GB</option>
           <option value="2000">2 GB</option>
           <option value="5000">5 GB</option>
+          <option value="10000">10 GB</option>
+          <option value="20000">20 GB</option>
+          <option value="50000">50 GB</option>
           <option value="0">No limit</option>
         </select>
       </div>
@@ -111,6 +114,17 @@
           <option value="0">Always</option>
         </select>
       </div>
+      <label
+        class="row sub"
+        data-needs="saveAudio"
+        title="At least 90% of the VOD really played. Pinned VODs, and VODs open in a tab, are kept"
+      >
+        <span
+          ><strong>Delete after I've watched it</strong
+          ><small>A day after you last played a VOD you watched whole</small></span
+        >
+        <input type="checkbox" id="deleteWatched" />
+      </label>
       <p class="note" id="note" hidden>Reload the VOD for this to take effect.</p>
     </section>
 
@@ -140,6 +154,10 @@
         <summary id="followedSummary"></summary>
         <div id="followedList" class="list"></div>
       </details>
+      <details id="leftOutBox" class="followed" data-needs="saveAudio" hidden>
+        <summary id="leftOutSummary"></summary>
+        <div id="leftOutList" class="list"></div>
+      </details>
       <p id="autoNote" class="note" hidden></p>
       <div class="row-actions" data-needs="saveAudio">
         <small
@@ -158,6 +176,13 @@
         <span><strong>Channels I follow</strong><small>Also auto-save every channel you follow on Twitch</small></span>
         <input type="checkbox" id="autoFollowed" />
       </label>
+      <div class="row" data-needs="saveAudio">
+        <label for="autoDownloads"><strong>Downloads</strong><small id="autoDownloadsHelp"></small></label>
+        <select id="autoDownloads">
+          <option value="all">Everything</option>
+          <option value="small">Small files</option>
+        </select>
+      </div>
       <label
         class="row"
         data-needs="saveAudio"

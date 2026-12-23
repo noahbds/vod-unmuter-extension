@@ -152,6 +152,24 @@ test('saveDirs: audio_only, then 480p and up from the smallest, then the low qua
   );
 });
 
+test('"Small files": auto-save downloads audio_only, 480p and 360p, but the check still asks the big ones', () => {
+  state.renditions.set(VOD, ['chunked', '720p60', '480p30', '360p30', '160p30', 'audio_only']);
+  state.updateSettings({ autoDownloads: 'small' });
+  try {
+    const job = Object.assign(makeJob('chunked'), { auto: true });
+    assert.deepEqual(probe.saveDirs(job), ['audio_only', '480p30', '360p30']);
+    assert.ok(probe.donorDirs(job).includes('720p60'));
+    assert.ok(probe.saveDirs(makeJob('chunked')).includes('chunked'), 'not while watching');
+    assert.ok(
+      probe.saveDirs(Object.assign(makeJob('chunked'), { auto: true, forceSave: true })).includes('chunked'),
+      'nor when you ask to save it',
+    );
+  } finally {
+    state.updateSettings({ autoDownloads: 'all' });
+    state.renditions.delete(VOD);
+  }
+});
+
 test('saveOrder: smaller qualities worth a try, then the file the check found, then saveDirs (both suffixes each), never twice', () => {
   const job = makeJob('chunked');
   job.vodBase = VOD + 'saveorder/';

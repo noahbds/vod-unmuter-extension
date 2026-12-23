@@ -58,12 +58,14 @@ export async function noteWanted(vodId, watched = false) {
 
 /** The last write of what was played: one at a time, since two tabs can play. */
 let writes = Promise.resolve();
-/** You played `from`–`to` (seconds) of a VOD. */
-export function notePlayed(vodId, from, to) {
+/** You played `from`–`to` (seconds) of a VOD, `length` seconds long as the player says. */
+export function notePlayed(vodId, from, to, length) {
   if (!isVodId(vodId) || !Number.isFinite(from) || !Number.isFinite(to) || from < 0 || to <= from || to > LONGEST_VOD)
     return writes;
   return changePlayed((all) => {
+    const known = length > 0 && length <= LONGEST_VOD ? Number(length) : (all[vodId] || {}).length;
     all[vodId] = { at: Date.now(), played: addPlayed((all[vodId] || {}).played, from, to) };
+    if (known) all[vodId].length = known;
   });
 }
 /** Applies `change` to the stored "watchedVods", once the previous write is done. */
@@ -91,7 +93,7 @@ export const waitLeaveAloneIdle = () => writes.then(() => {});
  *   undoes it.
  * - watched: you watched it whole (common/watched-ranges.js). What was played
  *   is kept in storage.local "watchedVods": vodId -> { at, played: [[from,
- *   to], …] }.
+ *   to], …], length }.
  * (Saves removed by the storage limit or the "delete after" setting are not
  * in here: those VODs just stay done.)
  */

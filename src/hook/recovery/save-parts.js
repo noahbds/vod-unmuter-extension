@@ -39,8 +39,10 @@ import {
   saveOrder,
   SMALLER_TRIES,
   smallerFirst,
+  smallOnly,
   smallerOdds,
 } from './quality-order.js';
+import { noteDead, skipDead } from './refused-kinds.js';
 
 /** A job's muted part number `num` (or undefined). */
 const segOf = (job, num) => (job.byNum && job.byNum.get(num)) || job.segs.find((s) => s.num === num);
@@ -244,7 +246,8 @@ export async function saveFromBytes(seg, bytes, dir, isMp4, timing) {
  * check cancels as usual. The check never waits for saving. Returns true
  * if taken.
  * - Don't grab large video files (720p/1080p/chunked) during check while
- *   smaller qualities (audio_only, 480p) are still untried or proven available.
+ *   smaller qualities (audio_only, 480p) are still untried or proven available,
+ *   nor ever with auto-save's "Small files".
  */
 function takeFromCheck(url, response) {
   const path = url.split('?')[0];
@@ -259,6 +262,7 @@ function takeFromCheck(url, response) {
   const ahead = saveMode() === 'unplayed' && !job.forceSave;
   if (ahead && ((!job.auto && job.position === undefined) || seg.played || notAhead(job, seg))) return false;
   const sfx = m[3] ? '-unmuted.ts' : '.ts';
+  if (smallOnly(job) && !saveDirs(job).includes(m[1])) return false;
   const needProven = expectedBytes(job, m[1]) < 5e6;
   const smaller = smallerFirst(seg, m[1], undefined, (d) => urlFor(seg, d + '/' + sfx), needProven, sfx);
   if (backupFirst(seg, m[1], sfx, undefined, needProven) && known.get(urlFor(seg, 'audio_only/-unmuted.ts')) !== false)
@@ -429,6 +433,9 @@ export async function maybeSaveAll(job) {
    * Saves one part, unless the player moved past it meanwhile.
    * - Track every reserved smaller-quality trial so early returns or errors
    *   always release untried candidates instead of poisoning smallerOdds.
+   * - "Small files": kinds of file always refused in this VOD are asked
+   *   less often (refused-kinds.js). When Twitch refused every small file, the
+   *   part is only in a big one: left there (job.tooBig), not failed.
    */
   const saveOne = (seg) =>
     saveLimited(async () => {
@@ -439,6 +446,8 @@ export async function maybeSaveAll(job) {
         return;
       }
       const order = saveOrder(seg, dirs, true);
+      const small = smallOnly(job);
+      let sure = true;
       const reserved = new Set(order.filter(([, , smaller]) => smaller).map(([d, s]) => d + '/' + s));
       try {
         for (const [dir, sfx, smaller] of order) {
@@ -448,6 +457,10 @@ export async function maybeSaveAll(job) {
           if (known.get(url) === false) {
             if (smaller && reserved.delete(key)) noteSmallerSkip(job, key);
             trace('save', seg, `part ${seg.num}: ${key} known as deleted, skipped`, { url });
+            continue;
+          }
+          if (small && skipDead(job, key)) {
+            if (smaller && reserved.delete(key)) noteSmallerSkip(job, key);
             continue;
           }
           const tRoom = Date.now();
@@ -468,8 +481,10 @@ export async function maybeSaveAll(job) {
                 { url, status: r.status, odds: smallerOdds.get(job.vodBase) },
               );
             }
+            if (small && (r.ok || isMiss(r.status))) noteDead(job, key, r.ok);
             if (!r.ok) {
               if (isMiss(r.status)) markMissing(url, jobOf(url));
+              else sure = false;
               continue;
             }
             known.set(url, true);
@@ -479,6 +494,7 @@ export async function maybeSaveAll(job) {
             if (job.saved.has(seg.num)) from[prettyQuality(dir)] = (from[prettyQuality(dir)] || 0) + 1;
             return;
           } catch (e) {
+            sure = false;
             if (smaller && reserved.delete(key)) noteSmallerSkip(job, key);
             log(
               'debug',
@@ -492,7 +508,10 @@ export async function maybeSaveAll(job) {
       } finally {
         for (const key of reserved) noteSmallerSkip(job, key);
       }
-      if (!job.saved.has(seg.num)) {
+      if (!job.saved.has(seg.num) && small && sure && !job.limitReached) {
+        (job.tooBig || (job.tooBig = new Set())).add(seg.num);
+        trace('save', seg, `part ${seg.num}: only in a big file, left on Twitch ("Small files")`);
+      } else if (!job.saved.has(seg.num)) {
         failed.push(seg);
         trace('save', seg, `part ${seg.num}: no quality could be downloaded: not saved`, {
           tried: saveOrder(seg, dirs).map(([d, x]) => d + '/' + x),
@@ -523,6 +542,7 @@ export async function maybeSaveAll(job) {
             }${smallerMisses ? ` (${smallerMisses} asked and deleted)` : ''}`
           : '') +
         (passed ? ` · ${passed} skipped: you played past them meanwhile` : '') +
+        (job.tooBig ? ` · ${job.tooBig.size} left on Twitch, only in big files ("Small files")` : '') +
         (job.limitReached
           ? ` · stopped: ${job.storageFull ? 'no room left in the browser (see the warning)' : `the storage limit (${settings.maxStorageMB} MB) is reached`}`
           : '') +

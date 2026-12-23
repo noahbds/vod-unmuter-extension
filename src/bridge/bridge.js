@@ -3,7 +3,7 @@
 // saved-audio requests and auto-saves to it (saved audio lives in twitch.tv's
 // storage), keeps the menu's copy of the saved list and twitch.tv's copy of
 // the settings, and restores settings from a backup file.
-import { autoSaveOn, cleanSettings, DEFAULTS } from '../common/settings-defaults.js';
+import { autoSaveOn, cleanSettings, DEFAULTS, followedTaken } from '../common/settings-defaults.js';
 import { keepSettingsCopy } from '../common/settings-copy.js';
 import { consoleLine } from '../common/log-style.js';
 import { isTwitchLogin } from '../common/twitch-names.js';
@@ -41,8 +41,9 @@ import {
 /** The extension API (browser in Firefox, chrome in Chrome). */
 const api = globalThis.browser || globalThis.chrome;
 
+/** `noteWatching`: something needs to know what you watch (auto-save, "Delete after I've watched it"). */
 let isDev = false,
-  autoSaves = false;
+  noteWatching = false;
 /** The last update of twitch.tv's copy of the settings: the next one waits for it. */
 let copying = Promise.resolve();
 /** Updates it (common/settings-copy.js), where saved audio lives only. */
@@ -64,11 +65,14 @@ async function sendSettings() {
     settings = await api.storage.sync.get(DEFAULTS);
     keepCopy(settings);
   } catch (e) {}
-  autoSaves = autoSaveOn(settings);
+  noteWatching = autoSaveOn(settings) || !!settings.deleteWatched;
   let followedLogins = [];
   try {
     if (settings.autoFollowed)
-      followedLogins = ((await api.storage.local.get({ followedChannels: null })).followedChannels || {}).logins || [];
+      followedLogins = followedTaken(
+        settings,
+        ((await api.storage.local.get({ followedChannels: null })).followedChannels || {}).logins,
+      );
   } catch (e) {}
   let version = '';
   try {
@@ -170,7 +174,8 @@ const vodNews = (news) => {
 window.addEventListener('message', (ev) => {
   if (!fromPage(ev, window)) return;
   const d = ev.data;
-  if (d.type === PAGE_WATCHED && autoSaves) vodNews({ vodId: d.vodId, played: [Number(d.from), Number(d.to)] });
+  if (d.type === PAGE_WATCHED && noteWatching)
+    vodNews({ vodId: d.vodId, played: [Number(d.from), Number(d.to)], length: Number(d.length) || 0 });
   if (d.type === PAGE_DELETED) vodNews(d.undo ? { vodId: d.vodId, wanted: true } : { vodId: d.vodId, deleted: true });
   if (d.type === PAGE_GET_SETTINGS) sendSettings();
   if (d.type === PAGE_ADD_AUTO_CHANNEL && typeof d.login === 'string') addAutoChannel(d.login.toLowerCase());

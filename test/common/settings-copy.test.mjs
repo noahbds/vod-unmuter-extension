@@ -73,3 +73,20 @@ test('a copy a script of the page changed keeps only what the menu could have se
   );
   assert.deepEqual(cleanCopy('x'), { settings: {}, autoChannels: [] });
 });
+
+test('channels left out and the new choices survive a copy or a backup, checked', async () => {
+  const { cleanSettings, defaultSettings, followedTaken } = await import('../../src/common/settings-defaults.js');
+  assert.deepEqual(
+    cleanSettings({
+      leftOut: ['Zed', 'abc', 'abc', 'Bad Name!'],
+      autoDownloads: 'small',
+      maxStorageMB: 20000,
+      deleteWatched: true,
+    }),
+    { maxStorageMB: 20000, autoDownloads: 'small', deleteWatched: true, leftOut: ['abc', 'zed'] },
+  );
+  assert.deepEqual(cleanSettings({ autoDownloads: 'none', maxStorageMB: 30000, leftOut: 'abc' }), {});
+  assert.notEqual(defaultSettings().leftOut, defaultSettings().leftOut, 'never shared');
+  assert.deepEqual(followedTaken({ leftOut: ['b'] }, ['a', 'b', 'c']), ['a', 'c']);
+  assert.deepEqual(followedTaken({}, undefined), []);
+});

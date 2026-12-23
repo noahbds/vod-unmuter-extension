@@ -11,6 +11,7 @@ import { recordResult, refreshBadge } from './run-results.js';
 import { askTwitchTab } from './menu-requests.js';
 import { openMenu } from './open-menu.js';
 import { noteDeleted, notePlayed, noteWanted } from './leave-alone.js';
+import { deleteWatched } from './delete-watched.js';
 import { currentAutoList } from './followed-channels.js';
 
 // Dev version only: empty in the release build (build.mjs)
@@ -85,7 +86,10 @@ const devStarted = noteInstallType();
 // Dev version: the mute watch (mute-watch.js) records what end-watch.js sees.
 devStarted.then(startMuteWatch);
 api.alarms.onAlarm.addListener((alarm) => {
-  if (alarm.name === ALARM) check(false, 'alarm');
+  if (alarm.name === ALARM) {
+    check(false, 'alarm');
+    deleteWatched().catch((e) => log('warn', `deleting watched VODs' audio failed: ${(e && e.message) || e}`));
+  }
   if (alarm.name === WATCH_ALARM)
     devStarted
       .then(() => endWatchTick(() => check(false, 'end-watch')))
@@ -113,16 +117,33 @@ async function forgetRemovedChannels() {
   }).then(refreshBadge);
 }
 
+/**
+ * Auto-save downloads everything again: the VODs with parts left on Twitch
+ * because only a big file had them are looked at again.
+ */
+const takeBigFilesAgain = () =>
+  updateState((state) => {
+    for (const v of Object.values(state.vods))
+      if (v.tooBig)
+        Object.assign(v, { done: false, tooBig: 0, checkedMutedSeconds: null, runMutedSeconds: null, retryAfter: 0 });
+  });
+
 // The auto-save list changed: forget the channels removed from it. "Channels
-// I follow" turned on: read the list and save now.
+// I follow" turned on, a channel no longer left out, or big files wanted
+// again: look now.
 api.storage.onChanged.addListener(async (changes, area) => {
   if (changes.autoState) refreshBadge();
   if (
-    (area === 'sync' && (changes.autoChannels || changes.autoFollowed)) ||
+    (area === 'sync' && (changes.autoChannels || changes.autoFollowed || changes.leftOut)) ||
     (area === 'local' && changes.followedChannels)
   )
     await forgetRemovedChannels();
-  if (area === 'sync' && changes.autoFollowed && changes.autoFollowed.newValue) check(true);
+  if (area !== 'sync') return;
+  const all = changes.autoDownloads && changes.autoDownloads.newValue === 'all';
+  if (all) await takeBigFilesAgain();
+  const { leftOut } = changes;
+  const back = leftOut && (leftOut.oldValue || []).some((c) => !(leftOut.newValue || []).includes(c));
+  if (all || back || (changes.autoFollowed && changes.autoFollowed.newValue)) check(true);
 });
 api.runtime.onStartup.addListener(refreshBadge);
 // The browser may have restored our work tab from the last session: it was
@@ -166,7 +187,7 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.vu === VU_VOD_NEWS) {
     if (msg.deleted) noteDeleted([msg.vodId]);
     else if (msg.wanted) noteWanted(msg.vodId);
-    else if (msg.played) notePlayed(String(msg.vodId), msg.played[0], msg.played[1]);
+    else if (msg.played) notePlayed(String(msg.vodId), msg.played[0], msg.played[1], msg.length);
     return undefined;
   }
   if (msg.vu === VU_OPEN_MENU) {

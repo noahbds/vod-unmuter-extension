@@ -71,7 +71,7 @@ export const ACTION_DEV = 'dev';
 //                    | PAGE_ADD_AUTO_CHANNEL (login)
 //                    | PAGE_APPLY_BACKUP_SETTINGS (settings, autoChannels)
 //                    | PAGE_SAVED_LIST (vods, quota: the menu's copy)
-//                    | PAGE_WATCHED (vodId, from, to: seconds played)
+//                    | PAGE_WATCHED (vodId, from, to, length: seconds)
 //                    | PAGE_DELETED (vodId, undo?: its saved audio)
 //                    | PAGE_OPEN_MENU (tab: the menu's tab to show) }
 const FROM_BRIDGE = 'vod-unmuter-bridge';
