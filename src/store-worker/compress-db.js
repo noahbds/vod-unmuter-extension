@@ -77,7 +77,7 @@ const wontShrink = (p, kbps) => p.notBelow > 0 && kbps >= p.notBelow;
  * and so does a new HUNG_WAY.
  */
 const HUNG_TRIES = 2;
-/** Raised when what hung the encoder is fixed. 1: aac-encode.js SILENT (3.1.0). */
+/** Raised when what hung the encoder is fixed. 1: aac-encode.js SILENT (3.1.1). */
 const HUNG_WAY = 1;
 /** On how many passes a part hung, encoded as now at this bitrate. */
 const hungTries = (p, kbps) => (p.hungKbps === kbps && p.hungWay === HUNG_WAY ? p.hung || 0 : 0);
