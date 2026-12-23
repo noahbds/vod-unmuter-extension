@@ -1,11 +1,7 @@
 # Changelog
 
-## 3.1.0 (in progress: not released yet)
+## 3.1.1 (in progress: not released yet)
 
-- Code reorganisation, with no change to what the extension does: folders
-  by where the code runs, one name per file, repeated code written once,
-  comments above every function, and a code formatter and linter. Saved
-  audio, settings and backup files are untouched.
 - **Settings survive a reinstall.** Removing the extension deleted its
   settings, so auto-save was off afterwards without a word. A copy now stays
   with the saved audio, and the menu offers to restore it.
@@ -21,6 +17,13 @@
 - **Firefox: no more parts that can't be made smaller.** The AAC encoder
   looped for ever on some sounds that start after near-silence. Parts left
   lossless for it are tried again the next time their VOD is made smaller.
+
+## 3.1.0 (2026-12-18)
+
+- Code reorganisation, with no change to what the extension does: folders
+  by where the code runs, one name per file, repeated code written once,
+  comments above every function, and a code formatter and linter. Saved
+  audio, settings and backup files are untouched.
 
 ## 3.0.3 (2026-12-16)
 
