@@ -181,8 +181,17 @@ export async function encoderDelay(info, kbps) {
 /** Samples beyond ±CLAMP are clamped (decoded audio stays around ±1). */
 const CLAMP = 16;
 /**
- * Samples an encoder can't take (NaN, ±Infinity from a bad decode, or far
- * out of range) can make it loop for ever: made silent, or clamped. Returns
+ * Below this (-140 dB, far under what can be heard), a sample is silence. A
+ * decoder leaves such traces (around 1e-13) in silent stretches, and
+ * FFmpeg's encoder loops for ever on some sounds that start right after
+ * them. Measured on made-up sound: 30 of 670 clips hung, none of 4,643 with
+ * the traces made 0; another gain or bitrate didn't help.
+ */
+const SILENT = 1e-7;
+/**
+ * Samples an encoder can't take (NaN, ±Infinity from a bad decode, far out
+ * of range, or too small: SILENT) can make it loop for ever: made silent, or
+ * clamped. Returns
  * what was found: { samples, bad, clamped, peak }.
  */
 export function cleanPcm(chans) {
@@ -200,6 +209,10 @@ export function cleanPcm(chans) {
         continue;
       }
       const a = v < 0 ? -v : v;
+      if (a < SILENT) {
+        ch[i] = 0;
+        continue;
+      }
       if (a > peak) peak = a;
       if (a > CLAMP) {
         ch[i] = v < 0 ? -1 : 1;

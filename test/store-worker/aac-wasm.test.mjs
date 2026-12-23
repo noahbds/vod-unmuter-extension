@@ -135,3 +135,32 @@ test('canEncodeAac: WebCodecs, or WebAssembly with an AAC decoder', async () => 
   delete s.AudioEncoder;
   delete s.AudioDecoder;
 });
+
+test('near-silence (1e-13) before a sound, which hung the encoder, is encoded', { timeout: 20000 }, async () => {
+  useNodeWorker();
+  const n = 1024 * 24,
+    start = 1024 * 8;
+  // Several mixes: about 1 in 20 hung the encoder before.
+  let seed = 1;
+  const random = () => (seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) / 4294967296;
+  for (let k = 0; k < 120; k++) {
+    const chans = [new Float32Array(n), new Float32Array(n)],
+      from = start + Math.floor(random() * 4096),
+      tiny = 10 ** (-14 + random() * 2),
+      tones = Array.from({ length: 1 + Math.floor(random() * 8) }, () => [
+        30 * 2 ** (random() * 9),
+        random() * 0.3,
+        random() * 0.3,
+      ]);
+    for (let i = 0; i < n; i++)
+      for (let c = 0; c < 2; c++)
+        chans[c][i] =
+          i < from
+            ? tiny * (random() * 2 - 1)
+            : tones.reduce(
+                (v, x) => v + (x[1 + c] / tones.length) * Math.sin((2 * Math.PI * x[0] * (i - from)) / 48000),
+                0,
+              );
+    assert.ok(await reencode(null, chans, info, 96, 1024, 24), `mix ${k}`);
+  }
+});

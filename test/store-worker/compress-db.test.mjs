@@ -234,6 +234,17 @@ test('a part that stops the encoder on two passes is left lossless after that, n
       (await entries('vk')).map((p) => p.fmt),
       ['aac', 'adts', 'aac', 'aac'],
     );
+
+    // Marked by a version whose encoder hung on near-silence: tried again.
+    await idb('parts', 'readwrite', (parts) => {
+      const r = parts.get('vk|2');
+      r.onsuccess = () => {
+        delete r.result.hungWay;
+        parts.put(r.result, 'vk|2');
+      };
+    });
+    assert.equal((await compressVod('vk', 96, 1)).changed, 1);
+    assert.equal((await entries('vk'))[1].fmt, 'aac');
   }));
 
 test('a decoder that never answers is given up too', () =>

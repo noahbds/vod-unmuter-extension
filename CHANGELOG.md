@@ -18,6 +18,9 @@
 - **A save the computer slept through is no longer cut off.** After 45
   minutes, sleep included, the next run took it for dead and closed its tab
   in the middle of saving. The tab is now asked first.
+- **Firefox: no more parts that can't be made smaller.** The AAC encoder
+  looped for ever on some sounds that start after near-silence. Parts left
+  lossless for it are tried again the next time their VOD is made smaller.
 
 ## 3.0.3 (2026-12-16)
 
