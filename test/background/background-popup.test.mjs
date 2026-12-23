@@ -1146,6 +1146,38 @@ test('work tab: while a run is going in it, the close waits and is tried again; 
   assert.deepEqual(t.removed, [5]);
 });
 
+test('work tab: a run the computer slept through keeps its tab, and the next run waits for it', async () => {
+  const t = fakeTabs([{ id: 5, url: WORK, status: 'complete' }]);
+  let doing = { busy: true, compressing: false };
+  t.setReply((id, msg) => (msg.vu === 'autoPing' ? doing : { accepted: false, busy: true }));
+  const bg = await runBackground({
+    sync: { saveAudio: true, autoChannels: ['a'], autoOpenTab: true, notify: false },
+    session: { ownTab: 5, autoTab: 5, autoBusyUntil: Date.now() - 5 * 36e5 },
+    tabs: t.tabs,
+    fetch: fakeTwitch({ a: [recentVod('10', 'T')] }),
+  });
+  bg.alarm('vu-own-tab-close');
+  await settleTabs();
+  assert.deepEqual(t.removed, [], 'its close alarm rang');
+  const r = await bg.checkNow();
+  await settleTabs();
+  assert.equal(r.busy, true);
+  assert.deepEqual(t.removed, [], 'the next run');
+  assert.ok(!t.sent.some(([, m]) => m.vu === 'autosave'), 'nothing sent to a busy tab');
+  assert.ok(bg.stores.session.autoBusyUntil > Date.now(), 'given more time');
+
+  // Making its parts smaller, past its time too.
+  Object.assign(bg.stores.session, { autoTab: null, autoBusyUntil: 0, compressTab: 5, compressUntil: Date.now() - 1 });
+  doing = { busy: false, compressing: true };
+  bg.alarm('vu-own-tab-close');
+  await settleTabs();
+  assert.deepEqual(t.removed, []);
+  doing = { busy: false, compressing: false };
+  bg.alarm('vu-own-tab-close');
+  await settleTabs();
+  assert.deepEqual(t.removed, [5], 'closed once nothing goes on in it');
+});
+
 test("work tab: stays open while a run's parts are made smaller, takes a new run meanwhile, then closes", async () => {
   const t = fakeTabs([{ id: 5, url: WORK, status: 'complete' }]);
   const muted = { mutedSegmentConnection: { nodes: [{ duration: 60 }] } };

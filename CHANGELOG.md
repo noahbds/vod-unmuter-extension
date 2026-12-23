@@ -15,6 +15,9 @@
   2-minute look.
 - **Older VODs are checked sooner:** 10 per run instead of 2, and a VOD about
   to pass the 7-day limit is no longer left for last.
+- **A save the computer slept through is no longer cut off.** After 45
+  minutes, sleep included, the next run took it for dead and closed its tab
+  in the middle of saving. The tab is now asked first.
 
 ## 3.0.3 (2026-12-16)
 

@@ -319,7 +319,7 @@ function onExtensionMessage(msg, sender, sendResponse) {
   }
 
   if (msg.vu === VU_AUTO_PING) {
-    sendResponse({ busy: autoBusy });
+    sendResponse({ busy: autoBusy, compressing: compressing > 0 });
     return undefined;
   }
 
