@@ -175,6 +175,19 @@ export async function encoderDelay(info, kbps) {
 }
 
 /**
+ * Below this (-140 dB, far under what can be heard), a sample is silence. A
+ * decoder leaves such traces (around 1e-13) in silent stretches, and
+ * FFmpeg's encoder loops for ever on some sounds that start right after
+ * them. Measured on made-up sound: 30 of 670 clips hung, none of 4,643 with
+ * the traces made 0; another gain or bitrate didn't help.
+ */
+const SILENT = 1e-7;
+/** Makes the samples under SILENT 0, in place. */
+function silenceTraces(ch) {
+  for (let i = 0; i < ch.length; i++) if (ch[i] < SILENT && ch[i] > -SILENT) ch[i] = 0;
+}
+
+/**
  * prevTail: the decoded end of the previous segment (or null = silence).
  * nextHead: the decoded start of the next one, if saved (or null). AAC
  * frames overlap: the segment's last frame also carries the start of the
@@ -201,6 +214,7 @@ export async function reencode(prevTail, cur, info, kbps, delay, frameCount, nex
     if (prev && prev.length) x.set(prev.subarray(Math.max(0, prev.length - lead)), lead - Math.min(lead, prev.length));
     x.set(ch, lead);
     if (after) x.set(nextHead[c], lead + n);
+    silenceTraces(x);
     return x;
   });
   const frames = await encodePcm(input, info, kbps);

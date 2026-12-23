@@ -66,11 +66,16 @@ const wontShrink = (p, kbps) => p.notBelow > 0 && kbps >= p.notBelow;
  * separate passes: left lossless from then on. (Seen 2026-12-16: one part,
  * its sound clean, stuck the encoder on every pass, 4 passes in 15 min,
  * each costing about 70 s and two encoder restarts.) Noted in its entry as
- * `hung` (passes) and `hungKbps`; a new bitrate tries it again.
+ * `hung` (passes), `hungKbps` and `hungWay`; a new bitrate tries it again,
+ * and so does a new HUNG_WAY.
  */
 const HUNG_TRIES = 2;
+/** Raised when what hung the encoder is fixed. 1: aac-encode.js SILENT (3.1.0). */
+const HUNG_WAY = 1;
+/** On how many passes a part hung, encoded as now at this bitrate. */
+const hungTries = (p, kbps) => (p.hungKbps === kbps && p.hungWay === HUNG_WAY ? p.hung || 0 : 0);
 /** A part left lossless at this bitrate (HUNG_TRIES). */
-const isHung = (p, kbps) => p.hung >= HUNG_TRIES && p.hungKbps === kbps;
+const isHung = (p, kbps) => hungTries(p, kbps) >= HUNG_TRIES;
 
 /**
  * One VOD's saved parts, to AAC at `kbps` (0 = "Original", or no AAC
@@ -197,9 +202,8 @@ async function compressOne(vod, kbps, lanes, onProgress) {
         count.failed++;
         log('warn', `compressing part ${num} of VOD ${vod} to AAC ${kbps} kbps failed, it stays lossless`, e);
         if (e && e.stuck) {
-          const was = parts.get(num),
-            tries = (was.hungKbps === kbps ? was.hung || 0 : 0) + 1;
-          notes.set(num, Object.assign(entry, { hung: tries, hungKbps: kbps }));
+          const tries = hungTries(parts.get(num), kbps) + 1;
+          notes.set(num, Object.assign(entry, { hung: tries, hungKbps: kbps, hungWay: HUNG_WAY }));
           if (tries >= HUNG_TRIES)
             log(
               'info',
