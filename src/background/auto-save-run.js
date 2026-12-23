@@ -18,7 +18,10 @@ import { watchedVods } from './leave-alone.js';
 import { autoList, followedIsStale, followedNeedsTab, getFollowed, refreshFollowed } from './followed-channels.js';
 import { EVERY_MINUTES } from './auto-save-schedule.js';
 
-/** Safety: a run that never reported back is forgotten after this long. */
+/**
+ * Safety: past this, a run that hasn't reported back is forgotten, unless its
+ * tab says it is still going (the computer may have slept meanwhile).
+ */
 const BUSY_MINUTES = 45;
 
 /**
@@ -97,14 +100,17 @@ async function checkRun(force, kind) {
   }
 
   const { autoBusyUntil } = await session.get({ autoBusyUntil: 0 });
-  if (autoBusyUntil > Date.now()) {
+  if (autoBusyUntil) {
     if (await isTabStillBusy()) {
+      const late = autoBusyUntil <= Date.now();
+      const until = late ? Date.now() + BUSY_MINUTES * 6e4 : autoBusyUntil;
+      if (late) await session.set({ autoBusyUntil: until });
       const wantQueue = force || (kind === 'end-watch' ? 'end-watch' : false);
       if (wantQueue)
         await session.set({ autoQueued: stronger((await session.get({ autoQueued: false })).autoQueued, wantQueue) });
       log(
         'info',
-        `auto-save: skipped, the previous run is still going (given up at ${new Date(autoBusyUntil).toLocaleTimeString()} if it never reports back)${wantQueue ? '; queued a follow-up check right after it finishes' : ''}`,
+        `auto-save: skipped, the previous run is still going (given up at ${new Date(until).toLocaleTimeString()} if it never reports back)${wantQueue ? '; queued a follow-up check right after it finishes' : ''}`,
       );
       return { ok: false, busy: true, queued: !!wantQueue };
     }
@@ -251,7 +257,7 @@ export const isRunning = () => !!running;
  */
 export async function stillBusy() {
   const { autoBusyUntil } = await session.get({ autoBusyUntil: 0 });
-  if (autoBusyUntil > Date.now()) await session.set({ autoBusyUntil: Date.now() + BUSY_MINUTES * 6e4 });
+  if (autoBusyUntil) await session.set({ autoBusyUntil: Date.now() + BUSY_MINUTES * 6e4 });
 }
 
 /**
