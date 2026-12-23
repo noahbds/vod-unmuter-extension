@@ -7,7 +7,7 @@ import { log } from '../base/hook-log.js';
 import { fileLabel, jobName, partName } from '../base/log-names.js';
 import { reasonOf } from './ui-updates.js';
 import { answers, MAX_PARALLEL, probe } from './request-limits.js';
-import { DEAD_AFTER, noteDead, skipDead } from './refused-kinds.js';
+import { DEAD_AFTER, isDead, noteDead, skipDead } from './refused-kinds.js';
 import {
   donorDirs,
   noteSmallerAnswer,
@@ -170,6 +170,19 @@ async function askFile(seg, source, tried) {
   if (tried) tried.push({ source, url, found, remembered, tries: note ? note.tries : [], ms: note ? note.ms : 0 });
   return found;
 }
+
+/**
+ * For playing: the check settled this part (deleted, or found in another
+ * quality) without asking for this kind of file, which Twitch refused for the VOD's other parts (skipDead, and
+ * audio_only's original, see findDonor). Still true: not worth asking now
+ * either. A kind found since is asked for, and so is everything for a part
+ * the check didn't look at (skippedCheck) or couldn't settle.
+ */
+export const passedOver = (seg, source) =>
+  (seg.source === null || (!!seg.source && seg.source.includes('/') && seg.source !== source)) &&
+  !seg.unknown &&
+  !seg.skippedCheck &&
+  (isDead(seg.job, source) || (source === 'audio_only/.ts' && !smallerPromising(seg.job, source)));
 
 /** The suffix of the quality being watched that still has the original, or nothing. */
 export async function findOwn(seg, tried) {

@@ -155,10 +155,7 @@ const dupes = (list) => {
 const report = [];
 
 for (const v of vods) {
-  // Known since 3.0.0 or earlier: on "half" and "none", playing asks Twitch
-  // again about parts the check settled as deleted (cause not found yet).
-  const todo = v.name === 'all' ? false : 'playing asks again about parts the check settled (since 3.0.0 or earlier)';
-  test(`VOD "${v.name}": checked, saved and played with no wasted request`, { todo }, async () => {
+  test(`VOD "${v.name}": checked, saved and played with no wasted request`, async () => {
     const restorable = MUTED.filter((n) => v.alive.get(n).size);
     phase = 'check';
     await self.fetch(v.master);
@@ -289,6 +286,12 @@ for (const v of vods) {
       [],
       'playing asked Twitch again about settled parts',
     );
+    // The parts an old VOD's check skipped are still asked about, each of them.
+    for (const s of job.segs.filter((x) => !settled.has(x.num)))
+      assert.ok(
+        play.some((r) => r.url.endsWith(`/${s.num}.ts`)),
+        `part ${s.num}, not checked, asked about when played`,
+      );
     for (const n of MUTED) {
       const want = v.alive.get(n).has('chunked') ? n + '.ts' : n + '-muted.ts';
       assert.ok(
@@ -563,7 +566,9 @@ test('report', () => {
   // Playing a part the check settled as deleted: the log says the other
   // qualities were known, not asked (the first worker played them).
   assert.ok(
-    firstConsole.some((l) => /other qualities already known, not asked: audio_only deleted/.test(l.text)),
+    firstConsole.some((l) =>
+      /refused for the VOD's other parts, not asked: audio_only.*already known, not asked: 720p60 deleted/.test(l.text),
+    ),
     'playback log says what was known',
   );
   assert.ok(

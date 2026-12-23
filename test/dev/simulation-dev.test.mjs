@@ -163,10 +163,7 @@ const dupes = (list) => {
 const report = [];
 
 for (const v of vods) {
-  // Known since 3.0.0 or earlier: on "half" and "none", playing asks Twitch
-  // again about parts the check settled as deleted (cause not found yet).
-  const todo = v.name === 'all' ? false : 'playing asks again about parts the check settled (since 3.0.0 or earlier)';
-  test(`VOD "${v.name}": checked, saved and played with no wasted request`, { todo }, async () => {
+  test(`VOD "${v.name}": checked, saved and played with no wasted request`, async () => {
     const restorable = MUTED.filter((n) => v.alive.get(n).size);
     phase = 'check';
     await self.fetch(v.master);
@@ -652,7 +649,9 @@ test('report', () => {
   // Playing a part the check settled as deleted: the log says the other
   // qualities were known, not asked (the first worker played them).
   assert.ok(
-    firstConsole.some((l) => /other qualities already known, not asked: audio_only deleted/.test(l.text)),
+    firstConsole.some((l) =>
+      /refused for the VOD's other parts, not asked: audio_only.*already known, not asked: 720p60 deleted/.test(l.text),
+    ),
     'playback log says what was known',
   );
   assert.ok(
