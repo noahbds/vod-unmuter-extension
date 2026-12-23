@@ -11,6 +11,9 @@
 - **New: delete saved audio once watched** (off by default): a day after you
   last played a VOD you watched whole. Pinned VODs are kept.
 - **Bigger storage limits:** 10, 20 and 50 GB.
+- **Fewer requests to Twitch while playing.** Playing a muted part asked
+  again for files the check had already ruled out: up to 5 requests for each
+  part Twitch deleted. The muted file now plays at once.
 - **Settings survive a reinstall.** Removing the extension deleted its
   settings, so auto-save was off afterwards without a word. A copy now stays
   with the saved audio, and the menu offers to restore it.
@@ -29,7 +32,8 @@
 
 ## 3.1.0 (2026-12-18)
 
-- Code reorganisation, with no change to what the extension does: folders
+- **A Settings button in the counter's panel** opens the extension's menu.
+- Code reorganisation, with no other change to what the extension does: folders
   by where the code runs, one name per file, repeated code written once,
   comments above every function, and a code formatter and linter. Saved
   audio, settings and backup files are untouched.

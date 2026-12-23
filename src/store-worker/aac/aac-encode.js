@@ -182,9 +182,19 @@ export async function encoderDelay(info, kbps) {
  * the traces made 0; another gain or bitrate didn't help.
  */
 const SILENT = 1e-7;
-/** Makes the samples under SILENT 0, in place. */
-function silenceTraces(ch) {
-  for (let i = 0; i < ch.length; i++) if (ch[i] < SILENT && ch[i] > -SILENT) ch[i] = 0;
+/** Beyond this, a sample is damaged: decoded audio stays around ±1. */
+const CLAMP = 16;
+/**
+ * Takes out, in place, the samples that can make an encoder loop for ever:
+ * too small (SILENT) or not a number (a bad decode) become silence, far out
+ * of range ones are clamped.
+ */
+function cleanSamples(ch) {
+  for (let i = 0; i < ch.length; i++) {
+    const size = Math.abs(ch[i]);
+    if (!(size >= SILENT && size < Infinity)) ch[i] = 0;
+    else if (size > CLAMP) ch[i] = Math.sign(ch[i]);
+  }
 }
 
 /**
@@ -214,7 +224,7 @@ export async function reencode(prevTail, cur, info, kbps, delay, frameCount, nex
     if (prev && prev.length) x.set(prev.subarray(Math.max(0, prev.length - lead)), lead - Math.min(lead, prev.length));
     x.set(ch, lead);
     if (after) x.set(nextHead[c], lead + n);
-    silenceTraces(x);
+    cleanSamples(x);
     return x;
   });
   const frames = await encodePcm(input, info, kbps);
