@@ -79,10 +79,14 @@ async function runBackground({
   });
   const listeners = { message: [], alarm: [] };
   const alarms = [];
+  const alarmTimes = {};
   const noop = { addListener() {} };
   const browser = {
     alarms: {
-      create: (name) => alarms.push(name),
+      create: (name, when) => {
+        alarms.push(name);
+        alarmTimes[name] = when;
+      },
       clear() {},
       onAlarm: { addListener: (fn) => listeners.alarm.push(fn) },
     },
@@ -152,6 +156,7 @@ async function runBackground({
   return {
     stores,
     alarms,
+    alarmTimes,
     setSync: (patch) => browser.storage.sync.set(patch),
     checkNow: () => message({ vu: 'autoCheckNow' }),
     checkAll: () => message({ vu: 'autoCheckNow', all: true }), // the menu's button
@@ -1636,4 +1641,132 @@ test('"Delete after I\'ve watched it": only whole, finished, unpinned VODs, a da
   assert.deepEqual(await run(true), ['k1']);
   assert.deepEqual(await run(false), [], 'off by default: nothing');
   assert.deepEqual(await run(true, ['https://www.twitch.tv/videos/1?t=1h']), [], 'open in a tab: kept');
+});
+
+// A stream that just ended (stream-end-watch.js): `chans` maps a channel to
+// [minutes since the end, muted stretches, lasting].
+async function justEnded(chans, { reply = () => ({ accepted: true }) } = {}) {
+  const names = Object.keys(chans);
+  const vods = {},
+    channels = {},
+    queries = [],
+    sent = [];
+  let atOnce = 0,
+    most = 0;
+  const node = (login) => ({
+    id: String(500 + names.indexOf(login)),
+    title: 'T',
+    createdAt: new Date(Date.now() - (60 + chans[login][0]) * 6e4).toISOString(),
+    lengthSeconds: 3600,
+    status: 'RECORDED',
+    muteInfo: {
+      mutedSegmentConnection: { nodes: chans[login][1].map(([offset, duration]) => ({ offset, duration })) },
+    },
+  });
+  for (const n of names) {
+    const v = node(n);
+    vods[v.id] = { channel: n, createdAt: v.createdAt, live: false, endedAt: Date.now() - chans[n][0] * 6e4 };
+    channels[n] = chans[n][2] ? { lasting: chans[n][2] } : {};
+  }
+  const lastRun = Date.now() - 5 * 6e4;
+  const bg = await runBackground({
+    sync: { saveAudio: true, autoChannels: names, autoOpenTab: false, notify: false },
+    local: { autoState: { vods, channels, lastRun, listFails: 0, note: '' } },
+    tabs: {
+      query: async () => [{ id: 7, active: false, audible: false }],
+      sendMessage: async (_t, msg) => {
+        if (msg.vu === 'autosave') sent.push(JSON.parse(JSON.stringify(msg)));
+        return msg.vu === 'autosave' ? reply() : msg.vu === 'autoPing' ? { busy: false } : null;
+      },
+    },
+    fetch: async (_url, init) => {
+      const { query } = JSON.parse(init.body);
+      queries.push(query);
+      most = Math.max(most, ++atOnce);
+      await new Promise((r) => setTimeout(r, 5));
+      atOnce--;
+      const data = {};
+      for (const m of query.matchAll(/(c\d+):\s*user\(login:\s*"([^"]+)"\)/g))
+        data[m[1]] = { displayName: m[2], videos: { edges: chans[m[2]] ? [{ node: node(m[2]) }] : [] } };
+      for (const m of query.matchAll(/(v\d+):\s*video\(id:\s*"([^"]+)"\)/g)) data[m[1]] = node(names[m[2] - 500]);
+      return { ok: true, json: async () => ({ data }) };
+    },
+  });
+  await new Promise((r) => setTimeout(r, 30));
+  queries.length = 0;
+  bg.alarms.length = 0;
+  most = 0;
+  const ring = async (name) => {
+    bg.alarm(name);
+    await new Promise((r) => setTimeout(r, 120));
+  };
+  const askedVods = () => queries.flatMap((q) => [...q.matchAll(/video\(id:\s*"([^"]+)"\)/g)].map((m) => m[1]));
+  const askedChannels = () => queries.flatMap((q) => [...q.matchAll(/user\(login:\s*"([^"]+)"\)/g)].map((m) => m[1]));
+  return { bg, ring, queries, sent, lastRun, askedVods, askedChannels, most: () => most };
+}
+
+test('just after a stream ends: looked at every 30 seconds, 30 minutes when its sound goes fast', async () => {
+  const gone = [[5, 0]];
+  const w = await justEnded({
+    chan_new: [4, []],
+    chan_old: [15, []],
+    chan_fast: [15, [], gone],
+    chan_faster: [60 * 8, [], gone],
+    chan_slow: [60 * 8, []],
+  });
+  await w.ring('vu-end-watch');
+  assert.deepEqual(w.askedVods(), ['500', '501', '502', '503'], 'after 3 h, only when its sound goes fast');
+  assert.ok(w.bg.alarms.includes('vu-end-watch-soon'));
+  assert.equal(w.bg.alarmTimes['vu-end-watch-soon'].delayInMinutes, 0.5);
+  w.queries.length = 0;
+  w.bg.alarms.length = 0;
+  await w.ring('vu-end-watch-soon');
+  assert.deepEqual(w.askedVods(), ['500', '502'], 'the 30-second look: only those that just ended');
+  assert.ok(w.bg.alarms.includes('vu-end-watch-soon'), 'and again');
+
+  const none = await justEnded({ chan_old: [15, []] });
+  await none.ring('vu-end-watch');
+  assert.ok(!none.bg.alarms.includes('vu-end-watch-soon'), 'nothing just ended: no 30-second look');
+});
+
+test('new muting: only that channel is listed, with where it is muted, and the 20-minute run stays due', async () => {
+  const w = await justEnded({ chan_a: [4, [[5580, 180]]], chan_b: [4, []], chan_c: [60 * 5, []] });
+  await w.ring('vu-end-watch-soon');
+  assert.deepEqual(w.askedChannels(), ['chan_a']);
+  assert.equal(w.sent.length, 1);
+  assert.deepEqual(w.sent[0].vodIds, ['500']);
+  assert.deepEqual(w.sent[0].meta[500].mutedRanges, [[5580, 180]]);
+  assert.equal(w.bg.stores.local.autoState.lastRun, w.lastRun);
+});
+
+test('the 20-minute run asked for during a one-channel run comes after it, for every channel', async () => {
+  const w = await justEnded({ chan_a: [4, [[0, 180]]], chan_b: [4, []] });
+  w.bg.alarm('vu-end-watch-soon');
+  for (let i = 0; i < 100 && !w.askedChannels().length; i++) await new Promise((r) => setTimeout(r, 1));
+  assert.deepEqual(w.askedChannels(), ['chan_a']);
+  await w.ring('vu-autosave');
+  assert.ok(w.askedChannels().includes('chan_b'), 'every channel was asked about');
+  assert.ok(w.bg.stores.local.autoState.lastRun > w.lastRun);
+});
+
+test('the channels are asked about in several requests at the same time', async () => {
+  const w = await justEnded(Object.fromEntries(Array.from({ length: 50 }, (_, i) => ['chan_' + i, [300, []]])));
+  await w.ring('vu-autosave');
+  assert.equal(w.queries.length, 4);
+  assert.equal(w.most(), 4);
+});
+
+test('while the playlist lags, a saved list without every part does not end the VOD', async () => {
+  const t = await oneVod({ muted: 180, rec: { lagChecks: 1, lastRun: 1 } });
+  await t.alarm();
+  assert.equal(t.runs.length, 1);
+  const saved = { vods: [{ vodId: '900', segments: 17, restorable: 17, muted: 17, checkedAt: Date.now() }] };
+  for (const [lagChecks, runs] of [
+    [1, 1],
+    [0, 0],
+  ]) {
+    const v = await oneVod({ muted: 180, rec: { lagChecks, lastRun: 1 }, local: { savedCache: saved } });
+    await v.alarm();
+    assert.equal(v.runs.length, runs, `lagChecks ${lagChecks}`);
+  }
 });

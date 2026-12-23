@@ -46,12 +46,15 @@ const GAP_MINUTES = EVERY_MINUTES * 2.5;
  * One run at a time. Several "check now" in a row (each channel added to
  * the auto-save list asks for one) ran at once: two of them picked the
  * same VOD and sent it twice to the same tab, which refused the second
- * ("still busy"). Now an alarm during a run is covered by that run, and a
+ * ("still busy"). Now an alarm during a run is covered by that run (unless it is
+ * for some channels only: the alarm's run comes after it), and a
  * "check now" during a run makes one more run right after it (however
  * many were asked meanwhile). A run for new muting (stream-end-watch.js) waits
  * for the current one too, since that one may have started before it.
  */
 let running = null;
+/** Whether that run is for some channels only. */
+let runningPartial = false;
 /** The run waiting for the current one, if any. */
 let queued = null;
 /** How strong a `force` is: 'all' > true > 'end-watch' > false. */
@@ -61,32 +64,39 @@ const stronger = (a, b) => (rank(a) >= rank(b) ? a : b);
 /** The queued run: forced if any of its askers was. */
 let queuedForce = false,
   queuedKind = 'asked';
+/** The queued run's channels, or null for all of them (one asker is enough). */
+let queuedOnly = null;
 /**
  * Starts an auto-save run, or queues one after the current run.
  * `force`: false, true ("check now": a channel was added), or 'all' (the
  * menu's "Check now" button: every older VOD too, channel-vods.js). `kind`:
- * why it runs ('alarm', 'asked', 'end-watch'), for the log.
+ * why it runs ('alarm', 'asked', 'end-watch'), for the log. `only`: the
+ * channels to look at (a stream that just ended), or null for all.
  */
-export function check(force, kind = force ? 'asked' : 'alarm') {
+export function check(force, kind = force ? 'asked' : 'alarm', only = null) {
   if (!running) {
-    running = checkLogged(force, kind).finally(() => {
+    runningPartial = !!only;
+    running = checkLogged(force, kind, only).finally(() => {
       running = null;
     });
     return running;
   }
-  if (!force && kind !== 'end-watch') return running;
+  if (!force && kind !== 'end-watch' && !runningPartial) return running;
   if (force && !queuedForce) queuedKind = kind;
   if (force) queuedForce = stronger(queuedForce, force);
   if (!queuedForce) queuedKind = kind;
+  queuedOnly = only && (!queued || queuedOnly) ? [...new Set([...(queuedOnly || []), ...only])] : null;
   if (!queued) {
     queued = running
       .catch(() => {})
       .then(() => {
         const f = queuedForce,
-          k = queuedKind;
+          k = queuedKind,
+          o = queuedOnly;
         queued = null;
         queuedForce = false;
-        return check(f, k);
+        queuedOnly = null;
+        return check(f, k, o);
       });
   }
   return queued;
@@ -98,8 +108,8 @@ export function check(force, kind = force ? 'asked' : 'alarm') {
  * started); what became of it is added as it's known: `ms` (choosing and
  * sending), `vods`, finishedAt (all saved), compressedAt.
  */
-async function checkLogged(force, kind) {
-  if (!isDevMode()) return checkRun(force, kind);
+async function checkLogged(force, kind, only) {
+  if (!isDevMode()) return checkRun(force, kind, undefined, only);
   const at = Date.now();
   const before = (await devLastRuns())
     .filter((r) => ['alarm', 'asked', 'end-watch'].includes(r.kind))
@@ -117,7 +127,7 @@ async function checkLogged(force, kind) {
   let result = null,
     error = '';
   try {
-    result = await checkRun(force, kind, id);
+    result = await checkRun(force, kind, id, only);
   } catch (e) {
     error = (e && e.message) || String(e);
     throw e;
@@ -151,8 +161,10 @@ function describeRun(r, error) {
  * - When the followed list is only due, it is read after the VODs are handed
  *   over, so it never delays saving; it is used from the next run.
  * - Our tab is closed even if the run never reports back.
+ * - `only`: just these channels, as fast as possible. The followed list isn't
+ *   read again, and it doesn't count as the 20-minute run (`lastRun`).
  */
-async function checkRun(force, kind, runId) {
+async function checkRun(force, kind, runId, only = null) {
   const settings = await api.storage.sync.get(DEFAULTS);
   devRunUpdate(runId, (r) => {
     r.settings = Object.assign({}, settings, { autoChannels: (settings.autoChannels || []).length });
@@ -193,7 +205,7 @@ async function checkRun(force, kind, runId) {
   let picked = null;
   let followed = settings.autoFollowed ? await getFollowed() : null;
   let followedLater = false;
-  if (followed && followedIsStale(followed, force)) {
+  if (!only && followed && followedIsStale(followed, force)) {
     picked = await pickTab({ open: settings.autoOpenTab && followedNeedsTab(followed, force), current: true });
     if (picked && picked.oldPage) picked = null;
     if (picked && !picked.noAccess) followed = await refreshFollowed(picked);
@@ -209,7 +221,8 @@ async function checkRun(force, kind, runId) {
         `auto-save: the channels you follow can't be read now: ${picked ? "the extension isn't allowed on twitch.tv" : 'no Twitch page available'}`,
       );
   }
-  const channels = autoList(settings, followed);
+  const listed = autoList(settings, followed);
+  const channels = only ? listed.filter((c) => only.includes(c)) : listed;
   if (!channels.length) {
     await closeOwnTabIfIdle();
     log(
@@ -221,7 +234,9 @@ async function checkRun(force, kind, runId) {
   log(
     'info',
     `auto-save run (${force ? 'asked now' : kind === 'end-watch' ? 'a stream just ended: new muting' : `every ${EVERY_MINUTES} min`}): looking at ${channels.length} channel(s)` +
-      (followed ? ` (${settings.autoChannels.length} added by hand, ${(followed.logins || []).length} followed)` : '') +
+      (followed && !only
+        ? ` (${settings.autoChannels.length} added by hand, ${(followed.logins || []).length} followed)`
+        : '') +
       `: ${channels.length > 30 ? channels.slice(0, 30).join(', ') + ', …' : channels.join(', ')}`,
   );
 
@@ -233,8 +248,9 @@ async function checkRun(force, kind, runId) {
   let work = [];
   const titles = {};
   const meta = {};
+  const ranges = new Map();
   await updateState(async (state) => {
-    work = await findWork(channels, state, force, saved, runId, null, watched);
+    work = await findWork(channels, state, force, { saved, runId, watched, ranges, partial: !!only });
     for (const id of work) {
       const rec = state.vods[id];
       if (!rec) continue;
@@ -244,9 +260,10 @@ async function checkRun(force, kind, runId) {
         channel: rec.channel || '',
         streamedAt: rec.createdAt ? new Date(rec.createdAt).getTime() : null,
       };
+      if (ranges.has(id)) meta[id].mutedRanges = ranges.get(id);
       if (runId) meta[id].run = runId;
     }
-    state.lastRun = Date.now();
+    if (!only) state.lastRun = Date.now();
     state.note = '';
   });
   if (!work.length) {

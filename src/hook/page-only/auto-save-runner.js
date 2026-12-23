@@ -13,6 +13,7 @@ import { evictVodState } from '../recovery/recovery-state.js';
 import { maybeSaveAll } from '../recovery/save-parts.js';
 import { compressPending, markToCompress, storageTight } from '../recovery/compress-requests.js';
 import { readMaster, rewritePlaylist } from '../player/playlists.js';
+import { markAnnounced } from '../player/early-muting.js';
 import { WORK_EVENT } from '../../common/messages.js';
 import { setGentle } from '../recovery/request-limits.js';
 
@@ -173,6 +174,9 @@ const PART_BYTES = 260e3;
  * - Nearly full: make what is waiting smaller first, or lossless parts would
  *   push out older saves (or stop at the limit) for nothing.
  * - If that made room, the rest is saved.
+ * - Parts Twitch's API says are muted before the playlist shows them
+ *   (`meta.mutedRanges`) are saved like the others. `mutedSeconds` stays what
+ *   the playlist shows: the background looks again until it has them all.
  * - What Twitch itself still had, of the parts it was asked about: how long a
  *   channel's sound lasts (background/channel-vods.js noteLasting).
  * - Subscriber-only, without access: expected (not a fault), and the next runs
@@ -307,6 +311,13 @@ async function autoSave(vodId, meta) {
       viaTwitchNoSub: viaTns,
     });
     if (viaTns) text = text.replace(/-unmuted\./g, '-muted.');
+    const early = markAnnounced(text, info.mutedRanges);
+    text = early.text;
+    if (early.parts) {
+      out.early = early.parts;
+      note('muted parts announced by the API, not in the playlist yet', { parts: early.parts, seconds: early.seconds });
+      log('info', '@auto-save', `VOD ${vodId}: ${early.parts} muted part(s) not in the playlist yet: saved already`);
+    }
     out.muted = (text.match(/-muted\.(ts|mp4)/g) || []).length;
     out.mutedSeconds = 0;
     if (!out.muted) {
@@ -325,7 +336,7 @@ async function autoSave(vodId, meta) {
     if (info.channel) job.channel = String(info.channel);
     if (info.streamedAt) job.streamedAt = Number(info.streamedAt);
     out.vodKey = job.vodKey;
-    out.mutedSeconds = job.segs.reduce((sum, s) => sum + s.duration, 0);
+    out.mutedSeconds = Math.max(0, job.segs.reduce((sum, s) => sum + s.duration, 0) - early.seconds);
     let compressing = false;
     const progress = () => {
       try {

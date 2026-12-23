@@ -27,6 +27,7 @@ import {
   noteFileBytes,
   SAVE_PARALLEL,
   saveLimited,
+  smallBytes,
   takeRoom,
   traceBody,
 } from './request-limits.js';
@@ -237,13 +238,23 @@ export async function saveFromBytes(seg, bytes, dir, isMp4, timing) {
 }
 
 /**
+ * A check's download up to this size is read at once, before its turn to be
+ * saved, so many can wait: 30 MB of them (about 100 audio_only files:
+ * request-limits.js smallBytes). With two rounds of save slots, 282 of
+ * 729 files the check had found were dropped, then asked again (2026-12-23).
+ */
+const SMALL_BYTES = 6e5;
+
+/**
  * The check just found a muted part's file on Twitch (see probeOnce). If
  * saving will want that part and a save slot is free right now, the check's
  * download is used as it is, instead of being cancelled and asked again
  * later by maybeSaveAll: one request per part instead of two. At most two
  * rounds of save slots are taken (SAVE_PARALLEL running, as many waiting,
- * so at worst twice the downloads saving holds at once); beyond that the
- * check cancels as usual. The check never waits for saving. Returns true
+ * so at worst twice the downloads saving holds at once), more with small
+ * files (SMALL_BYTES), except at reduced speed (a tab the viewer uses, or
+ * Twitch busy); beyond that the check cancels as usual. The check never
+ * waits for saving. Returns true
  * if taken.
  * - Don't grab large video files (720p/1080p/chunked) during check while
  *   smaller qualities (audio_only, 480p) are still untried or proven available,
@@ -283,42 +294,49 @@ function takeFromCheck(url, response) {
       done = resolve;
     }),
   );
-  const taken = saveLimited.tryRun(async () => {
-    const queueMs = saveLimited.waited,
-      tRoom = Date.now();
-    const giveBack = await takeRoom(
-      seg,
-      m[1],
-      Number(response.headers.get('content-length')) || expectedBytes(job, m[1]),
-    );
-    const tBody = Date.now();
-    try {
-      const body = await readBody(response);
-      traceBody(url, 'check', body.length, tBody);
-      noteFileBytes(job, m[1], body.length);
-      await saveFromBytes(seg, body, m[1], m[4] === 'mp4', {
-        queueMs,
-        roomMs: tBody - tRoom,
-        bodyMs: msSince(tBody),
-        handed: true,
-      });
-      if (job.saved.has(num)) {
-        const q = prettyQuality(m[1]);
-        job.fromCheck = job.fromCheck || {};
-        job.fromCheck[q] = (job.fromCheck[q] || 0) + 1;
+  const size = Number(response.headers.get('content-length')) || expectedBytes(job, m[1]);
+  const small = size <= SMALL_BYTES && saveLimited.limit() >= SAVE_PARALLEL;
+  const freeRoom = small ? smallBytes.tryTake(size) : null;
+  let early = null;
+  const taken = saveLimited.tryRun(
+    async () => {
+      const queueMs = saveLimited.waited,
+        tRoom = Date.now();
+      const giveBack = freeRoom || (await takeRoom(seg, m[1], size));
+      const tBody = Date.now();
+      try {
+        const body = await (early || readBody(response));
+        traceBody(url, 'check', body.length, tBody);
+        noteFileBytes(job, m[1], body.length);
+        await saveFromBytes(seg, body, m[1], m[4] === 'mp4', {
+          queueMs,
+          roomMs: tBody - tRoom,
+          bodyMs: msSince(tBody),
+          handed: true,
+        });
+        if (job.saved.has(num)) {
+          const q = prettyQuality(m[1]);
+          job.fromCheck = job.fromCheck || {};
+          job.fromCheck[q] = (job.fromCheck[q] || 0) + 1;
+        }
+      } catch (e) {
+        log(
+          'debug',
+          `${jobName(job)}: saving ${partName(seg)} from the check's download failed, saving will download it again`,
+          e,
+        );
+      } finally {
+        giveBack();
+        handing.delete(num);
+        done();
       }
-    } catch (e) {
-      log(
-        'debug',
-        `${jobName(job)}: saving ${partName(seg)} from the check's download failed, saving will download it again`,
-        e,
-      );
-    } finally {
-      giveBack();
-      handing.delete(num);
-      done();
-    }
-  });
+    },
+    freeRoom ? Infinity : 2,
+  );
+  if (taken && freeRoom && !response.bodyUsed) {
+    early = readBody(response);
+    early.catch(() => {});
+  }
   if (!taken) {
     handing.delete(num);
     done();

@@ -356,7 +356,12 @@ playing them.
   parts from minutes to hours later. So while one of your channels is live,
   and for 3 hours after its stream ends, the extension asks Twitch's API
   every 2 minutes how much of the VOD is muted (one small request, no Twitch
-  tab), and saves new muting at once instead of at the next 20-minute run.
+  tab), and saves new muting at once instead of at the next 20-minute run. In
+  the first 10 minutes after the end it asks every 30 seconds. Channels whose
+  sound was already gone at an earlier check are watched longer: every 30
+  seconds for 30 minutes, then every 2 minutes for 12 hours. Twitch's API also
+  says which parts are muted minutes before the VOD shows it: they are saved
+  then, without waiting.
   Nothing runs while the computer is asleep: a stream that ends then is
   saved when it wakes up.
 

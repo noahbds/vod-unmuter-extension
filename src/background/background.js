@@ -4,7 +4,7 @@
 import { api, devLastRuns, devRun, devRunUpdate, log, setDevMode, updateState } from './background-state.js';
 import { ALARM, catchUp, schedule } from './auto-save-schedule.js';
 import { check, compressed, finished, isRunning, stillBusy } from './auto-save-run.js';
-import { endWatchTick, WATCH_ALARM } from './stream-end-watch.js';
+import { endWatchTick, SOON_ALARM, WATCH_ALARM } from './stream-end-watch.js';
 import { startMuteWatch } from '../dev/collect/background/mute-watch.js';
 import { closeStrayWorkTabs, onCloseAlarm, tabClosed } from './work-tab.js';
 import { recordResult, refreshBadge } from './run-results.js';
@@ -35,7 +35,8 @@ import {
 // (twitch.tv/robots.txt, shown as a VOD Unmuter page: ui/full-pages/work-page.js), closed
 // when done. And right after a stream ends: Twitch mutes a VOD minutes after
 // its end, so while a channel is live and for 3 hours after, Twitch's API is
-// asked every 2 minutes, and new muting starts a run at once (stream-end-watch.js).
+// asked every 2 minutes (30 seconds just after the end), and new muting starts
+// a run at once (stream-end-watch.js).
 //
 // The saving itself happens in the page (hook.js), because saved audio lives
 // in twitch.tv's browser storage and subscriber-only VODs need the viewer's
@@ -85,14 +86,17 @@ async function noteInstallType() {
 const devStarted = noteInstallType();
 // Dev version: the mute watch (mute-watch.js) records what end-watch.js sees.
 devStarted.then(startMuteWatch);
+/** A run for channels whose stream just ended. */
+const checkEnded = (channels) => check(false, 'end-watch', channels);
 api.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === SOON_ALARM) devStarted.then(() => endWatchTick(checkEnded, true));
   if (alarm.name === ALARM) {
     check(false, 'alarm');
     deleteWatched().catch((e) => log('warn', `deleting watched VODs' audio failed: ${(e && e.message) || e}`));
   }
   if (alarm.name === WATCH_ALARM)
     devStarted
-      .then(() => endWatchTick(() => check(false, 'end-watch')))
+      .then(() => endWatchTick(checkEnded))
       .then(() => catchUp(isRunning, () => check(false, 'alarm')))
       .catch((e) => log('warn', `auto-save: catching up an overdue run failed: ${(e && e.message) || e}`));
 });

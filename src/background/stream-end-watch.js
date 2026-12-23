@@ -1,15 +1,19 @@
 // Background: auto-save right after a stream ends. While an auto-save channel
-// is live, and for WATCH_HOURS after, Twitch's API is asked every
+// is live, and for hours after, Twitch's API is asked every
 // WATCH_EVERY_MINUTES how much of the VOD is muted, and new muting starts an
-// auto-save run at once (WATCH_EVERY_MINUTES says why).
+// auto-save run at once, for that channel only (WATCH_EVERY_MINUTES says why).
+// Right after the end, when the muting comes, it is asked every 30 seconds.
 import { autoSaveOn, DEFAULTS } from '../common/settings-defaults.js';
+import { inParallel } from '../common/timing.js';
 import { minutes } from '../common/format.js';
 import { GQL_MAX_FIELDS, gqlJson } from '../common/twitch-names.js';
 import { api, log, updateState } from './background-state.js';
-import { coveredSeconds, isLagging, mutedSecondsOf } from './channel-vods.js';
+import { coveredSeconds, goesFast, isLagging, mutedSecondsOf } from './channel-vods.js';
 
 /** The alarm of the 2-minute look. */
 export const WATCH_ALARM = 'vu-end-watch';
+/** The alarm of the 30-second look: rings once, set again while needed. */
+export const SOON_ALARM = 'vu-end-watch-soon';
 /**
  * How often the watched VODs are looked at. Twitch mutes a VOD's parts a few
  * minutes after its stream ends (measured: never while live, then muted 2–4
@@ -22,8 +26,22 @@ export const WATCH_ALARM = 'vu-end-watch';
  * started for (so the same muting starts only one).
  */
 export const WATCH_EVERY_MINUTES = 2;
+/**
+ * Between two looks at a stream that just ended (the shortest browsers allow),
+ * for SOON_FOR_MINUTES after its end.
+ */
+const SOON_MINUTES = 0.5;
+const SOON_FOR_MINUTES = 10;
 /** How long after a stream ends it is watched; the 20-minute runs go on after. */
 const WATCH_HOURS = 3;
+/**
+ * The same two, for a channel whose sound goes fast (channel-vods.js
+ * goesFast). In the 2026-12-23 log, four channels had 75% of the lost parts.
+ */
+const FAST_SOON_FOR_MINUTES = 30;
+const FAST_WATCH_HOURS = 12;
+/** Requests to Twitch's API at once. */
+const ASK_AT_ONCE = 4;
 /** How many times a VOD a run left out is asked for again. */
 const MAX_LEFT_OUT = 5;
 
@@ -44,22 +62,41 @@ const emit = (e) => {
 
 /**
  * Whether a VOD is watched: live and not done, or ended less than
- * WATCH_HOURS ago, done ones too (Twitch can mute more of them later). Not
+ * WATCH_HOURS ago (FAST_WATCH_HOURS when its channel's sound goes fast),
+ * done ones too (Twitch can mute more of them later). Not
  * those auto-save leaves alone (leave-alone.js).
  */
-const watched = (rec, now) =>
-  !rec.skip && ((rec.live && !rec.done) || (rec.endedAt && now - rec.endedAt < WATCH_HOURS * 36e5));
+const watched = (rec, ch, now) =>
+  !rec.skip &&
+  ((rec.live && !rec.done) ||
+    (rec.endedAt && now - rec.endedAt < (goesFast(ch) ? FAST_WATCH_HOURS : WATCH_HOURS) * 36e5));
+/** Whether a VOD's stream just ended: looked at every SOON_MINUTES. */
+const justEnded = (rec, ch, now) =>
+  !rec.skip &&
+  !rec.live &&
+  !!rec.endedAt &&
+  now - rec.endedAt < (goesFast(ch) ? FAST_SOON_FOR_MINUTES : SOON_FOR_MINUTES) * 6e4;
+/** The ids of the state's VODs that `test` (watched, justEnded) picks. */
+const pick = (state, test, now) =>
+  Object.entries(state.vods || {})
+    .filter(([, rec]) => test(rec, (state.channels || {})[rec.channel], now))
+    .map(([id]) => id);
+/** Sets the next 30-second look, if a stream just ended. */
+const lookSoon = (state, now) => {
+  if (pick(state, justEnded, now).length) api.alarms.create(SOON_ALARM, { delayInMinutes: SOON_MINUTES });
+};
 /** "channel's VOD id", for the log. */
 const name = (rec, id) => `${rec.channel || 'a channel'}'s VOD ${id}`;
 
 let ticking = null;
 /**
- * One look. `requestCheck()` starts an auto-save run (background.js check)
- * and resolves to its result.
+ * One look. `requestCheck(channels)` starts an auto-save run for these
+ * channels (background.js check) and resolves to its result. `soon`: the
+ * 30-second look, only at the streams that just ended.
  */
-export function endWatchTick(requestCheck) {
+export function endWatchTick(requestCheck, soon = false) {
   if (!ticking)
-    ticking = tick(requestCheck)
+    ticking = tick(requestCheck, soon)
       .catch((e) => log('warn', `auto-save: watching recent streams failed: ${(e && e.message) || e}`))
       .finally(() => {
         ticking = null;
@@ -78,14 +115,14 @@ export function endWatchTick(requestCheck) {
  *   `runMutedSeconds`, channel-vods.js). A VOD it left out is asked for again,
  *   MAX_LEFT_OUT times at most (e.g. the channel's list doesn't have it).
  */
-async function tick(requestCheck) {
+async function tick(requestCheck, soon) {
   const settings = await api.storage.sync.get(DEFAULTS);
   if (!autoSaveOn(settings)) return;
   const now = Date.now();
   const { autoState } = await api.storage.local.get({ autoState: null });
-  const ids = Object.entries((autoState && autoState.vods) || {})
-    .filter(([, rec]) => watched(rec, now))
-    .map(([id]) => id);
+  if (!autoState) return;
+  const ids = pick(autoState, soon ? justEnded : watched, now);
+  lookSoon(autoState, now);
   if (!ids.length) return;
   const answers = await askTwitchAboutVods(ids);
   if (!answers.size) return;
@@ -114,13 +151,14 @@ async function tick(requestCheck) {
         );
       }
     }
+    lookSoon(state, now);
   });
   if (!wanted.length || !requestCheck) return;
 
   let r = null,
     error = '';
   try {
-    r = await requestCheck();
+    r = await requestCheck([...new Set(wanted.map((w) => w.channel).filter(Boolean))]);
   } catch (e) {
     error = (e && e.message) || String(e);
   }
@@ -157,8 +195,10 @@ async function tick(requestCheck) {
 /** Twitch's API, for these VODs: Map id -> video (null: not found). */
 async function askTwitchAboutVods(ids) {
   const out = new Map();
-  for (let start = 0; start < ids.length; start += GQL_MAX_FIELDS) {
-    const batch = ids.slice(start, start + GQL_MAX_FIELDS);
+  const batches = [];
+  for (let start = 0; start < ids.length; start += GQL_MAX_FIELDS)
+    batches.push(ids.slice(start, start + GQL_MAX_FIELDS));
+  await inParallel(batches, ASK_AT_ONCE, async (batch) => {
     const fields = batch
       .map(
         (id, i) =>
@@ -174,6 +214,6 @@ async function askTwitchAboutVods(ids) {
         `auto-save: couldn't ask Twitch about ${batch.length} recent VOD(s): ${(e && e.message) || e} (asked again in ${WATCH_EVERY_MINUTES} min)`,
       );
     }
-  }
+  });
   return out;
 }

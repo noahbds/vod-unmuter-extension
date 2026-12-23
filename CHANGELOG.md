@@ -11,6 +11,17 @@
 - **New: delete saved audio once watched** (off by default): a day after you
   last played a VOD you watched whole. Pinned VODs are kept.
 - **Bigger storage limits:** 10, 20 and 50 GB.
+- **Muted sound is saved minutes sooner after a stream.** Twitch's API says
+  which parts are muted before the VOD shows it, and may delete their sound
+  meanwhile: auto-save no longer waits. It also looks every 30 seconds in
+  the 10 minutes after the end, instead of every 2 minutes, and then checks
+  only that channel.
+- **Channels whose sound disappears fast are watched longer:** every 30
+  seconds for 30 minutes after the stream, then every 2 minutes for 12 hours
+  instead of 3.
+- **Faster auto-save runs.** All channels are looked up at the same time
+  (measured: 102 channels in 0.4 s instead of 2.5), and about half as many
+  small files are asked for twice.
 - **Fewer requests to Twitch while playing.** Playing a muted part asked
   again for files the check had already ruled out: up to 5 requests for each
   part Twitch deleted. The muted file now plays at once.

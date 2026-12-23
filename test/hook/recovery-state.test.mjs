@@ -482,6 +482,18 @@ test('makeBytesGate: at most so many bytes at once, in order; a bigger file goes
   assert.equal(probe.expectedBytes(job, 'chunked'), 123);
 });
 
+test('makeBytesGate.tryTake: room now, or null', () => {
+  const gate = probe.makeBytesGate(10);
+  const back = gate.tryTake(6);
+  assert.equal(typeof back, 'function');
+  assert.equal(gate.tryTake(5), null);
+  assert.equal(gate.held(), 6);
+  back();
+  back();
+  assert.equal(gate.held(), 0, 'given back once');
+  assert.equal(typeof gate.tryTake(5), 'function');
+});
+
 test('makeLimiter.tryRun takes a task only while at most one round waits', async () => {
   const limited = probe.makeLimiter(2);
   let release;

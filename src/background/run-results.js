@@ -12,9 +12,9 @@ import { noteMuteResult } from '../dev/collect/background/mute-watch.js';
 const MUTE_LATE_EVERY_MINUTES = 60;
 /**
  * The API says more is muted than the playlist shows yet: at the end watch's
- * next look (every 2 minutes; a little less here, not to miss it).
+ * look 2 minutes later (a little less here, not to miss it).
  */
-const LAG_RETRY_MINUTES = 1;
+const LAG_RETRY_MINUTES = 1.75;
 
 /**
  * The toolbar icon shows "…" while auto-save runs and "!" when something
@@ -122,6 +122,7 @@ export function recordResult(result) {
             (result.muted > result.restorable
               ? ` · ${result.muted - result.restorable} of ${result.muted} already deleted by Twitch`
               : '') +
+            (result.early ? ` · ${result.early} of them not in the VOD's playlist yet` : '') +
             (result.tooBig ? ` · ${result.tooBig} only in big files: left on Twitch ("Small files")` : '') +
             (result.limitReached ? ' · stopped at the storage limit' : '')
           : 'nothing muted (yet)'

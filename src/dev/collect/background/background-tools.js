@@ -270,17 +270,13 @@ async function preview(force) {
   let decisions = [];
   const channels = await currentAutoList(),
     t0 = Date.now();
-  const work = await findWork(
-    channels,
-    state,
-    force,
+  const work = await findWork(channels, state, force, {
     saved,
-    '',
-    (list) => {
+    watched: await watchedVods(),
+    preview: (list) => {
       decisions = list;
     },
-    await watchedVods(),
-  );
+  });
   return {
     at: Date.now(),
     ms: Date.now() - t0,

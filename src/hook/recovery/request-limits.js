@@ -22,8 +22,8 @@ export const SAVE_PARALLEL = 8;
  * once; once it has answered normally for `recoverMs` (no 429/503 in that
  * time), the next answer puts it back to `max` at once (an outage ends all
  * at once: climbing back slowly only made checks take longer).
- * - Takes `task` if it can start soon: a slot is free, or fewer than `limit`
- *   tasks wait (one more round). False otherwise.
+ * - tryRun takes `task` if it can start soon: fewer than `rounds` times `limit`
+ *   tasks run or wait. False otherwise.
  * - A new ceiling (back-off still halves below it). (Unchanged: keep any
  *   back-off in progress, e.g. a second auto-saved VOD starting while Twitch
  *   asked to slow down.)
@@ -82,8 +82,8 @@ export function makeLimiter(max, recoverMs = 5000, name = 'requests') {
   };
   limited.limit = () => limit;
   limited.state = () => ({ running: active, waiting: waiting.length, limit });
-  limited.tryRun = (task) => {
-    if (active + waiting.length >= 2 * limit) return false;
+  limited.tryRun = (task, rounds = 2) => {
+    if (active + waiting.length >= rounds * limit) return false;
     limited(task).catch(() => {});
     return true;
   };
@@ -101,7 +101,8 @@ export function makeLimiter(max, recoverMs = 5000, name = 'requests') {
  * run: 8 Source files at once were 90 MB in memory, and filled the connection
  * (the checks of a 1,818-part VOD went from 1.1 s to 7.5 s each). In order;
  * a file bigger than the whole limit goes alone.
- * take(bytes) resolves to a function that gives them back.
+ * take(bytes) resolves to a function that gives them back. tryTake(bytes)
+ * returns it at once, or null without room.
  */
 export function makeBytesGate(max) {
   let held = 0;
@@ -125,10 +126,23 @@ export function makeBytesGate(max) {
       waiting.push({ bytes, go });
       next();
     });
-  return { take, held: () => held, waiting: () => waiting.length };
+  const tryTake = (bytes) => {
+    if (waiting.length || held + bytes > max) return null;
+    let giveBack = null;
+    waiting.push({ bytes, go: (fn) => (giveBack = fn) });
+    next();
+    return giveBack;
+  };
+  return { take, tryTake, held: () => held, waiting: () => waiting.length };
 }
 /** About 4 Source files, or every slot with smaller ones. */
 export const saveBytes = makeBytesGate(45e6);
+/**
+ * Small files read before their turn to be saved (save-parts.js). Not in
+ * saveBytes: big files holding every save slot would wait for room held by
+ * small ones that wait for a slot, for ever.
+ */
+export const smallBytes = makeBytesGate(30e6);
 /** takes the room for `seg`'s download; a real wait is traced. */
 export async function takeRoom(seg, dir, bytes) {
   const t0 = Date.now(),
