@@ -2,6 +2,15 @@
 
 ## 3.1.1 (in progress: not released yet)
 
+- **New: leave channels out of auto-save.** With *Channels I follow* on, each
+  channel has a ✕ button in the menu; *Left out* lists them, to take them
+  again.
+- **New: auto-save can download small files only.** Much less data, but sound
+  that only big video files still have is missed. The default stays
+  *Everything*.
+- **New: delete saved audio once watched** (off by default): a day after you
+  last played a VOD you watched whole. Pinned VODs are kept.
+- **Bigger storage limits:** 10, 20 and 50 GB.
 - **Settings survive a reinstall.** Removing the extension deleted its
   settings, so auto-save was off afterwards without a word. A copy now stays
   with the saved audio, and the menu offers to restore it.

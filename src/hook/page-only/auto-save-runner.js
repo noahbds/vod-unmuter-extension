@@ -303,6 +303,7 @@ async function autoSave(vodId, meta) {
     }
     out.restorable = job.segs.filter((s) => s.source).length;
     out.saved = job.segs.filter((s) => job.saved.has(s.num)).length;
+    out.tooBig = job.segs.filter((s) => job.tooBig && job.tooBig.has(s.num) && !job.saved.has(s.num)).length;
     out.bytes = job.savedBytes;
     out.limitReached = job.limitReached;
     const asked = job.segs.filter((s) => s.source !== 'saved' && !s.unknown);
@@ -313,7 +314,8 @@ async function autoSave(vodId, meta) {
       'info',
       '@auto-save',
       `VOD ${vodId}: ${out.saved}/${out.restorable} restorable muted segments saved` +
-        (out.muted > out.restorable ? ` (${out.muted - out.restorable} already deleted by Twitch)` : ''),
+        (out.muted > out.restorable ? ` (${out.muted - out.restorable} already deleted by Twitch)` : '') +
+        (out.tooBig ? ` (${out.tooBig} only in big files: left on Twitch)` : ''),
     );
   } catch (e) {
     out.error = (e && e.message) || String(e);

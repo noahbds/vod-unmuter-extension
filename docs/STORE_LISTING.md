@@ -84,7 +84,7 @@ Restore the audio of muted segments in Twitch VODs. The extension plays Twitch's
 ### Justification de l'autorisation storage
 
 ```
-Stores the user's settings (on/off switches, saved audio quality, storage limit, how long saved audio is kept), the list of channels the user added to auto-save, the list of channels the user follows on Twitch (only with "Channels I follow" on), and the auto-save status shown in the extension's menu. Nothing is sent anywhere.
+Stores the user's settings (on/off switches, saved audio quality, storage limit, how long saved audio is kept), the lists of channels the user added to auto-save or left out of it, the list of channels the user follows on Twitch (only with "Channels I follow" on), and the auto-save status shown in the extension's menu. Nothing is sent anywhere.
 ```
 
 ### Justification de l'autorisation notifications

@@ -177,10 +177,12 @@ Click the extension's icon in the toolbar.
 | **Save audio for later** | On | Keeps the sound of muted parts on this computer (see below) |
 | **What to save** | Whole VOD | *Whole VOD*: every part that can still be unmuted, in the background. *Parts ahead of me*: only parts ahead of where you are. Nothing behind the player's position is downloaded (saving starts from it, nearest first). Once you've played 20 s at a position, saved copies of every part before it (watched or skipped) are removed; your furthest position is remembered per VOD |
 | **Saved quality** | High | *Original*: lossless. *High*: 96 kbps. *Small*: 64 kbps. See [compression](#compression) |
-| **Storage limit** | 5 GB | 250 MB to 5 GB, or no limit. When full, the oldest saved VODs are deleted first |
+| **Storage limit** | 5 GB | 250 MB to 50 GB, or no limit. When full, the oldest saved VODs are deleted first |
 | **Delete saved audio after** | 60 days | 7 days, 30 days, 60 days, 6 months or never. Twitch keeps VODs at most 60 days |
+| **Delete after I've watched it** | Off | Deletes a VOD's saved audio a day after you last played it, once you've watched at least 90% of it. Pinned VODs are kept |
 | **Auto-save channels** | none | Channels whose new VODs are saved without playing them. See [below](#auto-save-channels) |
 | **Channels I follow** | Off | Also auto-saves every channel you follow on Twitch. See [below](#auto-save-channels) |
+| **Downloads** | Everything | What auto-save may download. *Small files* uses much less data, but misses the sound that only big video files still have. See [below](#auto-save-channels) |
 | **Open a Twitch tab if needed** | On | Lets auto-save open a small background Twitch tab when none is open |
 
 ---
@@ -294,6 +296,10 @@ on this computer only.
   (see *Where it runs* below).
 - Saves older than your **Delete saved audio after** setting are removed
   automatically.
+- With **Delete after I've watched it**, so are VODs you watched whole (at
+  least 90% really played), a day after you last played them, the next time a
+  Twitch tab is open. Kept: pinned VODs, VODs open in a tab, and VODs whose
+  stream may have gone on after you watched.
 
 ### Backup and moving to another browser
 
@@ -345,6 +351,12 @@ playing them.
   Nothing runs while the computer is asleep: a stream that ends then is
   saved when it wakes up.
 
+- **Downloads:** some muted parts are only left in big video files (720p and
+  up, 4 to 10 MB for 10 seconds). *Small files* never downloads those:
+  only audio-only, 480p and 360p files (0.3 to 2 MB). Measured over 5 days of
+  auto-save: 91% less data, but 46% of the saved parts would have been missed.
+  The menu says how many were left for that reason. Back on *Everything*, the
+  VODs that had some are looked at again.
 - **Where it runs:** in a Twitch tab, because Twitch only gives the original
   files to www.twitch.tv pages and saved audio lives in twitch.tv's storage.
   If no Twitch tab is open, it opens `twitch.tv/robots.txt` (Twitch's
@@ -360,7 +372,9 @@ playing them.
   Twitch's own Following page reads it, every 6 hours (and on **Check
   now**, at most every 5 minutes), and kept in
   the extension's storage on this device. Unfollowed channels are dropped at
-  the next read. The popup shows how many you follow and the ones with a
+  the next read. **✕** next to a channel leaves it out of auto-save (what is
+  saved stays); *Left out* lists those, to take them again. A channel you
+  also added by hand is always auto-saved. The popup shows how many you follow and the ones with a
   recent VOD. Channels you added by hand stay in their own list. Past 100
   followed channels, Twitch only gives the rest to its own site: the
   extension then reads them from an open Twitch tab (until then, the 100 most

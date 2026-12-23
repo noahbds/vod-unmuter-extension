@@ -1,6 +1,7 @@
 // Popup: the Help tab. Self-check and diagnostic report: the page part comes
 // from an open Twitch tab (the player, saved audio), the auto-save
 // part from here.
+import { followedTaken } from '../../common/settings-defaults.js';
 import { $, api, askBackground } from '../page-parts/background-request.js';
 
 /**
@@ -11,12 +12,18 @@ import { $, api, askBackground } from '../page-parts/background-request.js';
  *   several such VODs).
  */
 async function autoSaveReport() {
-  const { autoChannels: own, autoFollowed } = await api.storage.sync.get({ autoChannels: [], autoFollowed: false });
+  const settings = await api.storage.sync.get({
+    autoChannels: [],
+    autoFollowed: false,
+    leftOut: [],
+    autoDownloads: 'all',
+  });
+  const { autoChannels: own, autoFollowed } = settings;
   const { autoState, followedChannels } = await api.storage.local.get({
     autoState: { vods: {}, channels: {} },
     followedChannels: null,
   });
-  const followed = autoFollowed ? (followedChannels && followedChannels.logins) || [] : [];
+  const followed = autoFollowed ? followedTaken(settings, followedChannels && followedChannels.logins) : [];
   const autoChannels = [...new Set(own.concat(followed))];
   const problems = [];
   const notes = [];
@@ -24,7 +31,10 @@ async function autoSaveReport() {
     problems.push(`channels you follow: ${followedChannels.error}`);
   const lines = [
     `- Auto-save: ${autoChannels.length} channel(s)` +
-      (autoFollowed ? ` (${own.length} added by hand, ${followed.length} followed)` : '') +
+      (autoFollowed
+        ? ` (${own.length} added by hand, ${followed.length} followed, ${settings.leftOut.length} left out)`
+        : '') +
+      (settings.autoDownloads === 'small' ? ', small files only' : '') +
       (autoState.lastRun ? `, last run ${new Date(autoState.lastRun).toISOString()}` : ', never run'),
   ];
   for (const login of autoChannels) {
@@ -46,7 +56,7 @@ async function autoSaveReport() {
     else if (v.error) problems.push(`auto-save VOD ${id} (${v.channel}): ${v.error}`);
     if (v.lastRun)
       lines.push(
-        `  - VOD ${id} (${v.channel}): ${v.saved || 0}/${v.restorable || 0} saved of ${v.muted || 0} muted${v.error ? ', error: ' + v.error : ''}${v.limitReached ? ', limit reached' : ''}`,
+        `  - VOD ${id} (${v.channel}): ${v.saved || 0}/${v.restorable || 0} saved of ${v.muted || 0} muted${v.tooBig ? `, ${v.tooBig} only in big files` : ''}${v.error ? ', error: ' + v.error : ''}${v.limitReached ? ', limit reached' : ''}`,
       );
   }
   if (subOnly.size)
