@@ -94,6 +94,7 @@ export function startPageBridge() {
       return { freed: auto ? await auto.compress((p) => work(Object.assign({ type: 'compressing' }, p))) : 0 };
     }
     if (request.action === ACTION_FOLLOWS) {
+      work({ type: 'follows' });
       return auto ? auto.follows() : { error: 'unavailable' };
     }
     work({ type: 'menu', action: request.action });
