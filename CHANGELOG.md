@@ -1,6 +1,6 @@
 # Changelog
 
-## 3.1.1 (in progress: not released yet)
+## 3.1.1 (2026-12-24)
 
 - **New: leave channels out of auto-save.** With *Channels I follow* on, each
   channel has a ✕ button in the menu; *Left out* lists them, to take them
