@@ -4,7 +4,7 @@
 import { api, log, updateState } from './background-state.js';
 import { ALARM, catchUp, schedule } from './auto-save-schedule.js';
 import { check, compressed, finished, isRunning, stillBusy } from './auto-save-run.js';
-import { endWatchTick, WATCH_ALARM } from './stream-end-watch.js';
+import { endWatchTick, SOON_ALARM, WATCH_ALARM } from './stream-end-watch.js';
 import { closeStrayWorkTabs, onCloseAlarm, tabClosed } from './work-tab.js';
 import { recordResult, refreshBadge } from './run-results.js';
 import { askTwitchTab } from './menu-requests.js';
@@ -31,7 +31,8 @@ import {
 // (twitch.tv/robots.txt, shown as a VOD Unmuter page: ui/full-pages/work-page.js), closed
 // when done. And right after a stream ends: Twitch mutes a VOD minutes after
 // its end, so while a channel is live and for 3 hours after, Twitch's API is
-// asked every 2 minutes, and new muting starts a run at once (stream-end-watch.js).
+// asked every 2 minutes (30 seconds just after the end), and new muting starts
+// a run at once (stream-end-watch.js).
 //
 // The saving itself happens in the page (hook.js), because saved audio lives
 // in twitch.tv's browser storage and subscriber-only VODs need the viewer's
@@ -52,13 +53,16 @@ api.runtime.onInstalled.addListener((details) => {
     api.tabs.create({ url: api.runtime.getURL('pages/welcome/welcome.html') }).catch(() => {});
 });
 api.runtime.onStartup.addListener(schedule);
+/** A run for channels whose stream just ended. */
+const checkEnded = (channels) => check(false, 'end-watch', channels);
 api.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === SOON_ALARM) endWatchTick(checkEnded, true);
   if (alarm.name === ALARM) {
     check(false, 'alarm');
     deleteWatched().catch((e) => log('warn', `deleting watched VODs' audio failed: ${(e && e.message) || e}`));
   }
   if (alarm.name === WATCH_ALARM)
-    Promise.resolve(endWatchTick(() => check(false, 'end-watch')))
+    endWatchTick(checkEnded)
       .then(() => catchUp(isRunning, () => check(false, 'alarm')))
       .catch((e) => log('warn', `auto-save: catching up an overdue run failed: ${(e && e.message) || e}`));
 });

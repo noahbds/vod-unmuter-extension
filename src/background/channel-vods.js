@@ -1,6 +1,7 @@
 // Background: which VODs of the auto-save channels may still have originals
 // to save (Twitch's API).
 import { GQL_MAX_FIELDS, gqlJson } from '../common/twitch-names.js';
+import { inParallel } from '../common/timing.js';
 import { leaveAlone } from './leave-alone.js';
 import { hoursAgo, log } from './background-state.js';
 
@@ -24,6 +25,11 @@ const LATE_AFTER_HOURS = 36;
 const LATE_PER_RUN = 10;
 /** An older VOD this close to the end of the window goes first, whatever its channel. */
 const LAST_CHANCE_HOURS = 24;
+/**
+ * Requests to Twitch's API at once. One after the other, 102 channels (7
+ * requests) took 2.5 to 3.1 s, no request more than 0.75 s (2026-12-23).
+ */
+const LIST_AT_ONCE = 8;
 /** The wait before asking Twitch again for the channels it didn't answer for. */
 const LIST_RETRY_MS = 3000;
 /** Don't redo a VOD more often than this. */
@@ -71,6 +77,18 @@ export function mutedSecondsOf(v) {
   return ((conn && conn.nodes) || []).reduce((sum, n) => sum + (Number(n && n.duration) || 0), 0);
 }
 
+/**
+ * Where Twitch's API says a VOD is muted: [[start, duration], ...] in seconds,
+ * or null when nothing is, or it didn't say.
+ */
+function mutedRangesOf(v) {
+  const nodes = (v.muteInfo && v.muteInfo.mutedSegmentConnection && v.muteInfo.mutedSegmentConnection.nodes) || [];
+  const ranges = nodes
+    .filter((n) => n && Number.isFinite(n.offset) && n.duration > 0)
+    .map((n) => [n.offset, n.duration]);
+  return ranges.length ? ranges : null;
+}
+
 /** How many of a channel's looks are kept (noteLasting). */
 const LASTING_KEPT = 8;
 /**
@@ -99,6 +117,8 @@ function lastingOf(ch) {
   if (!looks.some(([, there]) => !there)) return null;
   return looks.some(([, there]) => there) ? 'short' : 'none';
 }
+/** Whether a channel's sound was already gone at some look, and never lasted. */
+export const goesFast = (ch) => ['short', 'none'].includes(lastingOf(ch));
 /** The order of recent VODs by how long their channel keeps the originals. */
 const RECENT_FIRST = { short: 0, none: 0, long: 2 };
 /**
@@ -126,7 +146,7 @@ async function listVods(channels) {
     const fields = b.batch
       .map(
         (login, idx) =>
-          `c${idx}: user(login: ${JSON.stringify(login)}) { displayName videos(first: 5, type: ARCHIVE, sort: TIME) { edges { node { id title createdAt lengthSeconds status muteInfo { mutedSegmentConnection { nodes { duration } } } } } } }`,
+          `c${idx}: user(login: ${JSON.stringify(login)}) { displayName videos(first: 5, type: ARCHIVE, sort: TIME) { edges { node { id title createdAt lengthSeconds status muteInfo { mutedSegmentConnection { nodes { offset duration } } } } } } }`,
       )
       .join('\n');
     try {
@@ -140,11 +160,11 @@ async function listVods(channels) {
   const batches = [];
   for (let start = 0; start < channels.length; start += GQL_MAX_FIELDS)
     batches.push({ batch: channels.slice(start, start + GQL_MAX_FIELDS), data: null, error: null });
-  for (const b of batches) await ask(b);
+  await inParallel(batches, LIST_AT_ONCE, ask);
   const failed = batches.filter((b) => b.error);
   if (failed.length) {
     await new Promise((resolve) => setTimeout(resolve, LIST_RETRY_MS));
-    for (const b of failed) await ask(b);
+    await inParallel(failed, LIST_AT_ONCE, ask);
   }
   return batches;
 }
@@ -156,6 +176,8 @@ async function listVods(channels) {
  * after its stream ended, needs no new check, even if auto-save never saw it
  * (saved while watching) or forgot it.
  * `watched`: what you played of each VOD (leave-alone.js).
+ * `ranges`: a Map, given the muted stretches (mutedRangesOf) of the VODs to
+ * save whose stream just ended: their playlist may not show them yet.
  * - Channels with nothing to do get one summary line, not one line each (with
  *   "Channels I follow" there can be hundreds); the VODs to save are put in
  *   order once every channel is known (saveFirst).
@@ -172,9 +194,17 @@ async function listVods(channels) {
  *   for run-results.js).
  * - VODs older than Twitch's 60-day limit are forgotten.
  * - `state.listFails`: runs in a row in which Twitch didn't answer for some
- *   channels (auto-save-schedule.js then runs again soon).
+ *   channels (auto-save-schedule.js then runs again soon). `partial`: a run
+ *   for some channels only leaves it as it is.
+ * - The saved list can't say a VOD is done while its playlist lags: it may
+ *   not know every muted part yet.
  */
-export async function findWork(channels, state, force, saved = new Map(), watched = {}) {
+export async function findWork(
+  channels,
+  state,
+  force,
+  { saved = new Map(), watched = {}, ranges = null, partial = false } = {},
+) {
   const now = Date.now();
   const work = [];
   const quiet = { none: 0, done: 0, waiting: 0 };
@@ -224,6 +254,7 @@ export async function findWork(channels, state, force, saved = new Map(), watche
         if (
           !rec.done &&
           !live &&
+          !rec.lagChecks &&
           s &&
           s.restorable > 0 &&
           s.segments >= s.restorable &&
@@ -282,10 +313,12 @@ export async function findWork(channels, state, force, saved = new Map(), watche
         const late = !live && now - endedAt > LATE_AFTER_HOURS * 36e5;
         const lasting = lastingOf(ch);
         const hopeless = lasting === 'none' && now - endedAt < (WINDOW_HOURS - LAST_CHANCE_HOURS) * 36e5;
+        const muted = !live && now - endedAt < MUTE_LATE_HOURS * 36e5 ? mutedRangesOf(v) : null;
         candidates.push({
           id: v.id,
           rec,
           mutedSeconds,
+          muted,
           late,
           endedAt,
           lasting,
@@ -297,7 +330,7 @@ export async function findWork(channels, state, force, saved = new Map(), watche
       looked.push({ ch, notes });
     });
   }
-  state.listFails = batches.some((b) => b.error) ? (state.listFails || 0) + 1 : 0;
+  if (!partial) state.listFails = batches.some((b) => b.error) ? (state.listFails || 0) + 1 : 0;
   let lateTaken = 0;
   for (const c of candidates.sort(saveFirst)) {
     if (c.late && force !== 'all' && lateTaken >= LATE_PER_RUN) {
@@ -309,6 +342,7 @@ export async function findWork(channels, state, force, saved = new Map(), watche
       `${c.what}: to save${c.late ? ' (older VOD: Twitch may have kept "-unmuted" backups)' : c.lasting === 'short' || c.lasting === 'none' ? " (first: this channel's sound goes fast)" : ''}`,
     );
     c.rec.runMutedSeconds = c.mutedSeconds;
+    if (ranges && c.muted) ranges.set(c.id, c.muted);
     work.push(c.id);
   }
   for (const { ch, notes } of looked) {
