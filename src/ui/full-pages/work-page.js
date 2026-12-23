@@ -21,7 +21,7 @@ const CSS = `
     font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
   body { background: radial-gradient(1200px 500px at 50% -10%, #2a1650 0%, #0e0e10 60%) no-repeat, #0e0e10; }
   main { max-width: 560px; margin: 0 auto; padding: 48px 16px 64px; }
-  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 16px; color: #dcd0ff; }
+  .brand { display: flex; align-items: center; justify-content: center; gap: 10px; font-weight: 700; font-size: 16px; color: #dcd0ff; }
   .logo { width: 32px; height: 32px; }
   .hero { margin: 40px 0 24px; text-align: center; }
   .eq { display: inline-flex; gap: 5px; align-items: flex-end; height: 44px; margin-bottom: 16px; }
@@ -51,9 +51,12 @@ const CSS = `
   .what.ok { color: #22c55e; } .what.part { color: #fbbf24; } .what.bad { color: #f87171; }
   .next { color: #adadb8; font-size: 13px; margin: 12px 0 0; padding-top: 12px; border-top: 1px solid #26262c; }
   details { margin-top: 24px; color: #adadb8; font-size: 14px; }
-  summary { cursor: pointer; color: #bf94ff; }
+  summary { cursor: pointer; color: #bf94ff; text-align: center; }
   details p { margin: 8px 0; }
 `;
+
+/** Nothing to show for this long: the page says so (a save usually starts within seconds). */
+const SLOW_MS = 20000;
 
 /** A VOD's title, or its channel, or its id. */
 const vodName = (v) => v.title || v.channel || `VOD ${v.vodId || ''}`;
@@ -152,6 +155,7 @@ export function resultRows(finished) {
  * Draws the page and follows the hook's events. Auto-save runs a couple of
  * VODs at once (bridge/bridge.js): `active` holds vodId -> { vod, parts, els }
  * (els are kept, so the bars move smoothly), `finished` { vod, result }.
+ * Until a save starts, a page with no news for SLOW_MS says it can be closed.
  * After a run's end, a 'start' means the tab is used again for another run.
  * When every VOD of the run is saved, a new run can start meanwhile: its
  * 'start' shows it, and these stay out of its way.
@@ -204,6 +208,27 @@ export function renderWorkPage() {
     next,
   );
 
+  const smallerFill = h('span');
+  const smallerLeft = h('b');
+  const smallerRight = h('span');
+  const smallerBar = h(
+    'div',
+    {
+      class: 'bar total',
+      role: 'progressbar',
+      'aria-label': 'Parts made smaller',
+      'aria-valuemin': 0,
+      'aria-valuemax': 100,
+    },
+    smallerFill,
+  );
+  const smaller = h(
+    'section',
+    { class: 'card', hidden: '' },
+    h('div', { class: 'card-head' }, smallerLeft, smallerRight),
+    smallerBar,
+  );
+
   const list = h('ul');
   const savedText = h('span');
   const results = h(
@@ -237,7 +262,7 @@ export function renderWorkPage() {
     ),
   );
 
-  const main = h('main', null, h('div', { class: 'brand' }, logo, 'VOD Unmuter'), hero, now, results, why);
+  const main = h('main', null, h('div', { class: 'brand' }, logo, 'VOD Unmuter'), hero, now, smaller, results, why);
   document.body.append(main);
 
   let total = 0,
@@ -245,6 +270,29 @@ export function renderWorkPage() {
     shownPct = 0;
   const active = new Map();
   let finished = [];
+
+  let slowTimer = 0;
+  /** Something happened: the "taking longer" text waits again (`again`), or isn't needed. */
+  function news(again) {
+    clearTimeout(slowTimer);
+    if (again)
+      slowTimer = setTimeout(() => {
+        title.textContent = 'Taking longer than usual';
+        lead.textContent = 'You can close this tab: auto-save tries again by itself.';
+      }, SLOW_MS);
+  }
+  news(true);
+
+  /** How far making the saved audio smaller is. */
+  function drawSmaller(done, all) {
+    const pct = all ? Math.min(100, Math.round((done / all) * 100)) : 0;
+    smaller.hidden = !all;
+    smallerFill.style.width = pct + '%';
+    smallerBar.setAttribute('aria-valuenow', pct);
+    smallerLeft.textContent = `${done} of ${all} part${all === 1 ? '' : 's'} done`;
+    smallerRight.textContent = `${pct}%`;
+    document.title = `${pct}% · Making saved audio smaller · VOD Unmuter`;
+  }
 
   /** - Never backwards (a VOD's parts are still being counted while it saves). */
   function drawProgress() {
@@ -302,6 +350,7 @@ export function renderWorkPage() {
 
   window.addEventListener(WORK_EVENT, (ev) => {
     const d = ev.detail || {};
+    news(d.type === 'follows' && !total);
     if (d.type === 'start') {
       if (over) {
         over = false;
@@ -317,6 +366,7 @@ export function renderWorkPage() {
       title.textContent = 'Saving muted audio';
       lead.textContent = "You can keep using your other tabs. This one closes by itself when it's done.";
       now.hidden = false;
+      smaller.hidden = true;
       drawProgress();
     } else if (d.type === 'parts') {
       const a = active.get(String(d.vodId));
@@ -335,8 +385,13 @@ export function renderWorkPage() {
       over = true;
       now.hidden = true;
       title.textContent = 'Making the saved audio smaller';
-      lead.textContent = `Everything is saved. ${d.done} of ${d.total} parts checked, then this tab closes by itself.`;
-      document.title = 'Making saved audio smaller · VOD Unmuter';
+      lead.textContent = 'Everything is saved. This tab closes by itself after this step.';
+      drawSmaller(d.done || 0, d.total || 0);
+    } else if (d.type === 'follows') {
+      if (!total) {
+        title.textContent = 'Reading the channels you follow';
+        lead.textContent = "To know which channels to auto-save. This tab closes by itself when it's done.";
+      }
     } else if (d.type === 'menu') {
       if (!total) {
         title.textContent = 'Reading your saved audio';
@@ -346,6 +401,7 @@ export function renderWorkPage() {
       over = true;
       hero.classList.add('done');
       now.hidden = true;
+      smaller.hidden = true;
       title.textContent = 'All done';
       const t = savedTotals(finished);
       lead.textContent =

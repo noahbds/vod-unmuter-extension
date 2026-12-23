@@ -22,6 +22,9 @@
 - **Faster auto-save runs.** All channels are looked up at the same time
   (measured: 102 channels in 0.4 s instead of 2.5), and about half as many
   small files are asked for twice.
+- **A clearer background tab:** a progress bar while saved audio is made
+  smaller, and it says when it reads the channels you follow, or takes longer
+  than usual.
 - **Fewer requests to Twitch while playing.** Playing a muted part asked
   again for files the check had already ruled out: up to 5 requests for each
   part Twitch deleted. The muted file now plays at once.
