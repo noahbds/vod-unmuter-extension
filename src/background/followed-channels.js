@@ -6,7 +6,7 @@
 import { api, log } from './background-state.js';
 import { sendToTab, sendTo, TWITCH_TABS } from './work-tab.js';
 import { ACTION_FOLLOWS, VU_STORAGE } from '../common/messages.js';
-import { followedTaken } from '../common/settings-defaults.js';
+import { followedTaken, isPaused } from '../common/settings-defaults.js';
 import { isTwitchLogin } from '../common/twitch-names.js';
 
 /** How often the list is read again. */
@@ -33,6 +33,9 @@ export function autoList(settings, followed) {
   if (!settings.autoFollowed || !followed) return own.slice();
   return [...new Set(own.concat(followedTaken(settings, followed.logins)))];
 }
+
+/** autoList without the paused channels: the ones to look at now. */
+export const activeList = (settings, followed) => autoList(settings, followed).filter((c) => !isPaused(settings, c));
 
 /** autoList with the stored settings and list. */
 export async function currentAutoList() {

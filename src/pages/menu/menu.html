@@ -2,6 +2,7 @@
 <html>
   <head>
     <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Twitch VOD Unmuter</title>
     <link rel="stylesheet" href="menu.css" />
   </head>
@@ -9,6 +10,7 @@
     <header>
       <img src="../../icons/icon-48.png" alt="" width="24" height="24" />
       <h1>VOD Unmuter</h1>
+      <button type="button" id="openPage" class="link">Full page</button>
       <button
         type="button"
         id="statusDot"
@@ -45,207 +47,286 @@
 
     <!-- Settings: the player, then saving -->
     <section role="tabpanel" id="panel-settings" aria-labelledby="tab-settings">
-      <h2>In the player</h2>
-      <label class="row" title="Plays Twitch's original sound in muted parts, while Twitch still has it">
-        <span><strong>Restore muted audio</strong></span>
-        <input type="checkbox" id="enabled" data-reload />
-      </label>
-      <label class="row" title="Next to the player's settings button: how many muted parts were unmuted">
-        <span><strong>Counter</strong></span>
-        <input type="checkbox" id="badge" />
-      </label>
-      <label class="row" title="Unmuted parts in green, still muted in red; hover one for details">
-        <span><strong>Green seek bar</strong></span>
-        <input type="checkbox" id="recolor" />
-      </label>
-      <label class="row" title="Automatically jumps past muted parts whose sound Twitch already deleted">
-        <span><strong>Skip parts that stay muted</strong></span>
-        <input type="checkbox" id="skipMuted" />
-      </label>
-
-      <h2>Saving</h2>
-      <label class="row">
-        <span>
-          <strong>Save audio for later</strong>
-          <small>So VODs stay unmuted after Twitch deletes the sound</small>
-        </span>
-        <input type="checkbox" id="saveAudio" />
-      </label>
-      <div class="row sub" data-needs="saveAudio">
-        <label for="saveMode"><strong>What</strong><small id="saveModeHelp"></small></label>
-        <select id="saveMode">
-          <option value="whole">Whole VOD</option>
-          <option value="unplayed">Parts ahead of me</option>
-        </select>
+      <div class="boxes">
+        <div class="box">
+          <h2>In the player</h2>
+          <label class="row" title="Plays Twitch's original sound in muted parts, while Twitch still has it">
+            <span
+              ><strong>Restore muted audio</strong
+              ><small class="page-only"
+                >Plays Twitch's original sound in muted parts, while Twitch still has it</small
+              ></span
+            >
+            <input type="checkbox" id="enabled" data-reload />
+          </label>
+          <label class="row" title="Next to the player's settings button: how many muted parts were unmuted">
+            <span
+              ><strong>Counter</strong
+              ><small class="page-only"
+                >Next to the player's settings button: how many muted parts were unmuted</small
+              ></span
+            >
+            <input type="checkbox" id="badge" />
+          </label>
+          <label class="row" title="Unmuted parts in green, still muted in red; hover one for details">
+            <span
+              ><strong>Green seek bar</strong
+              ><small class="page-only">Unmuted parts in green, still muted in red; hover one for details</small></span
+            >
+            <input type="checkbox" id="recolor" />
+          </label>
+          <label class="row" title="Automatically jumps past muted parts whose sound Twitch already deleted">
+            <span
+              ><strong>Skip parts that stay muted</strong
+              ><small class="page-only"
+                >Automatically jumps past muted parts whose sound Twitch already deleted</small
+              ></span
+            >
+            <input type="checkbox" id="skipMuted" />
+          </label>
+        </div>
+        <div class="box">
+          <h2>Saving</h2>
+          <label class="row">
+            <span>
+              <strong>Save audio for later</strong>
+              <small>So VODs stay unmuted after Twitch deletes the sound</small>
+            </span>
+            <input type="checkbox" id="saveAudio" />
+          </label>
+          <div class="row sub" data-needs="saveAudio">
+            <label for="saveMode"><strong>What</strong><small id="saveModeHelp"></small></label>
+            <select id="saveMode">
+              <option value="whole">Whole VOD</option>
+              <option value="unplayed">Parts ahead of me</option>
+            </select>
+          </div>
+          <div class="row sub" data-needs="saveAudio">
+            <label for="saveQuality"><strong>Quality</strong><small id="saveQualityHelp"></small></label>
+            <select id="saveQuality">
+              <option value="original">Original</option>
+              <option value="high">High</option>
+              <option value="small">Small</option>
+            </select>
+          </div>
+          <div
+            class="row sub"
+            data-needs="saveAudio"
+            title="When full, the oldest saved VODs are deleted first (pinned ones are kept)"
+          >
+            <label for="maxStorageMB"
+              ><strong>Storage limit</strong
+              ><small class="page-only"
+                >When full, the oldest saved VODs are deleted first (pinned ones are kept)</small
+              ></label
+            >
+            <select id="maxStorageMB">
+              <option value="250">250 MB</option>
+              <option value="500">500 MB</option>
+              <option value="1000">1 GB</option>
+              <option value="2000">2 GB</option>
+              <option value="5000">5 GB</option>
+              <option value="10000">10 GB</option>
+              <option value="20000">20 GB</option>
+              <option value="50000">50 GB</option>
+              <option value="0">No limit</option>
+            </select>
+          </div>
+          <div class="row sub" data-needs="saveAudio" title="Twitch keeps VODs up to 60 days. Pinned VODs are kept">
+            <label for="keepDays"
+              ><strong>Keep for</strong
+              ><small class="page-only">Twitch keeps VODs up to 60 days. Pinned VODs are kept</small></label
+            >
+            <select id="keepDays">
+              <option value="7">7 days</option>
+              <option value="30">30 days</option>
+              <option value="60">60 days</option>
+              <option value="180">6 months</option>
+              <option value="0">Always</option>
+            </select>
+          </div>
+          <label
+            class="row sub"
+            data-needs="saveAudio"
+            title="At least 90% of the VOD really played. Pinned VODs, and VODs open in a tab, are kept"
+          >
+            <span
+              ><strong>Delete after I've watched it</strong
+              ><small>A day after you last played a VOD you watched whole</small></span
+            >
+            <input type="checkbox" id="deleteWatched" />
+          </label>
+        </div>
       </div>
-      <div class="row sub" data-needs="saveAudio">
-        <label for="saveQuality"><strong>Quality</strong><small id="saveQualityHelp"></small></label>
-        <select id="saveQuality">
-          <option value="original">Original</option>
-          <option value="high">High</option>
-          <option value="small">Small</option>
-        </select>
-      </div>
-      <div
-        class="row sub"
-        data-needs="saveAudio"
-        title="When full, the oldest saved VODs are deleted first (pinned ones are kept)"
-      >
-        <label for="maxStorageMB"><strong>Storage limit</strong></label>
-        <select id="maxStorageMB">
-          <option value="250">250 MB</option>
-          <option value="500">500 MB</option>
-          <option value="1000">1 GB</option>
-          <option value="2000">2 GB</option>
-          <option value="5000">5 GB</option>
-          <option value="10000">10 GB</option>
-          <option value="20000">20 GB</option>
-          <option value="50000">50 GB</option>
-          <option value="0">No limit</option>
-        </select>
-      </div>
-      <div class="row sub" data-needs="saveAudio" title="Twitch keeps VODs up to 60 days. Pinned VODs are kept">
-        <label for="keepDays"><strong>Keep for</strong></label>
-        <select id="keepDays">
-          <option value="7">7 days</option>
-          <option value="30">30 days</option>
-          <option value="60">60 days</option>
-          <option value="180">6 months</option>
-          <option value="0">Always</option>
-        </select>
-      </div>
-      <label
-        class="row sub"
-        data-needs="saveAudio"
-        title="At least 90% of the VOD really played. Pinned VODs, and VODs open in a tab, are kept"
-      >
-        <span
-          ><strong>Delete after I've watched it</strong
-          ><small>A day after you last played a VOD you watched whole</small></span
-        >
-        <input type="checkbox" id="deleteWatched" />
-      </label>
       <p class="note" id="note" hidden>Reload the VOD for this to take effect.</p>
     </section>
 
     <!-- Auto-save -->
     <section role="tabpanel" id="panel-auto" aria-labelledby="tab-auto" hidden>
-      <p class="intro" data-needs="saveAudio">
-        New VODs from these channels are saved in the background, while Twitch still has the sound.
-      </p>
       <p class="intro off-note" data-off="saveAudio" hidden>
         Turn on <b>Save audio for later</b> in Settings to use auto-save.
       </p>
-      <form id="addChannel" class="add" data-needs="saveAudio">
-        <input
-          id="channelInput"
-          type="text"
-          placeholder="Channel name or twitch.tv link"
-          autocomplete="off"
-          spellcheck="false"
-          aria-label="Channel to auto-save"
-        />
-        <button type="submit">Add</button>
-      </form>
-      <p id="channelError" class="error" hidden></p>
-      <div id="suggest" class="suggest" data-needs="saveAudio" hidden></div>
-      <div id="channels" class="list" data-needs="saveAudio"></div>
-      <details id="followedBox" class="followed" data-needs="saveAudio" hidden>
-        <summary id="followedSummary"></summary>
-        <div id="followedList" class="list"></div>
-      </details>
-      <details id="leftOutBox" class="followed" data-needs="saveAudio" hidden>
-        <summary id="leftOutSummary"></summary>
-        <div id="leftOutList" class="list"></div>
-      </details>
-      <p id="autoNote" class="note" hidden></p>
-      <div class="row-actions" data-needs="saveAudio">
-        <small
-          class="muted"
-          title="Twitch mutes a VOD minutes after its stream ends: while a channel is live and for 3 hours after, Twitch is asked every 2 minutes (30 seconds just after the end), and new muting is saved at once"
-          >Checked every 20 minutes, and right after a stream ends</small
-        >
-        <button type="button" id="checkNow">Check now</button>
+      <div class="columns" data-only="saveAudio">
+        <div class="main">
+          <div id="runCard" class="card">
+            <div class="line">
+              <b id="runTitle" role="status">Auto-save</b>
+              <button type="button" id="checkNow">Check now</button>
+            </div>
+            <div
+              id="runBar"
+              class="meter"
+              role="progressbar"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              aria-label="Progress"
+              hidden
+            >
+              <div id="runFill"></div>
+            </div>
+            <small id="runDetail"></small>
+          </div>
+          <div id="problems" class="problems"></div>
+          <form id="addChannel" class="add">
+            <input
+              id="channelInput"
+              type="text"
+              placeholder="Find or add a channel, or paste a VOD link"
+              autocomplete="off"
+              spellcheck="false"
+              aria-label="Find or add a channel, or paste a VOD link"
+            />
+            <button type="submit" id="addButton">Add</button>
+          </form>
+          <p id="channelError" class="error" role="alert" hidden></p>
+          <p id="autoSaid" class="note" role="status" hidden></p>
+          <div id="suggest" class="suggest" hidden></div>
+          <div id="autoFilters" class="chips" role="group" aria-label="Show"></div>
+          <p id="noChannels" class="muted" hidden></p>
+          <div id="channels" class="list"></div>
+          <button type="button" id="showAll" class="wide-button" hidden></button>
+          <details id="activityBox" class="fold">
+            <summary>Recent activity</summary>
+            <div id="activity" class="list"></div>
+          </details>
+          <details id="autoOptions" class="fold">
+            <summary>Options</summary>
+            <label
+              class="row"
+              title="Reads the channels you follow with your Twitch login (it only goes to Twitch), every few hours"
+            >
+              <span
+                ><strong>Channels I follow</strong><small>Also auto-save every channel you follow on Twitch</small
+                ><small id="followedNote"></small
+              ></span>
+              <input type="checkbox" id="autoFollowed" />
+            </label>
+            <div class="row">
+              <label for="autoDownloads"><strong>Downloads</strong><small id="autoDownloadsHelp"></small></label>
+              <select id="autoDownloads">
+                <option value="all">Everything</option>
+                <option value="small">Small files</option>
+              </select>
+            </div>
+            <label
+              class="row"
+              title="When no Twitch tab is open, briefly open twitch.tv/robots.txt in the background to save"
+            >
+              <span
+                ><strong>Open a Twitch tab if needed</strong><small>In the background, only while saving</small></span
+              >
+              <input type="checkbox" id="autoOpenTab" />
+            </label>
+            <label class="row">
+              <span><strong>Notifications</strong><small>When a VOD is saved, or can't be</small></span>
+              <input type="checkbox" id="notify" />
+            </label>
+            <p class="note">
+              Channels are checked every 20 minutes. While one is live and for 3 hours after, Twitch is asked every 2
+              minutes, and new muting is saved at once.
+            </p>
+          </details>
+        </div>
+        <aside id="autoDetails" class="details" aria-label="Channel details"></aside>
       </div>
-      <h2 data-needs="saveAudio">Options</h2>
-      <label
-        class="row"
-        data-needs="saveAudio"
-        title="Reads the channels you follow with your Twitch login (it only goes to Twitch), every few hours"
-      >
-        <span><strong>Channels I follow</strong><small>Also auto-save every channel you follow on Twitch</small></span>
-        <input type="checkbox" id="autoFollowed" />
-      </label>
-      <div class="row" data-needs="saveAudio">
-        <label for="autoDownloads"><strong>Downloads</strong><small id="autoDownloadsHelp"></small></label>
-        <select id="autoDownloads">
-          <option value="all">Everything</option>
-          <option value="small">Small files</option>
-        </select>
-      </div>
-      <label
-        class="row"
-        data-needs="saveAudio"
-        title="When no Twitch tab is open, briefly open twitch.tv/robots.txt in the background to save"
-      >
-        <span><strong>Open a Twitch tab if needed</strong></span>
-        <input type="checkbox" id="autoOpenTab" />
-      </label>
-      <label class="row" data-needs="saveAudio">
-        <span><strong>Notifications</strong><small>When a VOD is saved, or can't be</small></span>
-        <input type="checkbox" id="notify" />
-      </label>
     </section>
 
     <!-- Saved audio -->
     <section role="tabpanel" id="panel-saved" aria-labelledby="tab-saved" hidden>
-      <div id="storage" class="storage"></div>
-      <div class="row-actions">
-        <button type="button" id="backup" title="Export saved audio to a file, or import a backup">
-          Back up / restore…
-        </button>
-        <button type="button" id="deleteAll" class="danger" hidden>Delete all</button>
+      <div class="columns saved">
+        <div class="side">
+          <div id="savedFilters" class="chips" role="group" aria-label="Show"></div>
+          <div id="savedChannels" class="channels" role="group" aria-label="Channels"></div>
+        </div>
+        <div class="main">
+          <div id="storage" class="storage"></div>
+          <div class="add" id="savedTools" hidden>
+            <input
+              id="savedFilter"
+              type="search"
+              placeholder="Search titles and channels"
+              autocomplete="off"
+              spellcheck="false"
+              aria-label="Search saved VODs"
+            />
+            <select id="savedOrder" aria-label="Order">
+              <option value="channel">By channel</option>
+              <option value="newest">Newest</option>
+              <option value="biggest">Biggest</option>
+              <option value="expiring">Expiring first</option>
+            </select>
+          </div>
+          <p id="savedSaid" class="note" role="status" hidden></p>
+          <div id="savedMessage"><p class="muted">Loading…</p></div>
+          <div id="saved" class="list"></div>
+          <button type="button" id="showMore" class="wide-button" hidden></button>
+          <div class="row-actions">
+            <button type="button" id="backup">Back up / restore…</button>
+            <button type="button" id="deleteAll" class="danger" hidden>Delete all</button>
+          </div>
+        </div>
+        <aside id="savedDetails" class="details" aria-label="VOD details"></aside>
       </div>
-      <div id="deadNotice" class="row-actions" hidden></div>
-      <input
-        id="savedFilter"
-        class="filter"
-        type="search"
-        placeholder="Filter by channel or title…"
-        autocomplete="off"
-        spellcheck="false"
-        aria-label="Filter saved VODs"
-        hidden
-      />
-      <div id="saved" class="list" aria-live="polite"><p class="muted">Loading…</p></div>
+      <div class="bottom-bars">
+        <div id="undoBar" class="bottom-bar" role="status" hidden></div>
+        <div id="selection" class="bottom-bar" role="group" aria-label="Selected VODs" hidden></div>
+      </div>
     </section>
 
     <!-- Help -->
     <section role="tabpanel" id="panel-help" aria-labelledby="tab-help" hidden>
-      <div id="status" class="status-box" aria-live="polite">Status: checking…</div>
-      <div class="row-actions">
-        <small class="muted">Something wrong? Paste this in an issue</small>
-        <button type="button" id="copyDiag" title="Copy a diagnostic report to paste in a GitHub issue">
-          Copy report
-        </button>
+      <div class="boxes">
+        <div class="box">
+          <h2 class="page-only">Is it working?</h2>
+          <div id="status" class="status-box" aria-live="polite">Status: checking…</div>
+          <div class="row-actions">
+            <small class="muted">Something wrong? Paste this in an issue</small>
+            <button type="button" id="copyDiag" title="Copy a diagnostic report to paste in a GitHub issue">
+              Copy report
+            </button>
+          </div>
+          <label class="row">
+            <span><strong>Debug logging</strong><small>Every check, splice and save in the console (F12)</small></span>
+            <input type="checkbox" id="debug" />
+          </label>
+        </div>
+        <div class="box">
+          <h2 class="page-only">Learn more</h2>
+          <ul class="links">
+            <li><a href="../welcome/welcome.html" target="_blank">What the extension can and can't do</a></li>
+            <li>
+              <a href="https://github.com/noahbds/vod-unmuter-extension#readme" target="_blank" rel="noopener"
+                >Full guide</a
+              >
+            </li>
+            <li>
+              <a href="https://github.com/noahbds/vod-unmuter-extension/issues" target="_blank" rel="noopener"
+                >Report a problem</a
+              >
+            </li>
+          </ul>
+        </div>
       </div>
-      <label class="row">
-        <span><strong>Debug logging</strong><small>Every check, splice and save in the console (F12)</small></span>
-        <input type="checkbox" id="debug" />
-      </label>
-      <ul class="links">
-        <li><a href="welcome.html" target="_blank">What the extension can and can't do</a></li>
-        <li>
-          <a href="https://github.com/noahbds/vod-unmuter-extension#readme" target="_blank" rel="noopener"
-            >Full guide</a
-          >
-        </li>
-        <li>
-          <a href="https://github.com/noahbds/vod-unmuter-extension/issues" target="_blank" rel="noopener"
-            >Report a problem</a
-          >
-        </li>
-      </ul>
     </section>
 
     <script src="menu.js"></script>
