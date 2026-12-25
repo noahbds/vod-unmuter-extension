@@ -1,7 +1,8 @@
 // Background: what each auto-saved VOD gave, the toolbar badge, and the
 // optional notifications.
 import { api, EMPTY_STATE, log, session, updateState } from './background-state.js';
-import { currentAutoList } from './followed-channels.js';
+import { activeList, getFollowed } from './followed-channels.js';
+import { noteActivity } from './activity.js';
 import { isLagging, MUTE_LATE_HOURS, MUTE_SLACK_SECONDS, noteLasting } from './channel-vods.js';
 import { noteMuteResult } from '../dev/collect/background/mute-watch.js';
 
@@ -31,11 +32,12 @@ const isProblem = (err) => !!err && !SUB_ONLY.test(err);
  */
 export const badgeHooks = { dev: null };
 
-/** Shows the badge from the stored state. Only channels still in the list count. */
+/** Shows the badge from the stored state. Only channels still in the list, and not paused, count. */
 export async function refreshBadge() {
   if (!api.action) return;
   const { autoState } = await api.storage.local.get({ autoState: EMPTY_STATE });
-  const autoChannels = await currentAutoList();
+  const settings = await api.storage.sync.get({ autoChannels: [], autoFollowed: false, leftOut: [], channelRules: {} });
+  const autoChannels = activeList(settings, settings.autoFollowed ? await getFollowed() : null);
   const { autoBusyUntil } = await session.get({ autoBusyUntil: 0 });
   const vods = Object.values(autoState.vods || {}).filter((v) => autoChannels.includes(v.channel));
   const problem =
@@ -107,6 +109,7 @@ async function notify(rec, result, before) {
  *   update doesn't say: its muted parts count).
  * - "Small files": the parts only a big file has (`tooBig`) don't count
  *   as restorable, so the VOD can be done without them.
+ * - A VOD asked for in the menu (save-asked.js) has its answer.
  * - Subscriber-only without a subscription: retrying every 15 minutes won't
  *   change that. Try again only every 3 hours (in case you subscribe).
  */
@@ -137,12 +140,28 @@ export function recordResult(result) {
     const rec = state.vods[result.vodId] || (state.vods[result.vodId] = { channel: '' });
     const before = rec.saved || 0;
     const wasError = rec.error;
+    const hadLostAll = !!rec.muted && !rec.restorable;
+    const lostAll = !!result.muted && !result.restorable;
     Promise.resolve().then(() => {
       if (result.ok ? (result.saved || 0) > before || result.limitReached : result.error !== wasError)
         notify(rec, result, before);
+      if (!result.ok || (result.saved || 0) > before || result.limitReached || (lostAll && !hadLostAll))
+        noteActivity({
+          at: Date.now(),
+          vodId: String(result.vodId),
+          channel: rec.channel || '',
+          title: rec.title || '',
+          saved: result.saved || 0,
+          muted: result.muted || 0,
+          restorable: result.restorable || 0,
+          bytes: result.bytes || 0,
+          error: result.ok ? '' : result.error || 'failed',
+          limitReached: !!result.limitReached,
+        });
     });
     Object.assign(rec, {
       running: false,
+      asked: false,
       lastRun: Date.now(),
       muted: result.muted || 0,
       restorable: (result.restorable || 0) - (result.tooBig || 0),

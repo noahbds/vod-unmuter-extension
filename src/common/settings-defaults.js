@@ -20,16 +20,21 @@ export const DEFAULTS = Object.freeze({
   deleteWatched: false,
   autoChannels: [],
   leftOut: [],
+  channelRules: {},
 });
-/** The ones that are a list of channels: the popup's Auto-save tab edits them. */
-const CHANNEL_LISTS = ['autoChannels', 'leftOut'];
+/**
+ * The ones about channels: the popup's Auto-save tab edits them.
+ * `channelRules`: login -> { paused?: true, keepDays? }, only for channels
+ * with a rule (browsers keep at most 8 KB per synced setting).
+ */
+const CHANNEL_LISTS = ['autoChannels', 'leftOut', 'channelRules'];
 /**
  * The ones the popup shows as controls, and a backup file may restore (the
- * lists of channels are handled on their own).
+ * ones about channels are handled on their own).
  */
 export const SETTING_KEYS = Object.keys(DEFAULTS).filter((k) => !CHANNEL_LISTS.includes(k));
 /** A fresh copy of the defaults (with lists of its own: never share those). */
-export const defaultSettings = () => Object.assign({}, DEFAULTS, { autoChannels: [], leftOut: [] });
+export const defaultSettings = () => Object.assign({}, DEFAULTS, { autoChannels: [], leftOut: [], channelRules: {} });
 
 /** Auto-save has something to do: saving is on, and channels are picked. */
 export const autoSaveOn = (s) => !!s.saveAudio && (!!s.autoFollowed || (s.autoChannels || []).length > 0);
@@ -55,6 +60,22 @@ const CHOICES = {
   autoDownloads: ['all', 'small'],
 };
 
+/** Channel rules from outside the menu, or after a change: only valid ones that say something, sorted. */
+export function cleanRules(rules) {
+  const out = {};
+  const given = rules && typeof rules === 'object' ? rules : {};
+  for (const login of cleanLogins(Object.keys(given))) {
+    const r = given[login] || {};
+    const rule = {};
+    if (r.paused === true) rule.paused = true;
+    if (CHOICES.keepDays.includes(r.keepDays)) rule.keepDays = r.keepDays;
+    if (Object.keys(rule).length) out[login] = rule;
+  }
+  return out;
+}
+/** Whether auto-save is paused for a channel. */
+export const isPaused = (s, login) => !!((s.channelRules || {})[login] || {}).paused;
+
 /**
  * Settings from outside the menu (a backup file, through the page): known
  * keys only, of the right type, with values the menu could have set.
@@ -71,5 +92,7 @@ export function cleanSettings(incoming) {
     } else if (typeof v === typeof DEFAULTS[k]) out[k] = v;
   }
   if (Array.isArray(incoming.leftOut)) out.leftOut = cleanLogins(incoming.leftOut);
+  if (incoming.channelRules && typeof incoming.channelRules === 'object')
+    out.channelRules = cleanRules(incoming.channelRules);
   return out;
 }

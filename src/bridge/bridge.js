@@ -16,6 +16,7 @@ import {
   ACTION_DEV,
   ACTION_DIAG,
   ACTION_FOLLOWS,
+  ACTION_PROGRESS,
   fromPage,
   PAGE_ADD_AUTO_CHANNEL,
   PAGE_APPLY_BACKUP_SETTINGS,
@@ -29,6 +30,7 @@ import {
   postToPage,
   VU_AUTO_CHECK_NOW,
   VU_AUTO_PING,
+  VU_AUTO_PROGRESS,
   VU_AUTOSAVE,
   VU_AUTOSAVE_COMPRESSED,
   VU_AUTOSAVE_DONE,
@@ -289,6 +291,28 @@ async function runAutoSave(msg) {
   } catch (e) {}
 }
 
+/** A count from the page: any script on twitch.tv could answer in its place. */
+const count = (n) => Math.max(0, Math.floor(Number(n)) || 0);
+/** A text from the page, not too long. */
+const words = (s) => String(s || '').slice(0, 200);
+/** How far this tab's auto-save is, for the menu. */
+async function autoProgress() {
+  const p = (await askPage({ action: ACTION_PROGRESS }, 3000)) || {};
+  return {
+    busy: autoBusy,
+    compressing: compressing > 0,
+    done: count(p.done),
+    total: count(p.total),
+    active: (Array.isArray(p.active) ? p.active.slice(0, 5) : []).map((a) => ({
+      channel: words(a && a.channel),
+      title: words(a && a.title),
+      saved: count(a && a.saved),
+      restorable: count(a && a.restorable),
+    })),
+    smaller: p.smaller ? { done: count(p.smaller.done), total: count(p.smaller.total) } : null,
+  };
+}
+
 /**
  * The extension's messages (background.js, menu-requests.js).
  * - STORAGE (the popup, through the background: list, delete, pin, compress,
@@ -297,6 +321,7 @@ async function runAutoSave(msg) {
  *   the Dev page's searches (without them the page answered every search with
  *   the newest lines, unfiltered).
  * - AUTO_PING: is an auto-save running here?
+ * - AUTO_PROGRESS: how far it is (autoProgress).
  * - AUTOSAVE (the background: save these VODs): answered at once, then saved
  *   (runAutoSave), unless one is already running here.
  */
@@ -326,6 +351,11 @@ function onExtensionMessage(msg, sender, sendResponse) {
   if (msg.vu === VU_AUTO_PING) {
     sendResponse({ busy: autoBusy, compressing: compressing > 0 });
     return undefined;
+  }
+
+  if (msg.vu === VU_AUTO_PROGRESS) {
+    autoProgress().then(sendResponse);
+    return true;
   }
 
   if (msg.vu === VU_AUTOSAVE) {

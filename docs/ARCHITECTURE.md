@@ -79,7 +79,9 @@ background/            background.js registers every listener; auto-save:
                        VODs (channel-vods), which tab (work-tab), results and
                        badge (run-results), streams that just ended
                        (stream-end-watch), followed channels, VODs left alone,
-                       the menu's saved-audio requests (menu-requests)
+                       the menu's requests: saved audio (menu-requests),
+                       deletions with undo (delete-later), VODs asked for
+                       (save-asked), recent activity (activity)
 bridge/                bridge.js: settings to the page, the menu's requests and
                        auto-saves to the page, backup settings back
 hook/                  hook-core.js (page and worker), hook-page.js, hook-worker.js
@@ -102,9 +104,12 @@ store-worker/          the storage worker: owns the IndexedDB (saved audio,
 ui/                    the counter, panel, seek bar, skip-muted, diagnostics
   full-pages/          the extension's pages inside twitch.tv: backup, work tab
 pages/                 the extension's own pages
-  menu/                the toolbar menu, one file per tab
+  menu/                the toolbar menu, one file per tab; the parts of the
+                       two big ones are in auto-save/ and saved/, where the
+                       *-model.js files are pure (what to show)
   welcome/             the first-run page
-  page-parts/          used by both
+  page-parts/          shared: lists that redraw only what changed, action
+                       menus, filters, dialogs, requests
   dev/                 the Dev page (dev-debugging only)
 dev/                   dev-debugging only: the developer tools (below)
 common/                library, any bundle: settings defaults, messages, Twitch
@@ -155,8 +160,9 @@ background opens its own (`background/work-tab.js`) and closes it after.
 The extension's own storage holds the rest:
 
 - `storage.sync`: the settings (`common/settings-defaults.js`) and the
-  auto-save channels;
-- `storage.local`: auto-save's state, results and followed channels;
+  auto-save channels, with each one's own options (`channelRules`);
+- `storage.local`: auto-save's state, results, recent activity and followed
+  channels, and the deletions that can still be undone;
 - `storage.session` (`storage.local` where a browser has none): short-lived
   state of the background and the menu's caches.
 

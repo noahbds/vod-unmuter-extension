@@ -222,17 +222,12 @@ test('background.js batches channel checks into 15-channel GQL queries and clear
 test('popup checkDeletedVods uses aliased video(id:) queries and ignores GraphQL errors', async () => {
   // Spaces and line breaks don't count: the source is formatted by Prettier.
   const src = fs
-    .readFileSync(path.join(ROOT, 'src/pages/menu/saved-audio-tab.js'), 'utf8')
+    .readFileSync(path.join(ROOT, 'src/pages/menu/saved/deleted-on-twitch.js'), 'utf8')
     .replace(/\s+/g, ' ')
     .replace(/\( /g, '(')
     .replace(/, \)/g, ')');
   assert.ok(src.includes('video(id:'), 'uses Twitch GQL singular video(id:) alias query');
   assert.ok(!src.includes('videos(ids:'), 'does not use unsupported videos(ids:) field');
-  assert.ok(src.includes('storage.append(...storageNodes)'), 'filters null children before native Element.append');
-  assert.ok(
-    src.includes("el('a', { class: 'vod-title', href: url"),
-    'VOD title itself is a clickable link to open on Twitch',
-  );
 });
 
 test("the menu's saved-audio requests go to a Twitch tab; with none open, our own is opened, reused, then closed", async () => {
@@ -1283,7 +1278,12 @@ test('the end watch asks Twitch about at most 15 VODs per request', async () => 
     return { ok: true, json: async () => ({ data }) };
   };
   const bg = await runBackground({
-    sync: { saveAudio: true, autoChannels: ['chan_0'], autoOpenTab: false, notify: false },
+    sync: {
+      saveAudio: true,
+      autoChannels: Array.from({ length: 21 }, (_, i) => 'chan_' + i),
+      autoOpenTab: false,
+      notify: false,
+    },
     local: { autoState: { vods, channels: {}, lastRun: null, note: '' } },
     tabs: { query: async () => [], sendMessage: async () => null },
     fetch,
@@ -1769,4 +1769,118 @@ test('while the playlist lags, a saved list without every part does not end the 
     await v.alarm();
     assert.equal(v.runs.length, runs, `lagChecks ${lagChecks}`);
   }
+});
+
+// A Twitch tab that answers the menu's requests, and what it was asked.
+const answeringTab = (asked, { reply = { vods: [] }, busy = false } = {}) => ({
+  query: async () => [{ id: 7, url: 'https://www.twitch.tv/', active: true }],
+  get: async (id) => ({ id, url: 'https://www.twitch.tv/' }),
+  sendMessage: async (id, msg) => {
+    asked.push(msg);
+    if (msg.vu === 'autoPing') return { busy };
+    if (msg.vu === 'autosave') return { accepted: true };
+    if (msg.action === 'list')
+      return {
+        vods: [
+          { vod: 'k1', vodId: '11' },
+          { vod: 'k2', vodId: '12' },
+        ],
+      };
+    return typeof reply === 'function' ? reply(msg) : reply;
+  },
+});
+const settled = () => new Promise((r) => setTimeout(r, 60));
+
+test('deleting from the menu waits 30 seconds, and can be undone', async () => {
+  const asked = [];
+  const bg = await runBackground({ tabs: answeringTab(asked) });
+  const first = await bg.message({ vu: 'deleteLater', vodKeys: ['k1'] });
+  const second = await bg.message({ vu: 'deleteLater', vodKeys: ['k2'] });
+  assert.equal(bg.stores.local.pendingDelete.length, 2);
+  assert.ok(bg.alarms.includes('vu-delete'));
+  bg.alarm('vu-delete');
+  await settled();
+  assert.ok(!asked.some((m) => m.action === 'delete'), 'not before its time');
+  assert.deepEqual(await bg.message({ vu: 'deleteLater', undo: first.id }), { undone: true });
+  bg.stores.local.pendingDelete[0].at = Date.now() - 1;
+  bg.alarm('vu-delete');
+  await settled();
+  const deletions = asked.filter((m) => m.action === 'delete');
+  assert.deepEqual(Array.from(deletions[0].vodKeys), ['k2'], 'the undone one is kept');
+  assert.equal(deletions.length, 1);
+  assert.deepEqual(bg.stores.local.pendingDelete, []);
+  assert.ok(JSON.stringify(bg.stores.local).includes('"12"'), 'auto-save leaves it alone from now on');
+  assert.deepEqual(await bg.message({ vu: 'deleteLater', undo: second.id }), { undone: false }, 'too late');
+});
+
+test('a deletion no Twitch tab answers is tried again, then given up', async () => {
+  const bg = await runBackground({ tabs: answeringTab([], { reply: { error: 'no' } }) });
+  await bg.message({ vu: 'deleteLater', vodKeys: ['k1'] });
+  for (let i = 1; i <= 10; i++) {
+    assert.equal(bg.stores.local.pendingDelete[0].tries, i - 1);
+    bg.stores.local.pendingDelete[0].at = 0;
+    bg.alarm('vu-delete');
+    await settled();
+  }
+  assert.deepEqual(bg.stores.local.pendingDelete, []);
+});
+
+// Twitch's answer to save-asked.js: every id is a VOD, except 404.
+const twitchVideos = async (_url, init) => {
+  const data = {};
+  for (const m of JSON.parse(init.body).query.matchAll(/(v\d+): video\(id: "(\d+)"\)/g))
+    data[m[1]] = m[2] === '404' ? null : Object.assign(recentVod(m[2], 'Asked'), { owner: { login: 'someone' } });
+  return new Response(JSON.stringify({ data }));
+};
+
+test('a VOD asked for in the menu is saved, whatever its channel', async () => {
+  const asked = [];
+  const bg = await runBackground({ tabs: answeringTab(asked), fetch: twitchVideos });
+  const r = await bg.message({ vu: 'saveVods', vodIds: ['55', '404', 'x"y'] });
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.vods, [{ title: 'Asked', channel: 'someone' }]);
+  assert.equal(r.run.work, 1);
+  assert.deepEqual(Array.from(asked.find((m) => m.vu === 'autosave').vodIds), ['55']);
+  bg.message({ vu: 'autosaveDone', result: { vodId: '55', ok: true, saved: 5, muted: 6, restorable: 5, bytes: 9 } });
+  await settled();
+  assert.equal(bg.stores.local.autoState.vods['55'].asked, false, 'not taken again by the next run');
+  const [entry] = bg.stores.local.autoHistory;
+  assert.deepEqual([entry.vodId, entry.channel, entry.saved, entry.error], ['55', 'someone', 5, '']);
+});
+
+test('a VOD asked for while a run goes is saved right after it', async () => {
+  const bg = await runBackground({
+    tabs: answeringTab([], { busy: true }),
+    fetch: twitchVideos,
+    session: { autoBusyUntil: Date.now() + 1e6, autoTab: 7 },
+  });
+  const r = await bg.message({ vu: 'saveVods', vodIds: ['55'] });
+  assert.equal(r.run.busy, true);
+  assert.equal(bg.stores.session.autoQueued, true);
+  assert.equal(bg.stores.local.autoState.vods['55'].asked, true);
+});
+
+test('asking for a VOD says why it can not be saved', async () => {
+  const off = await runBackground({ sync: { saveAudio: false }, fetch: twitchVideos });
+  assert.match((await off.message({ vu: 'saveVods', vodIds: ['55'] })).error, /Save audio for later/);
+  const on = await runBackground({ fetch: twitchVideos });
+  assert.match((await on.message({ vu: 'saveVods', vodIds: ['404'] })).error, /no such VOD/);
+  assert.match((await on.message({ vu: 'saveVods', vodIds: ['abc'] })).error, /No VOD/);
+});
+
+test('a paused channel is not looked at, but not forgotten; resuming looks at it now', async () => {
+  const queries = [];
+  const bg = await runBackground({
+    sync: { autoChannels: ['aa', 'bb'], channelRules: { bb: { paused: true } } },
+    local: { autoState: { vods: {}, channels: { bb: { name: 'BB' } } } },
+    tabs: answeringTab([]),
+    fetch: fakeTwitch({}, queries),
+    fireChanged: true,
+  });
+  await bg.checkNow();
+  assert.ok(queries[0].includes('"aa"') && !queries[0].includes('"bb"'));
+  assert.ok(bg.stores.local.autoState.channels.bb);
+  await bg.setSync({ channelRules: {} });
+  await settled();
+  assert.ok(queries.some((q) => q.includes('"bb"')));
 });

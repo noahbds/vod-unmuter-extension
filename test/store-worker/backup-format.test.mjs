@@ -112,6 +112,20 @@ test('expireSaved deletes old saves, except pinned ones', async () => {
   );
 });
 
+test('expireSaved: a channel can have its own time', async () => {
+  const old = async (rules, keepDays) => {
+    await reset();
+    await seed();
+    await saved.updateVodInfo(VOD_A, { savedAt: Date.now() - 10 * 864e5, channel: 'Lirik' });
+    await saved.updateVodInfo(VOD_B, { savedAt: Date.now() - 10 * 864e5, channel: 'other' });
+    await saved.expireSaved(keepDays, rules);
+    return (await saved.listSaved()).map((v) => v.vod);
+  };
+  assert.deepEqual(await old({ lirik: { keepDays: 5 } }, 0), [VOD_B], 'shorter than the setting');
+  assert.deepEqual(await old({ lirik: { keepDays: 0 } }, 5), [VOD_A], 'always kept');
+  assert.equal((await old({ lirik: { paused: true } }, 0)).length, 2, 'a rule about something else');
+});
+
 test('export: a VOD of more than one batch comes back whole', async () => {
   await reset();
   for (let n = 1; n <= 95; n++)

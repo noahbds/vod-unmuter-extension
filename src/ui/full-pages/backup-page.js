@@ -60,12 +60,12 @@ export async function renderBackupPage() {
   const exportBox = h('div', { class: 'card' });
   main.append(h('h2', null, 'Export'), exportBox);
   const exportStatus = h('span', { class: 'muted' });
-  /** - "&vod=<folder>": opened from one VOD's export button: only that one. */
+  /** Draws the box. "&vod=<folder>" in the address, once or more: opened from the menu's Export, only those are ticked. */
   async function drawExport() {
     exportBox.replaceChildren();
     const vods = (await store.list()).sort((a, b) => b.savedAt - a.savedAt);
-    const only = (location.hash.match(/[&?]vod=([^&]+)/) || [])[1];
-    let includeCfg = !only;
+    const only = [...location.hash.matchAll(/[&?]vod=([^&]+)/g)].map((m) => decodeURIComponent(m[1]));
+    let includeCfg = !only.length;
     const cfgBtn = h(
       'button',
       {
@@ -106,7 +106,7 @@ export async function renderBackupPage() {
     }
     for (const v of vods) {
       const cb = h('input', { type: 'checkbox', 'data-vod': v.vod });
-      cb.checked = !only || decodeURIComponent(only) === v.vod;
+      cb.checked = !only.length || only.includes(v.vod);
       boxes.push(cb);
       exportBox.append(
         h(

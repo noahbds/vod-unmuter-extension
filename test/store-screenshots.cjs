@@ -91,7 +91,7 @@ async function player(vodId) {
 
 async function menu() {
   const b = await B.launch({
-    context: { deviceScaleFactor: 3, viewport: { width: 380, height: 900 }, locale: 'en-US', colorScheme: 'light' },
+    context: { deviceScaleFactor: 3, viewport: { width: 400, height: 900 }, locale: 'en-US', colorScheme: 'light' },
   });
   try {
     const p = await b.ctx.newPage();

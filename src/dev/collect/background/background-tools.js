@@ -16,6 +16,7 @@ import {
   session,
   waitStateIdle,
 } from '../../../background/background-state.js';
+import { isPaused } from '../../../common/settings-defaults.js';
 import { currentAutoList } from '../../../background/followed-channels.js';
 import { findWork } from '../../../background/channel-vods.js';
 import { badgeHooks, refreshBadge } from '../../../background/run-results.js';
@@ -268,7 +269,8 @@ async function preview(force) {
   );
   const state = Object.assign({}, EMPTY_STATE, structuredClone(autoState));
   let decisions = [];
-  const channels = await currentAutoList(),
+  const { channelRules } = await api.storage.sync.get({ channelRules: {} });
+  const channels = (await currentAutoList()).filter((c) => !isPaused({ channelRules }, c)),
     t0 = Date.now();
   const work = await findWork(channels, state, force, {
     saved,

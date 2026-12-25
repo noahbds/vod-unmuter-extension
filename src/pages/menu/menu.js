@@ -1,9 +1,9 @@
 // The extension's menu (popup.html). Each tab is its own module.
 import './tab-bar.js';
 import { loadSettings } from './settings-tab.js';
-// Loads when its tab is shown
+// These load when their tab is shown.
 import './saved-audio-tab.js';
-import { renderChannels } from './auto-save-tab.js';
+import './auto-save-tab.js';
 import { showStatus } from './help-tab.js';
 import { $, api } from '../page-parts/background-request.js';
 import { askTwitchAccess, hasTwitchAccess } from '../../common/host-access.js';
@@ -28,5 +28,4 @@ offerOldSettings({
 });
 
 loadSettings();
-renderChannels();
 showStatus();

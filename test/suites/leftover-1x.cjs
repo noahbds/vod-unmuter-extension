@@ -96,7 +96,7 @@ module.exports = {
     let list = '';
     for (let i = 0; i < 10 && !list; i++) {
       await t.sleep(1000);
-      list = (await pop.innerText('#saved')).trim();
+      list = (await pop.innerText('#panel-saved')).replace('Loading…', '').trim();
     }
     t.ok(
       list && !/leftover_chan/.test(list) && !/can't|error/i.test(list),

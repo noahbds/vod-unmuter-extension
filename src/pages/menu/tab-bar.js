@@ -26,6 +26,12 @@ document.querySelector('nav').addEventListener('keydown', (e) => {
   showTab(next.dataset.tab);
   next.focus();
 });
+/** The same menu as a full page, on the tab shown now: room for the lists and their details. */
+$('openPage').addEventListener('click', () => {
+  const tab = document.querySelector('nav [aria-selected="true"]').dataset.tab;
+  api.tabs.create({ url: api.runtime.getURL(`pages/menu/menu.html?tab=${tab}`) });
+  window.close();
+});
 $('statusDot').addEventListener('click', () => showTab('help'));
 /**
  * The tab the counter's Settings button asked for (background/open-menu.js),
