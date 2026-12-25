@@ -65,6 +65,9 @@ request counts, and **Export…** (a ZIP: one folder per VOD, one file per
 step). The release builds leave all that out. Load the dev version instead of
 the release one, not next to it: both would work on the same Twitch tabs.
 
+On `dev-debugging`, the names of the release zips above end in
+`-not-for-stores`: upload only the ones built on `main`.
+
 ### Chrome, Edge, Brave, Opera
 
 1. Open `chrome://extensions`.

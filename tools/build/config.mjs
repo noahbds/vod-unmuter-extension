@@ -136,8 +136,12 @@ for (const browser of Object.keys(TARGETS)) {
   };
 }
 
-/** The zips' names in dist/ (the dev version's end in -dev). */
+/**
+ * The zips' names in dist/. The dev version's end in -dev, the others in
+ * -not-for-stores: the stores get main's, which have the plain names (3.1.0
+ * to 3.2.0 were uploaded from this branch by mistake).
+ */
 export const zipName = (what, version) => {
   const [name, dev] = what.split(/-(?=dev$)/);
-  return `twitch-vod-unmuter-${name}-${version}${dev ? '-dev' : ''}.zip`;
+  return `twitch-vod-unmuter-${name}-${version}${dev ? '-dev' : '-not-for-stores'}.zip`;
 };

@@ -26,9 +26,9 @@ const HELP = `node tools/build.mjs [options]
 
 Writes dist/<browser>/ (and dist/<browser>-dev/, the dev version: the Dev
 page and the developer tools, named "… (dev)") and, unless --watch or
---no-zip, the zips: twitch-vod-unmuter-<browser>-<version>.zip for the
-stores (…-dev.zip: the dev version), and
-twitch-vod-unmuter-source-<version>.zip for addons.mozilla.org's review.`;
+--no-zip, the zips: twitch-vod-unmuter-<browser>-<version>-dev.zip (the dev
+version), and …-not-for-stores.zip (the release build and its source: the
+stores get the zips built on main).`;
 
 /**
  * Bundles every script once, in memory, for the tests: dist path -> code,
