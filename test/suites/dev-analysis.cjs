@@ -171,7 +171,7 @@ module.exports = {
     const zip = path.join(SHOTS || b.profile, 'analysis-export.zip');
     await dl.saveAs(zip);
     const read = (...a) =>
-      execFileSync('node', [path.join(ROOT, 'scripts', 'read-export.mjs'), zip, ...a], { encoding: 'utf8' });
+      execFileSync('node', [path.join(ROOT, 'tools', 'read-export.mjs'), zip, ...a], { encoding: 'utf8' });
     const live = JSON.parse(read('--live', '--json')).live;
     t.ok(
       live && live.background && live.page && live.page.tabs.length > 0,
