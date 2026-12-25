@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 3.2.0 (2026-12-25)
 
 - **New Auto-save tab.** All your channels are in one list, added by hand or
   followed, the ones that matter first, with a search and filters (live,
