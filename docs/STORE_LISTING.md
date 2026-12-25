@@ -25,8 +25,8 @@ FEATURES
 • Clear explanations: the counter's panel says why a VOD isn't fully unmuted (e.g. "Twitch deleted the original sound: the stream ended 3 days ago") and offers to auto-save that channel's next VODs.
 • Fast: an estimate within seconds, then every muted part is checked. VODs whose sound Twitch deleted long ago are recognized in seconds, and opening a VOD again is almost instant.
 • Save audio for later: keeps the sound of muted parts on your computer, compressed to about 0.75 MB per muted minute, with a storage limit and automatic deletion after the delay you choose. Save the whole VOD, or only the parts ahead of where you are (handy when you resume a stream you watched live).
-• Saved audio in the menu: grouped by channel, pin the VODs to keep forever, export one VOD to a file.
-• Auto-save channels: add your favorite channels, or turn on "Channels I follow", and their new VODs (and live streams) are saved without you opening them. Leave out the channels you don't want. Optional notifications when it's done.
+• Saved audio in the menu: search, sort and filter it, pin the VODs to keep forever, export or delete several at once, and undo a deletion for 30 seconds.
+• Auto-save channels: add your favorite channels, or turn on "Channels I follow", and their new VODs (and live streams) are saved without you opening them. Leave out or pause the channels you don't want, or paste the link of any VOD to save it. Optional notifications when it's done.
 • Backups: export your saved audio to a file and import it again, in the same browser or another one.
 
 GOOD TO KNOW
@@ -84,7 +84,7 @@ Restore the audio of muted segments in Twitch VODs. The extension plays Twitch's
 ### Justification de l'autorisation storage
 
 ```
-Stores the user's settings (on/off switches, saved audio quality, storage limit, how long saved audio is kept), the lists of channels the user added to auto-save or left out of it, the list of channels the user follows on Twitch (only with "Channels I follow" on), and the auto-save status shown in the extension's menu. Nothing is sent anywhere.
+Stores the user's settings (on/off switches, saved audio quality, storage limit, how long saved audio is kept), the lists of channels the user added to auto-save or left out of it, the list of channels the user follows on Twitch (only with "Channels I follow" on), each channel's own options (paused, how long its audio is kept), and what the extension's menu shows: the auto-save status and recent activity, the list of saved VODs, channel names and picture addresses, and the audio just deleted, so that it can be undone for 30 seconds. Nothing is sent anywhere.
 ```
 
 ### Justification de l'autorisation notifications
@@ -96,13 +96,13 @@ Optional, off by default: when the user turns on "Notifications" in the extensio
 ### Justification de l'autorisation alarms
 
 ```
-Runs the auto-save check every 20 minutes, only when the user has added channels to auto-save. While one of those channels is live and for 3 hours after its stream ends, it also asks Twitch's API every 2 minutes whether the VOD has been muted (every 30 seconds just after the end, and up to 12 hours for channels whose sound disappears fast), since Twitch mutes VODs minutes after a stream ends, and saves new muting at once. Twitch deletes the original audio of muted VOD parts, often within a day of the stream, so the extension must check periodically for new VODs of those channels and save their audio in time, even when the user doesn't open them.
+Runs the auto-save check every 20 minutes, only when the user has added channels to auto-save. While one of those channels is live and for 3 hours after its stream ends, it also asks Twitch's API every 2 minutes whether the VOD has been muted (every 30 seconds just after the end, and up to 12 hours for channels whose sound disappears fast), since Twitch mutes VODs minutes after a stream ends, and saves new muting at once. Twitch deletes the original audio of muted VOD parts, often within a day of the stream, so the extension must check periodically for new VODs of those channels and save their audio in time, even when the user doesn't open them. One more alarm deletes saved audio 30 seconds after the user deletes it in the menu, which leaves time to undo it.
 ```
 
 ### Justification de l'autorisation d'accès à l'hôte
 
 ```
-www.twitch.tv, m.twitch.tv and player.twitch.tv: the content scripts run on Twitch's VOD player to replace muted video segments with the original audio, to show the unmute counter and seek bar colors, and to store saved audio in twitch.tv's local browser storage (and export or import it on a twitch.tv page, since that's where it is stored). gql.twitch.tv: the background script asks Twitch's API for the recent VODs of the channels the user added to auto-save. The extension runs on no other website and contacts no server other than Twitch.
+www.twitch.tv, m.twitch.tv and player.twitch.tv: the content scripts run on Twitch's VOD player to replace muted video segments with the original audio, to show the unmute counter and seek bar colors, and to store saved audio in twitch.tv's local browser storage (and export or import it on a twitch.tv page, since that's where it is stored). gql.twitch.tv: the background script asks Twitch's API for the recent VODs of the channels the user added to auto-save, and for the names and pictures of the channels shown in the menu. The extension runs on no other website and contacts no server other than Twitch.
 ```
 
 ### Consommation des données (what to tick)
@@ -155,8 +155,8 @@ Restores the sound in muted parts of Twitch VODs, using Twitch's original audio 
 **Keep the sound for later**
 
 * **Save audio:** the whole VOD, or only the parts ahead of where you are (handy to resume a stream you watched live). Storage limit and automatic cleanup.
-* **Auto-save channels:** new VODs of the channels you choose (or of every channel you follow) are saved in the background, even if you don't open them. Optional notifications.
-* **Saved audio list:** grouped by channel, pin the VODs to keep, export to a file and import it in another browser.
+* **Auto-save channels:** new VODs of the channels you choose (or of every channel you follow) are saved in the background, even if you don't open them. Pause a channel, or paste the link of any VOD to save it. Optional notifications.
+* **Saved audio list:** search, sort and filter it, pin the VODs to keep, undo a deletion for 30 seconds, export to a file and import it in another browser.
 
 **Good to know**
 
@@ -193,11 +193,31 @@ How to test (no Twitch account needed):
 Why some code looks unusual:
 - hook.js runs in the page (content script, world MAIN) and must also run inside Twitch's video player, which is a Web Worker created from a Blob. It wraps window.Worker and window.Blob to prepend its own code to the player worker: a second bundle (src/hook/hook-worker.js, without the page-only modules of src/hook/page-only/) that hook.js carries as a string. Nothing else is changed in Twitch's code.
 - It fetches Twitch's own files (playlists and 10-second video segments from Twitch's CDN) to find the original, unmuted audio, and splices that audio into the muted segments (MPEG-TS packets, in JavaScript).
-- gql.twitch.tv is called with Twitch's public web client id (the one twitch.tv itself uses) to list recent VODs of the channels the user adds to auto-save, and how much of each is muted. With "Channels I follow" on, the list of followed channels is read from gql.twitch.tv in the twitch.tv page, with the user's login, like Twitch's own site. For subscriber-only VODs, the user's Twitch "auth-token" cookie is read in the twitch.tv page and sent only to gql.twitch.tv to get a playback token, exactly like Twitch's player.
+- gql.twitch.tv is called with Twitch's public web client id (the one twitch.tv itself uses) to list recent VODs of the channels the user adds to auto-save, and how much of each is muted, and to get the names and profile pictures of the channels shown in the menu (the pictures come from Twitch's static-cdn.jtvnw.net). With "Channels I follow" on, the list of followed channels is read from gql.twitch.tv in the twitch.tv page, with the user's login, like Twitch's own site. For subscriber-only VODs, the user's Twitch "auth-token" cookie is read in the twitch.tv page and sent only to gql.twitch.tv to get a playback token, exactly like Twitch's player.
 - Auto-save, and the menu's saved-audio list when no Twitch tab is open, may open https://www.twitch.tv/robots.txt#vod-unmuter-work in a background tab (and close it when done), because Twitch only serves the original files to www.twitch.tv pages and saved audio is in twitch.tv's storage. The extension replaces that page's text with its own status page (what it's saving, progress, why the tab is open).
 - Saved audio lives in twitch.tv's IndexedDB (so it survives removing the extension). The page script starts a small worker from a Blob (src/store-worker/store-worker.js, bundled into hook.js as a string) that owns that database and re-encodes saved audio to AAC with WebCodecs (in Firefox, which can't encode AAC, with the WebAssembly encoder above, which this worker starts as a worker of its own from aac-encoder.js), so neither the page nor Twitch's video player worker is slowed down by it. The page talks to it over a MessageChannel.
 - Optional compatibility with the TwitchNoSub extension (subscriber-only VODs): if TwitchNoSub's page script holds the address of its own player patch (its global patch_url, or, in its versions from 2026, twitch.tv's localStorage key tns_internal_patch_url), auto-save loads that file, and only that file (an extension URL ending in src/patch_amazonworker.js), with importScripts in a small worker. It is code from another installed extension, never from the web. When that address is not an extension URL (TwitchNoSub 0.9.3 for Chrome imports its patch from jsDelivr), nothing is loaded: auto-save only tells the user to update TwitchNoSub.
 - No remote code, no eval, no analytics. Data stays in the browser (see the privacy policy).
+```
+
+### Release notes for version 3.2.0
+
+```
+A new menu:
+• New Auto-save tab: all your channels in one list, with search and filters. A card shows what is being saved and how far it is, or when the next check is.
+• New Saved tab: search, sort and filter your saved VODs, and tick several to pin, export, delete or make them smaller at once.
+• Channel names and pictures in both lists.
+• The menu can also open as a full page, with more details and every setting explained.
+• Faster: lists stay where you were while auto-save works.
+
+New:
+• Undo: saved audio deleted in the menu can be brought back for 30 seconds.
+• Save any VOD, whatever its channel: paste its link in the Auto-save tab.
+• Pause a channel, or choose how long its saved audio is kept.
+• Recent activity: what auto-save saved, missed or failed to save, with "Try again".
+
+Fixed:
+• The Help tab's link to what the extension can and can't do.
 ```
 
 ### Release notes for version 3.1.1
