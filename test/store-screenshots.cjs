@@ -96,39 +96,51 @@ async function menu() {
   try {
     const p = await b.ctx.newPage();
     await p.goto(b.popupUrl);
-    await p.evaluate(async () => {
-      const now = Date.now(),
-        H = 36e5;
-      await chrome.storage.sync.set({ autoChannels: ['pixel_harbor', 'nightowl_plays', 'cozycornertv'] });
-      const vod = (channel, hoursAgo, muted, restorable, saved, live) => ({
-        channel,
-        title: 'Stream',
-        createdAt: new Date(now - hoursAgo * H).toISOString(),
-        live: !!live,
-        muted,
-        restorable,
-        saved,
-        lastRun: now - 4 * 6e4,
-        done: !live,
-      });
-      await chrome.storage.local.set({
-        autoState: {
-          note: '',
+    // Example channels only. The background looks at new channels at once: it is
+    // left to finish first, then its results are replaced by the examples'.
+    const channels = {
+      pixel_harbor: 'Pixel_Harbor',
+      nightowl_plays: 'NightOwl_Plays',
+      cozycornertv: 'CozyCornerTV',
+      retro_rocket: 'Retro_Rocket',
+      lunar_lofi: 'Lunar_Lofi',
+    };
+    await p.evaluate((logins) => chrome.storage.sync.set({ autoChannels: logins }), Object.keys(channels));
+    await B.sleep(4000);
+    const seed = () =>
+      p.evaluate(async (names) => {
+        const now = Date.now(),
+          H = 36e5;
+        const vod = (channel, hoursAgo, muted, restorable, saved, live) => ({
+          channel,
+          title: 'Stream',
+          createdAt: new Date(now - hoursAgo * H).toISOString(),
+          live: !!live,
+          muted,
+          restorable,
+          saved,
           lastRun: now - 4 * 6e4,
-          channels: {
-            pixel_harbor: { name: 'Pixel_Harbor', lastCheck: now - 4 * 6e4 },
-            nightowl_plays: { name: 'NightOwl_Plays', lastCheck: now - 4 * 6e4 },
-            cozycornertv: { name: 'CozyCornerTV', lastCheck: now - 4 * 6e4 },
+          done: !live,
+        });
+        await chrome.storage.local.set({
+          autoState: {
+            note: '',
+            lastRun: now - 4 * 6e4,
+            channels: Object.fromEntries(
+              Object.entries(names).map(([login, name]) => [login, { name, lastCheck: now - 4 * 6e4 }]),
+            ),
+            vods: {
+              1: vod('nightowl_plays', 2, 0, 0, 0, true),
+              2: vod('pixel_harbor', 9, 182, 182, 182),
+              3: vod('cozycornertv', 14, 96, 90, 90),
+              4: vod('retro_rocket', 20, 54, 54, 54),
+              5: vod('lunar_lofi', 27, 231, 231, 231),
+            },
           },
-          vods: {
-            1: vod('pixel_harbor', 9, 182, 182, 182),
-            2: vod('nightowl_plays', 2, 0, 0, 0, true),
-            3: vod('cozycornertv', 14, 96, 90, 90),
-          },
-        },
-      });
-    });
+        });
+      }, channels);
     for (const tab of ['settings', 'auto']) {
+      await seed();
       await p.reload();
       await p.click(`[data-tab="${tab}"]`);
       await B.sleep(1500);
@@ -140,6 +152,11 @@ async function menu() {
         })
         .then((c) => console.log('  menu', tab, c));
       await p.mouse.move(0, 890);
+      if (tab === 'auto') {
+        const text = await p.innerText('body');
+        const missing = Object.values(channels).filter((name) => !text.includes(name));
+        if (missing.length || /Not checked yet/.test(text)) throw new Error(`example channels not shown: ${missing}`);
+      }
       await (await p.$('body')).screenshot({ path: raw('menu-' + tab) });
     }
   } finally {
