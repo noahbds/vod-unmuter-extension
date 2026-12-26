@@ -82,6 +82,9 @@ function refreshDependents() {
   document.querySelectorAll('[data-off="saveAudio"]').forEach((x) => {
     x.hidden = on;
   });
+  document.querySelectorAll('[data-only="saveAudio"]').forEach((x) => {
+    x.hidden = !on;
+  });
   $('autoDownloadsHelp').textContent = DOWNLOADS_HELP[$('autoDownloads').value];
   $('saveModeHelp').textContent = MODE_HELP[$('saveMode').value];
   $('saveQualityHelp').textContent = !aac

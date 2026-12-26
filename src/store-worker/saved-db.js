@@ -263,12 +263,24 @@ export async function listSaved(all) {
   return all ? list : list.filter((v) => v.segments > 0);
 }
 
-/** - 0 = keep forever */
-export async function expireSaved(keepDays) {
+/**
+ * Deletes what was saved more than `keepDays` ago (0: keep forever), except
+ * pinned VODs. `rules` (login -> { keepDays }): channels with their own time.
+ */
+export async function expireSaved(keepDays, rules = {}) {
   expireGone();
-  if (!keepDays) return;
-  const limit = Date.now() - keepDays * 864e5;
-  const expired = (await listSaved(true)).filter((v) => v.savedAt < limit && !v.pinned).map((v) => v.vod);
+  const own = new Map(
+    Object.entries(rules || {})
+      .filter(([, r]) => r && Number.isFinite(r.keepDays))
+      .map(([login, r]) => [login, r.keepDays]),
+  );
+  if (!keepDays && ![...own.values()].some(Boolean)) return;
+  const now = Date.now();
+  const isOld = (v) => {
+    const days = own.get(String(v.channel || '').toLowerCase()) ?? keepDays;
+    return !!days && v.savedAt < now - days * 864e5;
+  };
+  const expired = (await listSaved(true)).filter((v) => !v.pinned && isOld(v)).map((v) => v.vod);
   if (expired.length) await deleteSavedVods(expired);
 }
 

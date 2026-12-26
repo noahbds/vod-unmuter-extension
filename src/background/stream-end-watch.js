@@ -4,11 +4,13 @@
 // auto-save run at once, for that channel only (WATCH_EVERY_MINUTES says why).
 // Right after the end, when the muting comes, it is asked every 30 seconds.
 import { autoSaveOn, DEFAULTS } from '../common/settings-defaults.js';
+import { goesFast } from '../common/channel-lasting.js';
 import { inParallel } from '../common/timing.js';
 import { minutes } from '../common/format.js';
 import { GQL_MAX_FIELDS, gqlJson } from '../common/twitch-names.js';
 import { api, log, updateState } from './background-state.js';
-import { coveredSeconds, goesFast, isLagging, mutedSecondsOf } from './channel-vods.js';
+import { coveredSeconds, isLagging, mutedSecondsOf } from './channel-vods.js';
+import { activeList, getFollowed } from './followed-channels.js';
 
 /** The alarm of the 2-minute look. */
 export const WATCH_ALARM = 'vu-end-watch';
@@ -35,8 +37,8 @@ const SOON_FOR_MINUTES = 10;
 /** How long after a stream ends it is watched; the 20-minute runs go on after. */
 const WATCH_HOURS = 3;
 /**
- * The same two, for a channel whose sound goes fast (channel-vods.js
- * goesFast). In the 2026-12-23 log, four channels had 75% of the lost parts.
+ * The same two, for a channel whose sound goes fast (common/
+ * channel-lasting.js). In the 2026-12-23 log, four channels had 75% of the lost parts.
  */
 const FAST_SOON_FOR_MINUTES = 30;
 const FAST_WATCH_HOURS = 12;
@@ -105,7 +107,7 @@ export function endWatchTick(requestCheck, soon = false) {
 }
 
 /**
- * One look at the watched VODs.
+ * One look at the watched VODs, of the channels auto-saved now (not paused).
  * - New muting, not saved yet and no run started for it: start one. (Without
  *   Twitch's mute info, once when the stream is seen ending.) Also a VOD
  *   whose muting wasn't in the playlist at the last check.
@@ -121,7 +123,10 @@ async function tick(requestCheck, soon) {
   const now = Date.now();
   const { autoState } = await api.storage.local.get({ autoState: null });
   if (!autoState) return;
-  const ids = pick(autoState, soon ? justEnded : watched, now);
+  const list = activeList(settings, settings.autoFollowed ? await getFollowed() : null);
+  const ids = pick(autoState, soon ? justEnded : watched, now).filter((id) =>
+    list.includes(autoState.vods[id].channel),
+  );
   lookSoon(autoState, now);
   if (!ids.length) return;
   const answers = await askTwitchAboutVods(ids);

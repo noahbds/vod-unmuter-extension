@@ -1,7 +1,7 @@
 // Popup: the Help tab. Self-check and diagnostic report: the page part comes
 // from an open Twitch tab (the player, saved audio), the auto-save
 // part from here.
-import { followedTaken } from '../../common/settings-defaults.js';
+import { followedTaken, isPaused } from '../../common/settings-defaults.js';
 import { $, api, askBackground } from '../page-parts/background-request.js';
 
 /**
@@ -16,6 +16,7 @@ async function autoSaveReport() {
     autoChannels: [],
     autoFollowed: false,
     leftOut: [],
+    channelRules: {},
     autoDownloads: 'all',
   });
   const { autoChannels: own, autoFollowed } = settings;
@@ -25,12 +26,13 @@ async function autoSaveReport() {
   });
   const followed = autoFollowed ? followedTaken(settings, followedChannels && followedChannels.logins) : [];
   const autoChannels = [...new Set(own.concat(followed))];
+  const paused = autoChannels.filter((c) => isPaused(settings, c)).length;
   const problems = [];
   const notes = [];
   if (autoFollowed && followedChannels && followedChannels.error)
     problems.push(`channels you follow: ${followedChannels.error}`);
   const lines = [
-    `- Auto-save: ${autoChannels.length} channel(s)` +
+    `- Auto-save: ${autoChannels.length} channel(s)${paused ? `, ${paused} paused` : ''}` +
       (autoFollowed
         ? ` (${own.length} added by hand, ${followed.length} followed, ${settings.leftOut.length} left out)`
         : '') +

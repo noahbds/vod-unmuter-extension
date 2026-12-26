@@ -15,7 +15,7 @@ import {
   sendTo,
 } from './work-tab.js';
 import { watchedVods } from './leave-alone.js';
-import { autoList, followedIsStale, followedNeedsTab, getFollowed, refreshFollowed } from './followed-channels.js';
+import { activeList, followedIsStale, followedNeedsTab, getFollowed, refreshFollowed } from './followed-channels.js';
 import { EVERY_MINUTES } from './auto-save-schedule.js';
 
 /**
@@ -84,6 +84,12 @@ export function check(force, kind = force ? 'asked' : 'alarm', only = null) {
   return queued;
 }
 
+/** The VODs asked for in the menu that no run gave a result for yet (save-asked.js). */
+const askedVods = (state) =>
+  Object.entries((state && state.vods) || {})
+    .filter(([, v]) => v.asked && !v.running)
+    .map(([id]) => id);
+
 /**
  * One run: picks the VODs to save and hands them to a Twitch tab.
  * - The channels the viewer follows are read again every few hours, in a
@@ -98,10 +104,13 @@ export function check(force, kind = force ? 'asked' : 'alarm', only = null) {
  * - Our tab is closed even if the run never reports back.
  * - `only`: just these channels, as fast as possible. The followed list isn't
  *   read again, and it doesn't count as the 20-minute run (`lastRun`).
+ * - VODs asked for in the menu come first, even with no auto-save channel.
  */
 async function checkRun(force, kind, only = null) {
   const settings = await api.storage.sync.get(DEFAULTS);
-  if (!autoSaveOn(settings)) {
+  const { autoState } = await api.storage.local.get({ autoState: null });
+  const asked = settings.saveAudio && askedVods(autoState).length > 0;
+  if (!autoSaveOn(settings) && !asked) {
     if (force)
       log(
         'info',
@@ -153,9 +162,9 @@ async function checkRun(force, kind, only = null) {
         `auto-save: the channels you follow can't be read now: ${picked ? "the extension isn't allowed on twitch.tv" : 'no Twitch page available'}`,
       );
   }
-  const listed = autoList(settings, followed);
+  const listed = activeList(settings, followed);
   const channels = only ? listed.filter((c) => only.includes(c)) : listed;
-  if (!channels.length) {
+  if (!channels.length && !asked) {
     await closeOwnTabIfIdle();
     log(
       'info',
@@ -182,7 +191,10 @@ async function checkRun(force, kind, only = null) {
   const meta = {};
   const ranges = new Map();
   await updateState(async (state) => {
-    work = await findWork(channels, state, force, { saved, watched, ranges, partial: !!only });
+    const found = channels.length
+      ? await findWork(channels, state, force, { saved, watched, ranges, partial: !!only })
+      : [];
+    work = [...new Set(askedVods(state).concat(found))];
     for (const id of work) {
       const rec = state.vods[id];
       if (!rec) continue;

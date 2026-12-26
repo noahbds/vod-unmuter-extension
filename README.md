@@ -50,8 +50,8 @@ This creates, in `dist/`:
 |---|---|
 | `dist/chrome/` | Chrome, Edge, Brave, Opera: *Load unpacked* |
 | `dist/firefox/` | Firefox: *Load Temporary Add-on* |
-| `twitch-vod-unmuter-chrome-3.1.1.zip` | Upload to the Chrome Web Store |
-| `twitch-vod-unmuter-firefox-3.1.1.zip` | Upload to addons.mozilla.org |
+| `twitch-vod-unmuter-chrome-3.2.0.zip` | Upload to the Chrome Web Store |
+| `twitch-vod-unmuter-firefox-3.2.0.zip` | Upload to addons.mozilla.org |
 
 The two builds differ only in `manifest.json` (Chrome runs the background
 script as a service worker, Firefox as a background page).
@@ -284,18 +284,24 @@ on this computer only.
 **Managing it:**
 - In the **player**: hover the counter → *Saved on this computer* → *Delete
   saved audio for this VOD*. *Save it again* undoes that.
-- In the **popup**, *Saved* tab: saved VODs grouped by channel (with a total and **Delete
-  channel**). Each one says how much is saved and why the rest isn't (e.g.
-  "94 / 108 parts saved · 14 deleted by Twitch before saving"), with buttons
-  to **📌 pin** it (never deleted automatically), **⤓ export** it, or **✕**
-  delete it. **Delete all** and **Back up…** are at the top. It opens
-  instantly, with no Twitch tab: the extension keeps a copy of the list
-  (details only, no audio), which Twitch pages update when saved audio
+- In the **menu**, *Saved* tab: every saved VOD, with how much of it is saved
+  and why the rest isn't (e.g. "94 of 108 parts saved · 14 deleted by Twitch"). Search it, sort it (by channel, newest, biggest, expiring
+  first), or list only the pinned, incomplete, watched ones, or those
+  deleted on Twitch. **⋯** next to a VOD: details, *Save the rest*, **Pin**
+  (never deleted automatically), **Export** and **Delete**. Tick several to
+  pin, export, delete or make them smaller at once.
+- **Undo:** what you delete there is really deleted 30 seconds later, even if
+  the menu is closed. Until then, *Undo* keeps it.
+- **Full page** (top right) opens the menu as a page, with the details beside
+  the lists.
+- The list opens instantly, with no Twitch tab: the extension keeps a copy of
+  it (details only, no audio), which Twitch pages update when saved audio
   changes ("Updated 5 min ago"). Deleting, pinning or compressing with no
   Twitch tab open opens the extension's own small twitch.tv tab for a moment
   (see *Where it runs* below).
 - Saves older than your **Delete saved audio after** setting are removed
-  automatically.
+  automatically. A channel can have its own time (*Auto-save* tab, **⋯** →
+  *Details*).
 - With **Delete after I've watched it**, so are VODs you watched whole (at
   least 90% really played), a day after you last played them, the next time a
   Twitch tab is open. Kept: pinned VODs, VODs open in a tab, and VODs whose
@@ -377,13 +383,17 @@ playing them.
   Twitch's own Following page reads it, every 6 hours (and on **Check
   now**, at most every 5 minutes), and kept in
   the extension's storage on this device. Unfollowed channels are dropped at
-  the next read. **✕** next to a channel leaves it out of auto-save (what is
-  saved stays); *Left out* lists those, to take them again. A channel you
-  also added by hand is always auto-saved. The popup shows how many you follow and the ones with a
-  recent VOD. Channels you added by hand stay in their own list. Past 100
+  the next read. **⋯** → *Leave out* next to a channel leaves it out of
+  auto-save (what is saved stays); the *Left out* filter lists those, to take
+  them again. A channel you also added by hand is always auto-saved. Past 100
   followed channels, Twitch only gives the rest to its own site: the
   extension then reads them from an open Twitch tab (until then, the 100 most
   recently followed are auto-saved).
+- **Pause a channel:** **⋯** → *Pause*. Its new VODs aren't saved until you
+  resume it; what is saved stays.
+- **Save one VOD:** paste its link in the *Auto-save* tab. It is saved now,
+  whatever its channel, without opening it. *Try again* and *Save again* do
+  the same for a VOD that failed, or whose audio you deleted.
 - **Subscriber-only VODs:** saved if you're logged in to Twitch in this
   browser with a subscribed account, the same way the player gets access.
   Without a subscription, they're saved if
@@ -399,9 +409,11 @@ playing them.
   can't (error, storage limit).
 - **Toolbar icon:** shows "…" while auto-save runs, "!" when something needs
   attention (details in the menu).
-- **Status:** the popup shows each channel's latest VOD, for example
-  *Latest VOD: 181/181 saved (1 already deleted by Twitch) · 5 min ago*, and
-  **Check now** runs a check immediately.
+- **Status:** the card at the top of the *Auto-save* tab shows what is being
+  saved and how far it is, or when the next check is; **Check now** runs one
+  immediately. Each channel shows its latest VOD, for example *All 181 parts
+  saved · 1 already deleted by Twitch · 5 min ago*, and *Recent activity* the
+  last results.
 - **Limits:** the browser has to be running. A computer that's off or asleep
   for the whole day after a stream misses it. It always uses the *Whole VOD*
   mode, and follows your saved quality and storage limit.

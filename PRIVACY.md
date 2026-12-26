@@ -1,6 +1,6 @@
 # Privacy policy: Twitch VOD Unmuter
 
-*Last updated: December 23, 2026*
+*Last updated: December 25, 2026*
 
 Twitch VOD Unmuter is a browser extension that restores the sound in muted
 parts of Twitch VODs. This policy explains what data it handles. In short:
@@ -20,11 +20,14 @@ analytics, ads or tracking.**
 | **VODs whose saved audio you deleted** (VOD numbers) | So auto-save doesn't save them again | Your browser's extension storage, on this device only. Never uploaded. Removed after 61 days, or with the extension |
 | **Backup files** of saved audio | Only when you click *Download backup*, to keep a copy or move it to another browser | Saved by your browser to your downloads folder. The extension never uploads them; importing reads the file you pick, locally |
 | **Your Twitch login token** (the `auth-token` cookie Twitch sets when you log in) | Only for auto-save: to ask Twitch for access to a subscriber-only VOD, exactly as the Twitch player does, and, if you turn on *Channels I follow*, to read the list of channels you follow | Read inside the twitch.tv page and sent only to Twitch (`gql.twitch.tv`). Never stored or sent anywhere else |
-| **Your settings**, **auto-save channel list** and **channels left out of it** | To remember your choices | Your browser's extension storage. If you use your browser's sync feature, your browser syncs them to your own account |
+| **Your settings**, **auto-save channel list**, **channels left out of it**, and each channel's own options (paused, how long its audio is kept) | To remember your choices | Your browser's extension storage. If you use your browser's sync feature, your browser syncs them to your own account |
 | **Copy of your settings and channel lists** | So they can be restored after a reinstall | Stored only in your browser, in twitch.tv's local storage, like saved audio (Twitch's pages could read it). Never uploaded. Kept if the extension is removed; deleted with twitch.tv's site data |
 | **Channels you follow** (only with *Channels I follow* on) | To auto-save them | Your browser's extension storage, on this device only. Re-read every 6 hours; deleted with the extension |
 | **List of saved VODs** (channel, title, date, parts and size: no audio) | So the extension's menu can show your saved audio without opening a Twitch tab | Your browser's extension storage, on this device only. Refreshed by Twitch pages when saved audio changes; deleted with the extension (the audio itself stays in twitch.tv's storage) |
-| **Auto-save status** (which recent VODs were checked, how much was saved, and whether Twitch still had each channel's sound) | To show the status in the extension's menu, and to save first the channels whose sound Twitch deletes fast | Your browser's extension storage, on this device only. A channel's entries are deleted when you remove it |
+| **Names and picture addresses of the channels you have saved VODs of** | To show them in the extension's menu | Your browser's extension storage, on this device only. Asked for again after 7 days, removed when no VOD of the channel is saved anymore; deleted with the extension |
+| **Auto-save status** (each channel's name and picture address, which recent VODs were checked, how much was saved, and whether Twitch still had each channel's sound) | To show the status in the extension's menu, and to save first the channels whose sound Twitch deletes fast | Your browser's extension storage, on this device only. A channel's entries are deleted when you remove it |
+| **Recent auto-save activity** (the last 200 results: VOD number, title, channel, time, how much was saved, or the error) | To show what auto-save did in the extension's menu | Your browser's extension storage, on this device only. Never uploaded. The oldest are removed past 200; deleted with the extension |
+| **Saved audio you just deleted** (which VODs) | So you can undo it for 30 seconds | Your browser's extension storage, on this device only. Removed once the audio is deleted, or the deletion undone |
 | **Diagnostic report** | Only when you click *Copy report*: version, browser, settings, the VOD's result and recent log lines, to paste in a bug report | Copied to your clipboard. Nothing is sent: you decide where to paste it. It contains no login token and no browsing history |
 | **Notifications** (optional, off by default) | To tell you when auto-save saved a VOD, or couldn't | Shown by your browser. Nothing is sent |
 
@@ -49,11 +52,14 @@ The extension only contacts Twitch:
   to auto-save and how much of each is muted, and where (also while one of
   them is live and for 3 to 12 hours after), to get access to a VOD, and (if
   you turn it on) to read the channels you follow.
+- `static-cdn.jtvnw.net`: Twitch's images, to show the profile pictures of your
+  auto-save channels, and of those you have saved VODs of, in the extension's
+  menu.
 
 ## Deleting your data
 
-- **Saved audio:** use *Delete* or *Delete all* in the extension's menu, or
-  clear twitch.tv's site data in your browser. Saved audio is also deleted
+- **Saved audio:** use *Delete* or *Delete all* in the extension's menu
+  (it is deleted 30 seconds later, unless you undo it), or clear twitch.tv's site data in your browser. Saved audio is also deleted
   automatically after the period you choose (60 days by default) and when the
   storage limit is reached.
 - **List of deleted Twitch files:** removed automatically after 90 days, or

@@ -1,6 +1,7 @@
 // Background: which VODs of the auto-save channels may still have originals
 // to save (Twitch's API).
 import { GQL_MAX_FIELDS, gqlJson } from '../common/twitch-names.js';
+import { LATE_AFTER_HOURS, lastingOf } from '../common/channel-lasting.js';
 import { inParallel } from '../common/timing.js';
 import { leaveAlone } from './leave-alone.js';
 import { hoursAgo, log } from './background-state.js';
@@ -15,8 +16,6 @@ import { hoursAgo, log } from './background-state.js';
  * "Check now" button (`force` 'all') takes them all.
  */
 const WINDOW_HOURS = 7 * 24;
-/** Past this, a VOD counts as older (see WINDOW_HOURS). */
-const LATE_AFTER_HOURS = 36;
 /**
  * How many older VODs a run checks (see WINDOW_HOURS). At 2 per run, a
  * computer awake a few minutes a day left ten waiting, some past the window
@@ -106,19 +105,6 @@ export function noteLasting(ch, rec, result) {
   const hours = Math.max(0, Math.round((Date.now() - rec.endedAt) / 36e4) / 10);
   ch.lasting = (ch.lasting || []).concat([[hours, result.onTwitch > 0 ? 1 : 0]]).slice(-LASTING_KEPT);
 }
-/**
- * 'long' (still there past LATE_AFTER_HOURS), 'short' (there, then gone),
- * 'none' (never seen there), or null (not known yet).
- */
-function lastingOf(ch) {
-  const looks = (ch && ch.lasting) || [];
-  const late = looks.filter(([h]) => h > LATE_AFTER_HOURS).pop();
-  if (late && late[1]) return 'long';
-  if (!looks.some(([, there]) => !there)) return null;
-  return looks.some(([, there]) => there) ? 'short' : 'none';
-}
-/** Whether a channel's sound was already gone at some look, and never lasted. */
-export const goesFast = (ch) => ['short', 'none'].includes(lastingOf(ch));
 /** The order of recent VODs by how long their channel keeps the originals. */
 const RECENT_FIRST = { short: 0, none: 0, long: 2 };
 /**
@@ -146,7 +132,7 @@ async function listVods(channels) {
     const fields = b.batch
       .map(
         (login, idx) =>
-          `c${idx}: user(login: ${JSON.stringify(login)}) { displayName videos(first: 5, type: ARCHIVE, sort: TIME) { edges { node { id title createdAt lengthSeconds status muteInfo { mutedSegmentConnection { nodes { offset duration } } } } } } }`,
+          `c${idx}: user(login: ${JSON.stringify(login)}) { displayName profileImageURL(width: 70) videos(first: 5, type: ARCHIVE, sort: TIME) { edges { node { id title createdAt lengthSeconds status muteInfo { mutedSegmentConnection { nodes { offset duration } } } } } } }`,
       )
       .join('\n');
     try {
@@ -192,7 +178,8 @@ async function listVods(channels) {
  * - Without Twitch's mute info: a live stream every 2 hours.
  * - Each VOD keeps the muted seconds this run is sent for (`runMutedSeconds`,
  *   for run-results.js).
- * - VODs older than Twitch's 60-day limit are forgotten.
+ * - VODs older than Twitch's 60-day limit are forgotten (not one asked for in
+ *   the menu: some are kept longer).
  * - `state.listFails`: runs in a row in which Twitch didn't answer for some
  *   channels (auto-save-schedule.js then runs again soon). `partial`: a run
  *   for some channels only leaves it as it is.
@@ -225,6 +212,7 @@ export async function findWork(
         return;
       }
       ch.name = user.displayName || login;
+      ch.picture = user.profileImageURL || '';
       ch.error = null;
       const notes = [];
       for (const { node: v } of (user.videos && user.videos.edges) || []) {
@@ -360,7 +348,7 @@ export async function findWork(
   if (quiet.none) parts.push(`${quiet.none} with no VOD in the last ${WINDOW_HOURS / 24} days`);
   if (parts.length) log('info', `other channels: ${parts.join(', ')}`);
   for (const [id, v] of Object.entries(state.vods)) {
-    if (now - new Date(v.createdAt).getTime() > 61 * 864e5) delete state.vods[id];
+    if (!v.asked && now - new Date(v.createdAt).getTime() > 61 * 864e5) delete state.vods[id];
   }
   return work;
 }

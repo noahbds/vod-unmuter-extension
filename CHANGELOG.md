@@ -1,5 +1,26 @@
 # Changelog
 
+## 3.2.0 (2026-12-25)
+
+- **New Auto-save tab.** All your channels are in one list, added by hand or
+  followed, the ones that matter first, with a search and filters (live,
+  problems, paused, left out). A card at the top shows what is being saved and
+  how far it is, or when the next check is.
+- **New Saved tab.** Search, sort and filter your saved VODs; tick several to
+  pin, export, delete or make them smaller at once. When storage is nearly
+  full, it says which VODs are deleted first.
+- **New: undo.** Audio deleted in the menu can be brought back for 30 seconds.
+- **New: save any VOD from its link**, whatever its channel, by pasting it in
+  the Auto-save tab. *Try again* does the same for one that failed.
+- **New: pause a channel**, or give it its own time to keep saved audio.
+- **New: recent activity:** what auto-save saved, missed or failed to save.
+- **New: the menu as a full page**, with details beside the lists and every
+  setting explained.
+- **Channel names and pictures** in both lists.
+- **Fixed:** the Help tab's link to what the extension can and can't do.
+- **A faster menu.** Lists redraw only what changed, so they stay where you
+  were while auto-save works.
+
 ## 3.1.1 (2026-12-24)
 
 - **New: leave channels out of auto-save.** With *Channels I follow* on, each

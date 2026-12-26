@@ -7,7 +7,7 @@ import { api, log, session } from './background-state.js';
 import { hasTwitchAccess } from '../common/host-access.js';
 import { BUILD } from '../common/build-id.js';
 import { sleep } from '../common/timing.js';
-import { ACTION_BUILD, VU_AUTO_PING, VU_STORAGE } from '../common/messages.js';
+import { ACTION_BUILD, VU_AUTO_PING, VU_AUTO_PROGRESS, VU_STORAGE } from '../common/messages.js';
 
 /**
  * "#vod-unmuter-work": the extension shows its own page there instead of
@@ -275,6 +275,18 @@ const PING_MS = 5000;
  */
 function ping(tabId) {
   const asked = api.tabs.sendMessage(tabId, { vu: VU_AUTO_PING }, { frameId: 0 }).catch(() => null);
+  return Promise.race([asked, sleep(PING_MS).then(() => null)]);
+}
+
+/**
+ * How far the run going on is, from the tab that saves (never another one, and
+ * without keeping ours open), or null when none is.
+ */
+export async function runProgress() {
+  const { autoTab, compressTab } = await session.get({ autoTab: null, compressTab: null });
+  const tabId = autoTab ?? compressTab;
+  if (tabId === null) return null;
+  const asked = api.tabs.sendMessage(tabId, { vu: VU_AUTO_PROGRESS }, { frameId: 0 }).catch(() => null);
   return Promise.race([asked, sleep(PING_MS).then(() => null)]);
 }
 
