@@ -1,8 +1,74 @@
 # Changelog
 
-## 3.1.0 (in progress: not released yet)
+## 3.2.0 (2026-12-25)
 
-- Code reorganisation, with no change to what the extension does: folders
+- **New Auto-save tab.** All your channels are in one list, added by hand or
+  followed, the ones that matter first, with a search and filters (live,
+  problems, paused, left out). A card at the top shows what is being saved and
+  how far it is, or when the next check is.
+- **New Saved tab.** Search, sort and filter your saved VODs; tick several to
+  pin, export, delete or make them smaller at once. When storage is nearly
+  full, it says which VODs are deleted first.
+- **New: undo.** Audio deleted in the menu can be brought back for 30 seconds.
+- **New: save any VOD from its link**, whatever its channel, by pasting it in
+  the Auto-save tab. *Try again* does the same for one that failed.
+- **New: pause a channel**, or give it its own time to keep saved audio.
+- **New: recent activity:** what auto-save saved, missed or failed to save.
+- **New: the menu as a full page**, with details beside the lists and every
+  setting explained.
+- **Channel names and pictures** in both lists.
+- **Fixed:** the Help tab's link to what the extension can and can't do.
+- **A faster menu.** Lists redraw only what changed, so they stay where you
+  were while auto-save works.
+
+## 3.1.1 (2026-12-24)
+
+- **New: leave channels out of auto-save.** With *Channels I follow* on, each
+  channel has a ✕ button in the menu; *Left out* lists them, to take them
+  again.
+- **New: auto-save can download small files only.** Much less data, but sound
+  that only big video files still have is missed. The default stays
+  *Everything*.
+- **New: delete saved audio once watched** (off by default): a day after you
+  last played a VOD you watched whole. Pinned VODs are kept.
+- **Bigger storage limits:** 10, 20 and 50 GB.
+- **Muted sound is saved minutes sooner after a stream.** Twitch's API says
+  which parts are muted before the VOD shows it, and may delete their sound
+  meanwhile: auto-save no longer waits. It also looks every 30 seconds in
+  the 10 minutes after the end, instead of every 2 minutes, and then checks
+  only that channel.
+- **Channels whose sound disappears fast are watched longer:** every 30
+  seconds for 30 minutes after the stream, then every 2 minutes for 12 hours
+  instead of 3.
+- **Faster auto-save runs.** All channels are looked up at the same time
+  (measured: 102 channels in 0.4 s instead of 2.5), and about half as many
+  small files are asked for twice.
+- **A clearer background tab:** a progress bar while saved audio is made
+  smaller, and it says when it reads the channels you follow, or takes longer
+  than usual.
+- **Fewer requests to Twitch while playing.** Playing a muted part asked
+  again for files the check had already ruled out: up to 5 requests for each
+  part Twitch deleted. The muted file now plays at once.
+- **Settings survive a reinstall.** Removing the extension deleted its
+  settings, so auto-save was off afterwards without a word. A copy now stays
+  with the saved audio, and the menu offers to restore it.
+- **Auto-save asks again when Twitch doesn't answer.** One failed request,
+  e.g. just after the computer wakes, skipped 15 channels until the next
+  run. They are now asked for again after 3 seconds, then at the next
+  2-minute look.
+- **Older VODs are checked sooner:** 10 per run instead of 2, and a VOD about
+  to pass the 7-day limit is no longer left for last.
+- **A save the computer slept through is no longer cut off.** After 45
+  minutes, sleep included, the next run took it for dead and closed its tab
+  in the middle of saving. The tab is now asked first.
+- **Firefox: no more parts that can't be made smaller.** The AAC encoder
+  looped for ever on some sounds that start after near-silence. Parts left
+  lossless for it are tried again the next time their VOD is made smaller.
+
+## 3.1.0 (2026-12-18)
+
+- **A Settings button in the counter's panel** opens the extension's menu.
+- Code reorganisation, with no other change to what the extension does: folders
   by where the code runs, one name per file, repeated code written once,
   comments above every function, and a code formatter and linter. Saved
   audio, settings and backup files are untouched.

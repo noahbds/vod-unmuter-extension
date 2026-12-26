@@ -1,6 +1,8 @@
 // Background: which VODs of the auto-save channels may still have originals
 // to save (Twitch's API).
 import { GQL_MAX_FIELDS, gqlJson } from '../common/twitch-names.js';
+import { LATE_AFTER_HOURS, lastingOf } from '../common/channel-lasting.js';
+import { inParallel } from '../common/timing.js';
 import { leaveAlone } from './leave-alone.js';
 import { hoursAgo, log } from './background-state.js';
 
@@ -14,10 +16,21 @@ import { hoursAgo, log } from './background-state.js';
  * "Check now" button (`force` 'all') takes them all.
  */
 const WINDOW_HOURS = 7 * 24;
-/** Past this, a VOD counts as older (see WINDOW_HOURS). */
-const LATE_AFTER_HOURS = 36;
-/** How many older VODs a run checks (see WINDOW_HOURS). */
-const LATE_PER_RUN = 2;
+/**
+ * How many older VODs a run checks (see WINDOW_HOURS). At 2 per run, a
+ * computer awake a few minutes a day left ten waiting, some past the window
+ * (seen 2026-12-22); one with nothing left takes about a second.
+ */
+const LATE_PER_RUN = 10;
+/** An older VOD this close to the end of the window goes first, whatever its channel. */
+const LAST_CHANCE_HOURS = 24;
+/**
+ * Requests to Twitch's API at once. One after the other, 102 channels (7
+ * requests) took 2.5 to 3.1 s, no request more than 0.75 s (2026-12-23).
+ */
+const LIST_AT_ONCE = 8;
+/** The wait before asking Twitch again for the channels it didn't answer for. */
+const LIST_RETRY_MS = 3000;
 /** Don't redo a VOD more often than this. */
 const RETRY_MINUTES = 15;
 /**
@@ -63,6 +76,18 @@ export function mutedSecondsOf(v) {
   return ((conn && conn.nodes) || []).reduce((sum, n) => sum + (Number(n && n.duration) || 0), 0);
 }
 
+/**
+ * Where Twitch's API says a VOD is muted: [[start, duration], ...] in seconds,
+ * or null when nothing is, or it didn't say.
+ */
+function mutedRangesOf(v) {
+  const nodes = (v.muteInfo && v.muteInfo.mutedSegmentConnection && v.muteInfo.mutedSegmentConnection.nodes) || [];
+  const ranges = nodes
+    .filter((n) => n && Number.isFinite(n.offset) && n.duration > 0)
+    .map((n) => [n.offset, n.duration]);
+  return ranges.length ? ranges : null;
+}
+
 /** How many of a channel's looks are kept (noteLasting). */
 const LASTING_KEPT = 8;
 /**
@@ -80,17 +105,6 @@ export function noteLasting(ch, rec, result) {
   const hours = Math.max(0, Math.round((Date.now() - rec.endedAt) / 36e4) / 10);
   ch.lasting = (ch.lasting || []).concat([[hours, result.onTwitch > 0 ? 1 : 0]]).slice(-LASTING_KEPT);
 }
-/**
- * 'long' (still there past LATE_AFTER_HOURS), 'short' (there, then gone),
- * 'none' (never seen there), or null (not known yet).
- */
-function lastingOf(ch) {
-  const looks = (ch && ch.lasting) || [];
-  const late = looks.filter(([h]) => h > LATE_AFTER_HOURS).pop();
-  if (late && late[1]) return 'long';
-  if (!looks.some(([, there]) => !there)) return null;
-  return looks.some(([, there]) => there) ? 'short' : 'none';
-}
 /** The order of recent VODs by how long their channel keeps the originals. */
 const RECENT_FIRST = { short: 0, none: 0, long: 2 };
 /**
@@ -98,12 +112,47 @@ const RECENT_FIRST = { short: 0, none: 0, long: 2 };
  * those Twitch may delete soonest before the others, newest first. Then the
  * older ones (LATE_AFTER_HOURS), where what is left has lasted already: the
  * closest to the end of the window first, channels that never had anything
- * left last (they used to take both places of a run).
+ * left last (they used to take every place of a run), except on a VOD's last
+ * day in the window: after it, it is never checked.
  */
 function saveFirst(a, b) {
   if (a.late !== b.late) return a.late ? 1 : -1;
-  if (a.late) return (a.lasting === 'none') - (b.lasting === 'none') || a.endedAt - b.endedAt;
+  if (a.late) return a.hopeless - b.hopeless || a.endedAt - b.endedAt;
   return (RECENT_FIRST[a.lasting] ?? 1) - (RECENT_FIRST[b.lasting] ?? 1) || b.endedAt - a.endedAt;
+}
+
+/**
+ * Each batch of channels' last VODs, from Twitch's API: [{ batch, data, error }].
+ * Those that failed are asked for once more, after a moment: the first
+ * request after the computer wakes can fail while the network comes back
+ * (seen 2026-12-22: 15 channels skipped, the next request fine 1 s later).
+ */
+async function listVods(channels) {
+  const ask = async (b) => {
+    const fields = b.batch
+      .map(
+        (login, idx) =>
+          `c${idx}: user(login: ${JSON.stringify(login)}) { displayName profileImageURL(width: 70) videos(first: 5, type: ARCHIVE, sort: TIME) { edges { node { id title createdAt lengthSeconds status muteInfo { mutedSegmentConnection { nodes { offset duration } } } } } } }`,
+      )
+      .join('\n');
+    try {
+      const r = await gqlJson(`query {\n${fields}\n}`);
+      b.data = r && r.data;
+      b.error = null;
+    } catch (e) {
+      b.error = e.message || String(e);
+    }
+  };
+  const batches = [];
+  for (let start = 0; start < channels.length; start += GQL_MAX_FIELDS)
+    batches.push({ batch: channels.slice(start, start + GQL_MAX_FIELDS), data: null, error: null });
+  await inParallel(batches, LIST_AT_ONCE, ask);
+  const failed = batches.filter((b) => b.error);
+  if (failed.length) {
+    await new Promise((resolve) => setTimeout(resolve, LIST_RETRY_MS));
+    await inParallel(failed, LIST_AT_ONCE, ask);
+  }
+  return batches;
 }
 
 /**
@@ -113,6 +162,8 @@ function saveFirst(a, b) {
  * after its stream ended, needs no new check, even if auto-save never saw it
  * (saved while watching) or forgot it.
  * `watched`: what you played of each VOD (leave-alone.js).
+ * `ranges`: a Map, given the muted stretches (mutedRangesOf) of the VODs to
+ * save whose stream just ended: their playlist may not show them yet.
  * - Channels with nothing to do get one summary line, not one line each (with
  *   "Channels I follow" there can be hundreds); the VODs to save are put in
  *   order once every channel is known (saveFirst).
@@ -127,30 +178,27 @@ function saveFirst(a, b) {
  * - Without Twitch's mute info: a live stream every 2 hours.
  * - Each VOD keeps the muted seconds this run is sent for (`runMutedSeconds`,
  *   for run-results.js).
- * - VODs older than Twitch's 60-day limit are forgotten.
+ * - VODs older than Twitch's 60-day limit are forgotten (not one asked for in
+ *   the menu: some are kept longer).
+ * - `state.listFails`: runs in a row in which Twitch didn't answer for some
+ *   channels (auto-save-schedule.js then runs again soon). `partial`: a run
+ *   for some channels only leaves it as it is.
+ * - The saved list can't say a VOD is done while its playlist lags: it may
+ *   not know every muted part yet.
  */
-export async function findWork(channels, state, force, saved = new Map(), watched = {}) {
+export async function findWork(
+  channels,
+  state,
+  force,
+  { saved = new Map(), watched = {}, ranges = null, partial = false } = {},
+) {
   const now = Date.now();
   const work = [];
   const quiet = { none: 0, done: 0, waiting: 0 };
   const candidates = [];
   const looked = [];
-  for (let start = 0; start < channels.length; start += GQL_MAX_FIELDS) {
-    const batch = channels.slice(start, start + GQL_MAX_FIELDS);
-    let data = null,
-      batchErr = null;
-    try {
-      const fields = batch
-        .map(
-          (login, idx) =>
-            `c${idx}: user(login: ${JSON.stringify(login)}) { displayName videos(first: 5, type: ARCHIVE, sort: TIME) { edges { node { id title createdAt lengthSeconds status muteInfo { mutedSegmentConnection { nodes { duration } } } } } } }`,
-        )
-        .join('\n');
-      const r = await gqlJson(`query {\n${fields}\n}`);
-      data = r && r.data;
-    } catch (e) {
-      batchErr = e.message || String(e);
-    }
+  const batches = await listVods(channels);
+  for (const { batch, data, error: batchErr } of batches) {
     batch.forEach((login, idx) => {
       const ch = state.channels[login] || (state.channels[login] = {});
       ch.lastCheck = now;
@@ -164,6 +212,7 @@ export async function findWork(channels, state, force, saved = new Map(), watche
         return;
       }
       ch.name = user.displayName || login;
+      ch.picture = user.profileImageURL || '';
       ch.error = null;
       const notes = [];
       for (const { node: v } of (user.videos && user.videos.edges) || []) {
@@ -193,6 +242,7 @@ export async function findWork(channels, state, force, saved = new Map(), watche
         if (
           !rec.done &&
           !live &&
+          !rec.lagChecks &&
           s &&
           s.restorable > 0 &&
           s.segments >= s.restorable &&
@@ -249,13 +299,18 @@ export async function findWork(channels, state, force, saved = new Map(), watche
           continue;
         }
         const late = !live && now - endedAt > LATE_AFTER_HOURS * 36e5;
+        const lasting = lastingOf(ch);
+        const hopeless = lasting === 'none' && now - endedAt < (WINDOW_HOURS - LAST_CHANCE_HOURS) * 36e5;
+        const muted = !live && now - endedAt < MUTE_LATE_HOURS * 36e5 ? mutedRangesOf(v) : null;
         candidates.push({
           id: v.id,
           rec,
           mutedSeconds,
+          muted,
           late,
           endedAt,
-          lasting: lastingOf(ch),
+          lasting,
+          hopeless,
           what,
           note: (text) => notes.push(text),
         });
@@ -263,6 +318,7 @@ export async function findWork(channels, state, force, saved = new Map(), watche
       looked.push({ ch, notes });
     });
   }
+  if (!partial) state.listFails = batches.some((b) => b.error) ? (state.listFails || 0) + 1 : 0;
   let lateTaken = 0;
   for (const c of candidates.sort(saveFirst)) {
     if (c.late && force !== 'all' && lateTaken >= LATE_PER_RUN) {
@@ -274,6 +330,7 @@ export async function findWork(channels, state, force, saved = new Map(), watche
       `${c.what}: to save${c.late ? ' (older VOD: Twitch may have kept "-unmuted" backups)' : c.lasting === 'short' || c.lasting === 'none' ? " (first: this channel's sound goes fast)" : ''}`,
     );
     c.rec.runMutedSeconds = c.mutedSeconds;
+    if (ranges && c.muted) ranges.set(c.id, c.muted);
     work.push(c.id);
   }
   for (const { ch, notes } of looked) {
@@ -291,7 +348,7 @@ export async function findWork(channels, state, force, saved = new Map(), watche
   if (quiet.none) parts.push(`${quiet.none} with no VOD in the last ${WINDOW_HOURS / 24} days`);
   if (parts.length) log('info', `other channels: ${parts.join(', ')}`);
   for (const [id, v] of Object.entries(state.vods)) {
-    if (now - new Date(v.createdAt).getTime() > 61 * 864e5) delete state.vods[id];
+    if (!v.asked && now - new Date(v.createdAt).getTime() > 61 * 864e5) delete state.vods[id];
   }
   return work;
 }

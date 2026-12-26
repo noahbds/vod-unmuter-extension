@@ -26,6 +26,7 @@ import {
   SAVE_PARALLEL,
   saveBytes,
   saveLimited,
+  smallBytes,
 } from './request-limits.js';
 import { clock } from '../../common/format.js';
 import {
@@ -36,7 +37,9 @@ import {
   saveOrder,
   SMALLER_TRIES,
   smallerFirst,
+  smallOnly,
 } from './quality-order.js';
+import { noteDead, skipDead } from './refused-kinds.js';
 
 /** A job's muted part number `num` (or undefined). */
 const segOf = (job, num) => (job.byNum && job.byNum.get(num)) || job.segs.find((s) => s.num === num);
@@ -161,16 +164,27 @@ export async function saveFromBytes(seg, bytes, dir, isMp4) {
 }
 
 /**
+ * A check's download up to this size is read at once, before its turn to be
+ * saved, so many can wait: 30 MB of them (about 100 audio_only files:
+ * request-limits.js smallBytes). With two rounds of save slots, 282 of
+ * 729 files the check had found were dropped, then asked again (2026-12-23).
+ */
+const SMALL_BYTES = 6e5;
+
+/**
  * The check just found a muted part's file on Twitch (see probeOnce). If
  * saving will want that part and a save slot is free right now, the check's
  * download is used as it is, instead of being cancelled and asked again
  * later by maybeSaveAll: one request per part instead of two. At most two
  * rounds of save slots are taken (SAVE_PARALLEL running, as many waiting,
- * so at worst twice the downloads saving holds at once); beyond that the
- * check cancels as usual. The check never waits for saving. Returns true
+ * so at worst twice the downloads saving holds at once), more with small
+ * files (SMALL_BYTES), except at reduced speed (a tab the viewer uses, or
+ * Twitch busy); beyond that the check cancels as usual. The check never
+ * waits for saving. Returns true
  * if taken.
  * - Don't grab large video files (720p/1080p/chunked) during check while
- *   smaller qualities (audio_only, 480p) are still untried or proven available.
+ *   smaller qualities (audio_only, 480p) are still untried or proven available,
+ *   nor ever with auto-save's "Small files".
  */
 function takeFromCheck(url, response) {
   const path = url.split('?')[0];
@@ -185,6 +199,7 @@ function takeFromCheck(url, response) {
   const ahead = saveMode() === 'unplayed' && !job.forceSave;
   if (ahead && ((!job.auto && job.position === undefined) || seg.played || notAhead(job, seg))) return false;
   const sfx = m[3] ? '-unmuted.ts' : '.ts';
+  if (smallOnly(job) && !saveDirs(job).includes(m[1])) return false;
   const needProven = expectedBytes(job, m[1]) < 5e6;
   const smaller = smallerFirst(seg, m[1], undefined, (d) => urlFor(seg, d + '/' + sfx), needProven, sfx);
   if (backupFirst(seg, m[1], sfx, undefined, needProven) && known.get(urlFor(seg, 'audio_only/-unmuted.ts')) !== false)
@@ -197,29 +212,40 @@ function takeFromCheck(url, response) {
       done = resolve;
     }),
   );
-  const taken = saveLimited.tryRun(async () => {
-    const giveBack = await saveBytes.take(Number(response.headers.get('content-length')) || expectedBytes(job, m[1]));
-    try {
-      const body = await readBody(response);
-      noteFileBytes(job, m[1], body.length);
-      await saveFromBytes(seg, body, m[1], m[4] === 'mp4');
-      if (job.saved.has(num)) {
-        const q = prettyQuality(m[1]);
-        job.fromCheck = job.fromCheck || {};
-        job.fromCheck[q] = (job.fromCheck[q] || 0) + 1;
+  const size = Number(response.headers.get('content-length')) || expectedBytes(job, m[1]);
+  const small = size <= SMALL_BYTES && saveLimited.limit() >= SAVE_PARALLEL;
+  const freeRoom = small ? smallBytes.tryTake(size) : null;
+  let early = null;
+  const taken = saveLimited.tryRun(
+    async () => {
+      const giveBack = freeRoom || (await saveBytes.take(size));
+      try {
+        const body = await (early || readBody(response));
+        noteFileBytes(job, m[1], body.length);
+        await saveFromBytes(seg, body, m[1], m[4] === 'mp4');
+        if (job.saved.has(num)) {
+          const q = prettyQuality(m[1]);
+          job.fromCheck = job.fromCheck || {};
+          job.fromCheck[q] = (job.fromCheck[q] || 0) + 1;
+        }
+      } catch (e) {
+        log(
+          'debug',
+          `${jobName(job)}: saving ${partName(seg)} from the check's download failed, saving will download it again`,
+          e,
+        );
+      } finally {
+        giveBack();
+        handing.delete(num);
+        done();
       }
-    } catch (e) {
-      log(
-        'debug',
-        `${jobName(job)}: saving ${partName(seg)} from the check's download failed, saving will download it again`,
-        e,
-      );
-    } finally {
-      giveBack();
-      handing.delete(num);
-      done();
-    }
-  });
+    },
+    freeRoom ? Infinity : 2,
+  );
+  if (taken && freeRoom && !response.bodyUsed) {
+    early = readBody(response);
+    early.catch(() => {});
+  }
   if (!taken) {
     handing.delete(num);
     done();
@@ -314,6 +340,9 @@ export async function maybeSaveAll(job) {
    * Saves one part, unless the player moved past it meanwhile.
    * - Track every reserved smaller-quality trial so early returns or errors
    *   always release untried candidates instead of poisoning smallerOdds.
+   * - "Small files": kinds of file always refused in this VOD are asked
+   *   less often (refused-kinds.js). When Twitch refused every small file, the
+   *   part is only in a big one: left there (job.tooBig), not failed.
    */
   const saveOne = (seg) =>
     saveLimited(async () => {
@@ -323,6 +352,8 @@ export async function maybeSaveAll(job) {
         return;
       }
       const order = saveOrder(seg, dirs, true);
+      const small = smallOnly(job);
+      let sure = true;
       const reserved = new Set(order.filter(([, , smaller]) => smaller).map(([d, s]) => d + '/' + s));
       try {
         for (const [dir, sfx, smaller] of order) {
@@ -330,6 +361,10 @@ export async function maybeSaveAll(job) {
           const ext = await renditionExt(job, dir);
           const url = urlFor(seg, key, ext);
           if (known.get(url) === false) {
+            if (smaller && reserved.delete(key)) noteSmallerSkip(job, key);
+            continue;
+          }
+          if (small && skipDead(job, key)) {
             if (smaller && reserved.delete(key)) noteSmallerSkip(job, key);
             continue;
           }
@@ -343,8 +378,10 @@ export async function maybeSaveAll(job) {
               if (r.ok) smallerHits[prettyQuality(dir)] = (smallerHits[prettyQuality(dir)] || 0) + 1;
               else smallerMisses++;
             }
+            if (small && (r.ok || isMiss(r.status))) noteDead(job, key, r.ok);
             if (!r.ok) {
               if (isMiss(r.status)) markMissing(url, jobOf(url));
+              else sure = false;
               continue;
             }
             known.set(url, true);
@@ -354,6 +391,7 @@ export async function maybeSaveAll(job) {
             if (job.saved.has(seg.num)) from[prettyQuality(dir)] = (from[prettyQuality(dir)] || 0) + 1;
             return;
           } catch (e) {
+            sure = false;
             if (smaller && reserved.delete(key)) noteSmallerSkip(job, key);
             log(
               'debug',
@@ -367,7 +405,10 @@ export async function maybeSaveAll(job) {
       } finally {
         for (const key of reserved) noteSmallerSkip(job, key);
       }
-      if (!job.saved.has(seg.num)) failed.push(seg);
+      if (!job.saved.has(seg.num)) {
+        if (small && sure && !job.limitReached) (job.tooBig || (job.tooBig = new Set())).add(seg.num);
+        else failed.push(seg);
+      }
     });
   const warmup = todo.slice(0, SMALLER_TRIES);
   const rest = todo.slice(SMALLER_TRIES);
@@ -393,6 +434,7 @@ export async function maybeSaveAll(job) {
             }${smallerMisses ? ` (${smallerMisses} asked and deleted)` : ''}`
           : '') +
         (passed ? ` · ${passed} skipped: you played past them meanwhile` : '') +
+        (job.tooBig ? ` · ${job.tooBig.size} left on Twitch, only in big files ("Small files")` : '') +
         (job.limitReached
           ? ` · stopped: ${job.storageFull ? 'no room left in the browser (see the warning)' : `the storage limit (${settings.maxStorageMB} MB) is reached`}`
           : '') +

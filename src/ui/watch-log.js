@@ -9,12 +9,16 @@ const EVERY_MS = 1000,
 let vodId = null,
   from = null,
   to = null,
+  length = 0,
   lookedAt = 0;
+
+/** Tells the background a stretch was played, and how long the VOD is. */
+const say = (start, end) =>
+  postToBridge(window, PAGE_WATCHED, { vodId, from: Math.floor(start), to: Math.ceil(end), length });
 
 /** Tells the background the stretch played (a second or more), and starts a new one. */
 function tell() {
-  if (vodId && from !== null && to - from >= 1)
-    postToBridge(window, PAGE_WATCHED, { vodId, from: Math.floor(from), to: Math.ceil(to) });
+  if (vodId && from !== null && to - from >= 1) say(from, to);
   from = to = null;
 }
 
@@ -28,12 +32,14 @@ export function lookAtPlayer(now = Date.now()) {
   if (id !== vodId) {
     tell();
     vodId = id;
+    length = 0;
   }
   if (!v || v.paused || v.seeking) {
     if (from !== null) tell();
     lookedAt = now;
     return;
   }
+  if (Number.isFinite(v.duration)) length = Math.floor(v.duration);
   const t = v.currentTime;
   const most = ((now - lookedAt) / 1000) * (v.playbackRate || 1) + 2;
   if (to !== null && t >= to && t - to <= most) to = t;
@@ -52,7 +58,7 @@ export function lookAtPlayer(now = Date.now()) {
 /** "Skip parts that stay muted" jumped over this one: as good as watched. */
 export function skippedOver(start, end) {
   tell();
-  if (vodId) postToBridge(window, PAGE_WATCHED, { vodId, from: Math.floor(start), to: Math.ceil(end) });
+  if (vodId) say(start, end);
 }
 
 /** Starts looking, and tells what is left when the page goes away. */

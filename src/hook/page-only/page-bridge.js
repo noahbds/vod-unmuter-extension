@@ -10,6 +10,7 @@ import {
   ACTION_FOLLOWS,
   ACTION_LIST,
   ACTION_PIN,
+  ACTION_PROGRESS,
   CHANNEL,
   fromBridge,
   PAGE_GET_SETTINGS,
@@ -20,6 +21,7 @@ import {
 import { BUILD } from '../../common/build-id.js';
 import { callStore } from '../saved-audio/store-client.js';
 import { RESTRICTED } from '../base/hook-state.js';
+import { followProgress, progressNow } from './run-progress.js';
 import { cookieAuth } from '../player/ssai-token.js';
 
 /**
@@ -33,6 +35,7 @@ import { cookieAuth } from '../player/ssai-token.js';
  *   AAC.
  */
 export function startPageBridge() {
+  followProgress();
   let lastSettings = null;
   let relay = null;
   try {
@@ -67,6 +70,7 @@ export function startPageBridge() {
    */
   async function answerStorage(request) {
     if (request.action === ACTION_BUILD) return { build: BUILD };
+    if (request.action === ACTION_PROGRESS) return progressNow();
     if (request.action === ACTION_DIAG) {
       return window.__vodUnmuterDiag
         ? window.__vodUnmuterDiag()
@@ -94,6 +98,7 @@ export function startPageBridge() {
       return { freed: auto ? await auto.compress((p) => work(Object.assign({ type: 'compressing' }, p))) : 0 };
     }
     if (request.action === ACTION_FOLLOWS) {
+      work({ type: 'follows' });
       return auto ? auto.follows() : { error: 'unavailable' };
     }
     work({ type: 'menu', action: request.action });

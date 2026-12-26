@@ -112,8 +112,8 @@ export const invalidateSavedTotal = () => {
   callStore('invalidateSavedTotal');
 };
 
-/** Removes what was saved more than `keepDays` ago (0: keep forever). */
-export const expireSaved = (keepDays) => callStore('expireSaved', [keepDays]);
+/** Removes what was saved more than `keepDays` ago (0: keep forever; `rules`: channels with their own time). */
+export const expireSaved = (keepDays, rules) => callStore('expireSaved', [keepDays, rules || {}]);
 
 /**
  * Saves a part within the storage limit, in one step of the storage worker

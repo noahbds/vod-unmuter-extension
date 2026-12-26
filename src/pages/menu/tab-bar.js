@@ -1,5 +1,5 @@
 // Popup: the tab bar.
-import { $ } from '../page-parts/background-request.js';
+import { $, api } from '../page-parts/background-request.js';
 
 /**
  * Shows a tab. The last one is remembered (a per-viewer convenience: fine to
@@ -26,10 +26,30 @@ document.querySelector('nav').addEventListener('keydown', (e) => {
   showTab(next.dataset.tab);
   next.focus();
 });
+/** The same menu as a full page, on the tab shown now: room for the lists and their details. */
+$('openPage').addEventListener('click', () => {
+  const tab = document.querySelector('nav [aria-selected="true"]').dataset.tab;
+  api.tabs.create({ url: api.runtime.getURL(`pages/menu/menu.html?tab=${tab}`) });
+  window.close();
+});
 $('statusDot').addEventListener('click', () => showTab('help'));
-let firstTab = 'settings';
+/**
+ * The tab the counter's Settings button asked for (background/open-menu.js),
+ * shown once: as a popup, it's in session storage; in a tab, in the address.
+ */
+async function showAskedTab() {
+  const store = api.storage.session || api.storage.local;
+  const { menuTab } = await store.get('menuTab').catch(() => ({}));
+  if (!menuTab) return;
+  await store.remove('menuTab').catch(() => {});
+  if ($('panel-' + menuTab)) showTab(menuTab);
+}
+const inTab = new URLSearchParams(location.search).get('tab');
+document.documentElement.classList.toggle('vu-in-tab', !!inTab);
+let firstTab = inTab || 'settings';
 // Storage blocked
 try {
-  firstTab = localStorage.getItem('vu-tab') || 'settings';
+  if (!inTab) firstTab = localStorage.getItem('vu-tab') || 'settings';
 } catch (e) {}
 showTab(document.getElementById('panel-' + firstTab) ? firstTab : 'settings');
+showAskedTab();

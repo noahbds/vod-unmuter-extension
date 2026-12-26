@@ -14,6 +14,10 @@ const MODE_HELP = {
   whole: 'Every muted part, in the background',
   unplayed: 'Parts behind where you are are removed: rewinding may be muted',
 };
+const DOWNLOADS_HELP = {
+  all: 'Every part Twitch still has, up to 10 MB each',
+  small: 'Uses much less data, but misses sound that only big video files still have: often nearly half',
+};
 
 let settingsReady;
 const settingsLoaded = new Promise((resolve) => {
@@ -78,6 +82,10 @@ function refreshDependents() {
   document.querySelectorAll('[data-off="saveAudio"]').forEach((x) => {
     x.hidden = on;
   });
+  document.querySelectorAll('[data-only="saveAudio"]').forEach((x) => {
+    x.hidden = !on;
+  });
+  $('autoDownloadsHelp').textContent = DOWNLOADS_HELP[$('autoDownloads').value];
   $('saveModeHelp').textContent = MODE_HELP[$('saveMode').value];
   $('saveQualityHelp').textContent = !aac
     ? "Lossless (this browser can't compress), 1.1–2.4 MB per muted minute"

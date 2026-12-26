@@ -6,6 +6,7 @@
 import { api, log } from './background-state.js';
 import { sendToTab, sendTo, TWITCH_TABS } from './work-tab.js';
 import { ACTION_FOLLOWS, VU_STORAGE } from '../common/messages.js';
+import { followedTaken, isPaused } from '../common/settings-defaults.js';
 import { isTwitchLogin } from '../common/twitch-names.js';
 
 /** How often the list is read again. */
@@ -23,16 +24,22 @@ export async function getFollowed() {
   return followedChannels || { logins: [], at: 0, error: null };
 }
 
-/** Channels auto-save looks at: the hand-picked ones, then the followed ones. */
+/**
+ * Channels auto-save looks at: the hand-picked ones, then the followed ones,
+ * except those left out in the menu (one added by hand is never left out).
+ */
 export function autoList(settings, followed) {
   const own = settings.autoChannels || [];
   if (!settings.autoFollowed || !followed) return own.slice();
-  return [...new Set(own.concat(followed.logins || []))];
+  return [...new Set(own.concat(followedTaken(settings, followed.logins)))];
 }
+
+/** autoList without the paused channels: the ones to look at now. */
+export const activeList = (settings, followed) => autoList(settings, followed).filter((c) => !isPaused(settings, c));
 
 /** autoList with the stored settings and list. */
 export async function currentAutoList() {
-  const settings = await api.storage.sync.get({ autoChannels: [], autoFollowed: false });
+  const settings = await api.storage.sync.get({ autoChannels: [], autoFollowed: false, leftOut: [] });
   return autoList(settings, settings.autoFollowed ? await getFollowed() : null);
 }
 

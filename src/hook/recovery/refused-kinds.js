@@ -32,6 +32,11 @@ export function skipDead(job, source) {
   o.skipped++;
   return o.skipped % REASK_EVERY !== 0;
 }
+/** Refused so far for every part asked (a look: counts nothing). */
+export function isDead(job, source) {
+  const o = deadOf(job, source);
+  return !o.found && o.misses >= DEAD_AFTER;
+}
 /** What Twitch answered (not from memory). Unknown (null) changes nothing. */
 export function noteDead(job, source, found) {
   if (found === null || found === undefined) return;

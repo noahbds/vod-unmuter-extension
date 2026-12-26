@@ -4,18 +4,27 @@
 import { api, log, updateState } from './background-state.js';
 import { ALARM, catchUp, schedule } from './auto-save-schedule.js';
 import { check, compressed, finished, isRunning, stillBusy } from './auto-save-run.js';
-import { endWatchTick, WATCH_ALARM } from './stream-end-watch.js';
-import { closeStrayWorkTabs, onCloseAlarm, tabClosed } from './work-tab.js';
+import { endWatchTick, SOON_ALARM, WATCH_ALARM } from './stream-end-watch.js';
+import { closeStrayWorkTabs, onCloseAlarm, runProgress, tabClosed } from './work-tab.js';
 import { recordResult, refreshBadge } from './run-results.js';
 import { askTwitchTab } from './menu-requests.js';
+import { openMenu } from './open-menu.js';
 import { noteDeleted, notePlayed, noteWanted } from './leave-alone.js';
+import { deleteWatched } from './delete-watched.js';
+import { DELETE_ALARM, deleteDue, deleteLater, undoDelete } from './delete-later.js';
+import { saveVods } from './save-asked.js';
+import { isPaused } from '../common/settings-defaults.js';
 import { currentAutoList } from './followed-channels.js';
 import {
   VU_AUTOSAVE_COMPRESSED,
   VU_AUTOSAVE_DONE,
   VU_AUTOSAVE_FINISHED,
   VU_AUTO_CHECK_NOW,
+  VU_AUTO_PROGRESS,
+  VU_DELETE_LATER,
   VU_MENU,
+  VU_OPEN_MENU,
+  VU_SAVE_VODS,
   VU_VOD_NEWS,
 } from '../common/messages.js';
 
@@ -28,7 +37,8 @@ import {
 // (twitch.tv/robots.txt, shown as a VOD Unmuter page: ui/full-pages/work-page.js), closed
 // when done. And right after a stream ends: Twitch mutes a VOD minutes after
 // its end, so while a channel is live and for 3 hours after, Twitch's API is
-// asked every 2 minutes, and new muting starts a run at once (stream-end-watch.js).
+// asked every 2 minutes (30 seconds just after the end), and new muting starts
+// a run at once (stream-end-watch.js).
 //
 // The saving itself happens in the page (hook.js), because saved audio lives
 // in twitch.tv's browser storage and subscriber-only VODs need the viewer's
@@ -49,10 +59,20 @@ api.runtime.onInstalled.addListener((details) => {
     api.tabs.create({ url: api.runtime.getURL('pages/welcome/welcome.html') }).catch(() => {});
 });
 api.runtime.onStartup.addListener(schedule);
+// Deletions still waiting when the browser closed, or the extension was updated.
+api.runtime.onStartup.addListener(deleteDue);
+api.runtime.onInstalled.addListener(deleteDue);
+/** A run for channels whose stream just ended. */
+const checkEnded = (channels) => check(false, 'end-watch', channels);
 api.alarms.onAlarm.addListener((alarm) => {
-  if (alarm.name === ALARM) check(false, 'alarm');
+  if (alarm.name === SOON_ALARM) endWatchTick(checkEnded, true);
+  if (alarm.name === DELETE_ALARM) deleteDue();
+  if (alarm.name === ALARM) {
+    check(false, 'alarm');
+    deleteWatched().catch((e) => log('warn', `deleting watched VODs' audio failed: ${(e && e.message) || e}`));
+  }
   if (alarm.name === WATCH_ALARM)
-    Promise.resolve(endWatchTick(() => check(false, 'end-watch')))
+    endWatchTick(checkEnded)
       .then(() => catchUp(isRunning, () => check(false, 'alarm')))
       .catch((e) => log('warn', `auto-save: catching up an overdue run failed: ${(e && e.message) || e}`));
 });
@@ -72,21 +92,43 @@ async function forgetRemovedChannels() {
       log('info', `removed from auto-save: ${gone.join(', ')} (their errors are forgotten; saved audio stays)`);
     for (const c of Object.keys(state.channels)) if (!list.includes(c)) delete state.channels[c];
     for (const [id, v] of Object.entries(state.vods))
-      if (v.channel && !list.includes(v.channel) && !v.done) delete state.vods[id];
+      if (v.channel && !list.includes(v.channel) && !v.done && !v.asked) delete state.vods[id];
     if (!list.length) state.note = '';
   }).then(refreshBadge);
 }
 
+/**
+ * Auto-save downloads everything again: the VODs with parts left on Twitch
+ * because only a big file had them are looked at again.
+ */
+const takeBigFilesAgain = () =>
+  updateState((state) => {
+    for (const v of Object.values(state.vods))
+      if (v.tooBig)
+        Object.assign(v, { done: false, tooBig: 0, checkedMutedSeconds: null, runMutedSeconds: null, retryAfter: 0 });
+  });
+
 // The auto-save list changed: forget the channels removed from it. "Channels
-// I follow" turned on: read the list and save now.
+// I follow" turned on, a channel no longer left out or paused, or big files
+// wanted again: look now.
 api.storage.onChanged.addListener(async (changes, area) => {
   if (changes.autoState) refreshBadge();
   if (
-    (area === 'sync' && (changes.autoChannels || changes.autoFollowed)) ||
+    (area === 'sync' && (changes.autoChannels || changes.autoFollowed || changes.leftOut)) ||
     (area === 'local' && changes.followedChannels)
   )
     await forgetRemovedChannels();
-  if (area === 'sync' && changes.autoFollowed && changes.autoFollowed.newValue) check(true);
+  if (area !== 'sync') return;
+  const all = changes.autoDownloads && changes.autoDownloads.newValue === 'all';
+  if (all) await takeBigFilesAgain();
+  const { leftOut } = changes;
+  const back = leftOut && (leftOut.oldValue || []).some((c) => !(leftOut.newValue || []).includes(c));
+  const { channelRules: rules } = changes;
+  const was = { channelRules: (rules && rules.oldValue) || {} },
+    is = { channelRules: (rules && rules.newValue) || {} };
+  const resumed = Object.keys(was.channelRules).some((c) => isPaused(was, c) && !isPaused(is, c));
+  if (rules) refreshBadge();
+  if (all || back || resumed || (changes.autoFollowed && changes.autoFollowed.newValue)) check(true);
 });
 api.runtime.onStartup.addListener(refreshBadge);
 // The browser may have restored our work tab from the last session: it was
@@ -116,10 +158,28 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     check(msg.all ? 'all' : true).then(sendResponse);
     return true;
   }
+  if (msg.vu === VU_SAVE_VODS) {
+    saveVods(msg.vodIds).then(sendResponse, (e) => sendResponse({ error: (e && e.message) || String(e) }));
+    return true;
+  }
+  if (msg.vu === VU_DELETE_LATER) {
+    (msg.undo ? undoDelete(msg.undo) : deleteLater(msg.vodKeys)).then(sendResponse, () =>
+      sendResponse({ error: true }),
+    );
+    return true;
+  }
+  if (msg.vu === VU_AUTO_PROGRESS) {
+    runProgress().then(sendResponse);
+    return true;
+  }
   if (msg.vu === VU_VOD_NEWS) {
     if (msg.deleted) noteDeleted([msg.vodId]);
     else if (msg.wanted) noteWanted(msg.vodId);
-    else if (msg.played) notePlayed(String(msg.vodId), msg.played[0], msg.played[1]);
+    else if (msg.played) notePlayed(String(msg.vodId), msg.played[0], msg.played[1], msg.length);
+    return undefined;
+  }
+  if (msg.vu === VU_OPEN_MENU) {
+    openMenu(msg.tab, sender).catch(() => {});
     return undefined;
   }
   if (msg.vu === VU_MENU && msg.request) {

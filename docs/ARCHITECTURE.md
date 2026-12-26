@@ -76,7 +76,9 @@ background/            background.js registers every listener; auto-save:
                        VODs (channel-vods), which tab (work-tab), results and
                        badge (run-results), streams that just ended
                        (stream-end-watch), followed channels, VODs left alone,
-                       the menu's saved-audio requests (menu-requests)
+                       the menu's requests: saved audio (menu-requests),
+                       deletions with undo (delete-later), VODs asked for
+                       (save-asked), recent activity (activity)
 bridge/                bridge.js: settings to the page, the menu's requests and
                        auto-saves to the page, backup settings back
 hook/                  hook-core.js (page and worker), hook-page.js, hook-worker.js
@@ -99,9 +101,12 @@ store-worker/          the storage worker: owns the IndexedDB (saved audio,
 ui/                    the counter, panel, seek bar, skip-muted, diagnostics
   full-pages/          the extension's pages inside twitch.tv: backup, work tab
 pages/                 the extension's own pages
-  menu/                the toolbar menu, one file per tab
+  menu/                the toolbar menu, one file per tab; the parts of the
+                       two big ones are in auto-save/ and saved/, where the
+                       *-model.js files are pure (what to show)
   welcome/             the first-run page
-  page-parts/          used by both
+  page-parts/          shared: lists that redraw only what changed, action
+                       menus, filters, dialogs, requests
 common/                library, any bundle: settings defaults, messages, Twitch
                        names, files and API, formats, timing, saved-audio format
 media/                 library, the hook and the storage worker: MPEG-TS, ADTS,
@@ -133,7 +138,9 @@ Written in full at the top of `src/hook/hook-page.js`. In short:
 Saved audio lives in **twitch.tv's** browser storage, not the extension's: an
 IndexedDB named `vod-unmuter` (`store-worker/database.js` lists its stores).
 So it stays when the extension is removed or reinstalled, and backups are
-for moving it or clearing site data.
+for moving it or clearing site data. The settings are deleted with the
+extension, so `bridge.js` keeps a copy in twitch.tv's localStorage
+(`common/settings-copy.js`), offered back after a reinstall.
 
 Only the storage worker opens that database. It is a worker the page starts
 on twitch.tv's origin (`hook/page-only/store-relay.js`). Hook instances ask
@@ -148,8 +155,9 @@ background opens its own (`background/work-tab.js`) and closes it after.
 The extension's own storage holds the rest:
 
 - `storage.sync`: the settings (`common/settings-defaults.js`) and the
-  auto-save channels;
-- `storage.local`: auto-save's state, results and followed channels;
+  auto-save channels, with each one's own options (`channelRules`);
+- `storage.local`: auto-save's state, results, recent activity and followed
+  channels, and the deletions that can still be undone;
 - `storage.session` (`storage.local` where a browser has none): short-lived
   state of the background and the menu's caches.
 

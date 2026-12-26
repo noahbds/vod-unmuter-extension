@@ -1,9 +1,10 @@
 // Content script, in the extension's isolated world on twitch.tv: the page's
 // line to the extension. It hands settings to the page, relays the menu's
 // saved-audio requests and auto-saves to it (saved audio lives in twitch.tv's
-// storage), keeps the menu's copy of the saved list, and restores settings
-// from a backup file.
-import { autoSaveOn, cleanSettings, DEFAULTS } from '../common/settings-defaults.js';
+// storage), keeps the menu's copy of the saved list and twitch.tv's copy of
+// the settings, and restores settings from a backup file.
+import { autoSaveOn, cleanSettings, DEFAULTS, followedTaken } from '../common/settings-defaults.js';
+import { keepSettingsCopy } from '../common/settings-copy.js';
 import { consoleLine } from '../common/log-style.js';
 import { isTwitchLogin } from '../common/twitch-names.js';
 import {
@@ -12,21 +13,25 @@ import {
   ACTION_COMPRESS,
   ACTION_DIAG,
   ACTION_FOLLOWS,
+  ACTION_PROGRESS,
   fromPage,
   PAGE_ADD_AUTO_CHANNEL,
   PAGE_APPLY_BACKUP_SETTINGS,
   PAGE_DELETED,
   PAGE_GET_SETTINGS,
+  PAGE_OPEN_MENU,
   PAGE_SAVED_LIST,
   PAGE_STORAGE_REPLY,
   PAGE_WATCHED,
   postToPage,
   VU_AUTO_CHECK_NOW,
   VU_AUTO_PING,
+  VU_AUTO_PROGRESS,
   VU_AUTOSAVE,
   VU_AUTOSAVE_COMPRESSED,
   VU_AUTOSAVE_DONE,
   VU_AUTOSAVE_FINISHED,
+  VU_OPEN_MENU,
   VU_STORAGE,
   VU_VOD_NEWS,
 } from '../common/messages.js';
@@ -34,8 +39,15 @@ import {
 /** The extension API (browser in Firefox, chrome in Chrome). */
 const api = globalThis.browser || globalThis.chrome;
 
-/** Whether auto-save is on (then what is played is reported). */
-let autoSaves = false;
+/** Something needs to know what you watch (auto-save, "Delete after I've watched it"). */
+let noteWatching = false;
+/** The last update of twitch.tv's copy of the settings: the next one waits for it. */
+let copying = Promise.resolve();
+/** Updates it (common/settings-copy.js), where saved audio lives only. */
+function keepCopy(settings) {
+  if (location.hostname !== 'www.twitch.tv' || window !== window.top) return;
+  copying = copying.then(() => keepSettingsCopy(api, localStorage, settings)).catch(() => {});
+}
 /**
  * Sends the settings to the page (the defaults if storage can't be read),
  * with, for "Auto-save channels I follow", the list the background read last,
@@ -46,12 +58,16 @@ async function sendSettings() {
   let settings = DEFAULTS;
   try {
     settings = await api.storage.sync.get(DEFAULTS);
+    keepCopy(settings);
   } catch (e) {}
-  autoSaves = autoSaveOn(settings);
+  noteWatching = autoSaveOn(settings) || !!settings.deleteWatched;
   let followedLogins = [];
   try {
     if (settings.autoFollowed)
-      followedLogins = ((await api.storage.local.get({ followedChannels: null })).followedChannels || {}).logins || [];
+      followedLogins = followedTaken(
+        settings,
+        ((await api.storage.local.get({ followedChannels: null })).followedChannels || {}).logins,
+      );
   } catch (e) {}
   let version = '';
   try {
@@ -116,12 +132,14 @@ const vodNews = (news) => {
 window.addEventListener('message', (ev) => {
   if (!fromPage(ev, window)) return;
   const d = ev.data;
-  if (d.type === PAGE_WATCHED && autoSaves) vodNews({ vodId: d.vodId, played: [Number(d.from), Number(d.to)] });
+  if (d.type === PAGE_WATCHED && noteWatching)
+    vodNews({ vodId: d.vodId, played: [Number(d.from), Number(d.to)], length: Number(d.length) || 0 });
   if (d.type === PAGE_DELETED) vodNews(d.undo ? { vodId: d.vodId, wanted: true } : { vodId: d.vodId, deleted: true });
   if (d.type === PAGE_GET_SETTINGS) sendSettings();
   if (d.type === PAGE_ADD_AUTO_CHANNEL && typeof d.login === 'string') addAutoChannel(d.login.toLowerCase());
   if (d.type === PAGE_APPLY_BACKUP_SETTINGS && window === window.top) applyBackupSettings(d.settings, d.autoChannels);
   if (d.type === PAGE_SAVED_LIST && window === window.top) cacheSavedList(d);
+  if (d.type === PAGE_OPEN_MENU) api.runtime.sendMessage({ vu: VU_OPEN_MENU, tab: d.tab }).catch(() => {});
 });
 api.storage.onChanged.addListener((changes, area) => {
   if (area === 'sync' || changes.followedChannels) sendSettings();
@@ -218,12 +236,35 @@ async function runAutoSave(msg) {
   } catch (e) {}
 }
 
+/** A count from the page: any script on twitch.tv could answer in its place. */
+const count = (n) => Math.max(0, Math.floor(Number(n)) || 0);
+/** A text from the page, not too long. */
+const words = (s) => String(s || '').slice(0, 200);
+/** How far this tab's auto-save is, for the menu. */
+async function autoProgress() {
+  const p = (await askPage({ action: ACTION_PROGRESS }, 3000)) || {};
+  return {
+    busy: autoBusy,
+    compressing: compressing > 0,
+    done: count(p.done),
+    total: count(p.total),
+    active: (Array.isArray(p.active) ? p.active.slice(0, 5) : []).map((a) => ({
+      channel: words(a && a.channel),
+      title: words(a && a.title),
+      saved: count(a && a.saved),
+      restorable: count(a && a.restorable),
+    })),
+    smaller: p.smaller ? { done: count(p.smaller.done), total: count(p.smaller.total) } : null,
+  };
+}
+
 /**
  * The extension's messages (background.js, menu-requests.js).
  * - STORAGE (the popup, through the background: list, delete, pin, compress,
  *   diagnostic report; and the background's "channels I follow" read): passed
  *   to the page, answered asynchronously.
  * - AUTO_PING: is an auto-save running here?
+ * - AUTO_PROGRESS: how far it is (autoProgress).
  * - AUTOSAVE (the background: save these VODs): answered at once, then saved
  *   (runAutoSave), unless one is already running here.
  */
@@ -242,8 +283,13 @@ function onExtensionMessage(msg, sender, sendResponse) {
   }
 
   if (msg.vu === VU_AUTO_PING) {
-    sendResponse({ busy: autoBusy });
+    sendResponse({ busy: autoBusy, compressing: compressing > 0 });
     return undefined;
+  }
+
+  if (msg.vu === VU_AUTO_PROGRESS) {
+    autoProgress().then(sendResponse);
+    return true;
   }
 
   if (msg.vu === VU_AUTOSAVE) {

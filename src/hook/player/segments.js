@@ -8,7 +8,7 @@ import { extractAudio, spliceAudio } from '../../media/transport-stream.js';
 import { adtsInfo, muxAdts, packetsToAdts, splitAdts } from '../../media/adts-muxer.js';
 import { markMissing } from '../saved-audio/deleted-files.js';
 import { loadRecord, loadSaved, recordToFrames } from '../saved-audio/saved-parts.js';
-import { donorSources, donorUrlFor, loadInit } from '../recovery/sound-sources.js';
+import { donorSources, donorUrlFor, loadInit, passedOver } from '../recovery/sound-sources.js';
 import { jobOf, jobs, noteActivity } from '../recovery/recovery-state.js';
 import { scheduleResult } from '../recovery/ui-updates.js';
 import { retryUnknown } from '../recovery/check-order.js';
@@ -94,6 +94,10 @@ async function fetchSegment(seg, input, init) {
       steps.push(`${fileLabel(job, sfx)}: known as deleted, not asked`);
       continue;
     }
+    if (!known.has(url) && passedOver(seg, sfx)) {
+      steps.push(`${fileLabel(job, sfx)}: refused for the VOD's other parts, not asked`);
+      continue;
+    }
     try {
       const r = await realFetch.call(scope, requestFor(url, input), init);
       if (r.ok) {
@@ -152,7 +156,12 @@ async function fetchSegment(seg, input, init) {
     }
   }
 
-  const donors = donorSources(seg);
+  const all = donorSources(seg);
+  const donors = all.filter((s) => !passedOver(seg, s));
+  if (donors.length < all.length) {
+    const passed = all.filter((s) => !donors.includes(s)).map((s) => prettyQuality(s.split('/')[0]));
+    steps.push(`other qualities refused for the VOD's other parts, not asked: ${[...new Set(passed)].join(', ')}`);
+  }
   if (seg.source && seg.source.includes('/')) {
     const prevIdx = donors.indexOf(seg.source);
     if (prevIdx > 0) donors.splice(prevIdx, 1);

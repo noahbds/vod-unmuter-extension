@@ -77,7 +77,7 @@ function onSettings(m) {
     );
   }
   settingsLoaded = true;
-  if (IS_PAGE) expireSaved(Number(settings.keepDays) || 0).catch(() => {});
+  if (IS_PAGE) expireSaved(Number(settings.keepDays) || 0, settings.channelRules).catch(() => {});
   for (const job of jobs) {
     if (settings.saveAudio && !before.saveAudio) job.savedAll = false;
     if (Number(settings.maxStorageMB) !== Number(before.maxStorageMB)) {

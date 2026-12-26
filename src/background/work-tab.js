@@ -7,7 +7,7 @@ import { api, log, session } from './background-state.js';
 import { hasTwitchAccess } from '../common/host-access.js';
 import { BUILD } from '../common/build-id.js';
 import { sleep } from '../common/timing.js';
-import { ACTION_BUILD, VU_AUTO_PING, VU_STORAGE } from '../common/messages.js';
+import { ACTION_BUILD, VU_AUTO_PING, VU_AUTO_PROGRESS, VU_STORAGE } from '../common/messages.js';
 
 /**
  * "#vod-unmuter-work": the extension shows its own page there instead of
@@ -176,8 +176,11 @@ export async function closeOwnTabLater(delaySeconds) {
 }
 
 /**
- * An auto-save run is going in our tab, or making what it saved smaller
- * (and hasn't been given up on).
+ * An auto-save run is going in our tab, or making what it saved smaller.
+ * Past its time, the tab itself is asked: the clock counts a computer's
+ * sleep too (seen 2026-12-23: a run that slept 5 h was closed in the middle
+ * of saving). A run that hangs still ends: the tab gives up each VOD after
+ * 30 min awake (bridge.js runAutoSave).
  */
 async function busyInOwnTab(ownTab) {
   const { autoTab, autoBusyUntil, compressTab, compressUntil } = await session.get({
@@ -186,7 +189,10 @@ async function busyInOwnTab(ownTab) {
     compressTab: null,
     compressUntil: 0,
   });
-  return (autoTab === ownTab && autoBusyUntil > Date.now()) || (compressTab === ownTab && compressUntil > Date.now());
+  if ((autoTab === ownTab && autoBusyUntil > Date.now()) || (compressTab === ownTab && compressUntil > Date.now()))
+    return true;
+  const r = await ping(ownTab);
+  return !!(r && (r.busy || r.compressing));
 }
 
 /**
@@ -261,6 +267,29 @@ export async function tabClosed(tabId) {
   return true;
 }
 
+/** How long a tab has to say what it is doing. */
+const PING_MS = 5000;
+/**
+ * What a Twitch tab is doing: { busy, compressing } (bridge.js), or null
+ * when it can't be reached or doesn't answer in time.
+ */
+function ping(tabId) {
+  const asked = api.tabs.sendMessage(tabId, { vu: VU_AUTO_PING }, { frameId: 0 }).catch(() => null);
+  return Promise.race([asked, sleep(PING_MS).then(() => null)]);
+}
+
+/**
+ * How far the run going on is, from the tab that saves (never another one, and
+ * without keeping ours open), or null when none is.
+ */
+export async function runProgress() {
+  const { autoTab, compressTab } = await session.get({ autoTab: null, compressTab: null });
+  const tabId = autoTab ?? compressTab;
+  if (tabId === null) return null;
+  const asked = api.tabs.sendMessage(tabId, { vu: VU_AUTO_PROGRESS }, { frameId: 0 }).catch(() => null);
+  return Promise.race([asked, sleep(PING_MS).then(() => null)]);
+}
+
 /**
  * Is an auto-save still running in some Twitch tab? A tab that can't be
  * reached isn't.
@@ -268,10 +297,8 @@ export async function tabClosed(tabId) {
 export async function isTabStillBusy() {
   const tabs = await api.tabs.query({ url: TWITCH_TABS }).catch(() => []);
   for (const tab of tabs) {
-    try {
-      const r = await api.tabs.sendMessage(tab.id, { vu: VU_AUTO_PING }, { frameId: 0 });
-      if (r && r.busy) return true;
-    } catch (e) {}
+    const r = await ping(tab.id);
+    if (r && r.busy) return true;
   }
   return false;
 }

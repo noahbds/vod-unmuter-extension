@@ -6,8 +6,17 @@
 //    popup → background   MENU { open, request: { action, … } }: saved audio
 //                         (menu-requests.js asks a Twitch tab: STORAGE)
 //    popup, bridge → bg   AUTO_CHECK_NOW: run auto-save now
+//    popup → background   SAVE_VODS { vodIds }: save these VODs now
+//                         (save-asked.js)
+//                         DELETE_LATER { vodKeys } → { id }, then { undo: id }
+//                         → { undone } (delete-later.js)
+//                         AUTO_PROGRESS: how far the run is, asked while the
+//                         menu is open; passed to the tab that saves (bridge),
+//                         → { busy, compressing, active, done, total, smaller }
 //    bridge → background  VOD_NEWS { deleted | wanted | played: [from, to], vodId }:
 //                         what auto-save should leave alone (leave-alone.js)
+//                         OPEN_MENU { tab }: the counter's Settings button
+//                         (open-menu.js)
 //    background → bridge  STORAGE { action, vodKeys?, pinned?, quality? }
 //                         AUTOSAVE { vodIds, titles, meta }: answered at once
 //                         ({ accepted } or { busy }), then reported with
@@ -25,11 +34,16 @@ export const VU_AUTOSAVE_COMPRESSED = 'autosaveCompressed';
 export const VU_AUTO_CHECK_NOW = 'autoCheckNow';
 export const VU_AUTO_PING = 'autoPing';
 export const VU_VOD_NEWS = 'vodNews';
+export const VU_OPEN_MENU = 'openMenu';
+export const VU_SAVE_VODS = 'saveVods';
+export const VU_DELETE_LATER = 'deleteLater';
+export const VU_AUTO_PROGRESS = 'autoProgress';
 
 // 2. STORAGE actions (ACTION_*), answered by the page (page-bridge.js):
 //    LIST, DELETE, PIN, COMPRESS → { vods, quota, compressed? }
 //    DIAG → the diagnostic report; AUTOSAVE (one VOD) → its result;
 //    AUTOCOMPRESS (after a run) → { freed };
+//    PROGRESS → how far this tab's auto-save is (run-progress.js);
 //    FOLLOWS → { logins, partial? } or { error, loggedOut? }
 export const ACTION_LIST = 'list';
 export const ACTION_DELETE = 'delete';
@@ -39,6 +53,7 @@ export const ACTION_DIAG = 'diag';
 export const ACTION_AUTOSAVE = 'autosave';
 export const ACTION_AUTOCOMPRESS = 'autocompress';
 export const ACTION_FOLLOWS = 'follows';
+export const ACTION_PROGRESS = 'progress';
 /** Which build the page's code is from (common/build-id.js). */
 export const ACTION_BUILD = 'build';
 
@@ -51,8 +66,9 @@ export const ACTION_BUILD = 'build';
 //                    | PAGE_ADD_AUTO_CHANNEL (login)
 //                    | PAGE_APPLY_BACKUP_SETTINGS (settings, autoChannels)
 //                    | PAGE_SAVED_LIST (vods, quota: the menu's copy)
-//                    | PAGE_WATCHED (vodId, from, to: seconds played)
-//                    | PAGE_DELETED (vodId, undo?: its saved audio) }
+//                    | PAGE_WATCHED (vodId, from, to, length: seconds)
+//                    | PAGE_DELETED (vodId, undo?: its saved audio)
+//                    | PAGE_OPEN_MENU (tab: the menu's tab to show) }
 const FROM_BRIDGE = 'vod-unmuter-bridge';
 const FROM_PAGE = 'vod-unmuter-page';
 export const PAGE_GET_SETTINGS = 'getSettings';
@@ -62,6 +78,7 @@ export const PAGE_APPLY_BACKUP_SETTINGS = 'applyBackupSettings';
 export const PAGE_SAVED_LIST = 'savedList';
 export const PAGE_WATCHED = 'watched';
 export const PAGE_DELETED = 'deletedSaved';
+export const PAGE_OPEN_MENU = 'openMenu';
 
 /** bridge.js → the page (`fields`: { settings } | { request } | { work }). */
 export function postToPage(win, fields) {
